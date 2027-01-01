@@ -1372,6 +1372,10 @@ func TestRealCoreCrowdSec(t *testing.T) {
 			t.Fatalf("%s: %+v %v", name, r, err)
 		}
 	}
+	keys["captcha"] = "provider-secret"
+	if r, err := c.Check(t.Context(), json.RawMessage(testCrowdSecHTTPDocument), keys); err != nil || r == nil || len(r.Problems) != 0 {
+		t.Fatalf("AppSec and CAPTCHA with real Core: %+v %v", r, err)
+	}
 	// A key that Core refuses is the key's problem, and its text does not have the key.
 	keys["ck"] = "a key with spaces"
 	r, err := c.Check(t.Context(), json.RawMessage(`{"pfblockerng":{"ipSettings":{"place":"listsFirst","updateAt":{"weekday":7,"hour":0,"minute":0},`+crowdsec+`}}}`), keys)
@@ -1383,6 +1387,62 @@ func TestRealCoreCrowdSec(t *testing.T) {
 	r, err = c.Check(t.Context(), json.RawMessage(`{"pfblockerng":{"ipSettings":{"place":"listsFirst","updateAt":{"weekday":7,"hour":0,"minute":0},`+strings.Replace(crowdsec, ":8080", ":8080/?x=1", 1)+`}}}`), keys)
 	if err != nil || r == nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng/ipSettings/crowdsec/url" || r.Problems[0].Message.Key != crowdsecURL {
 		t.Fatalf("an address with a query: %+v %v", r, err)
+	}
+}
+
+const testCrowdSecHTTPDocument = `{"pfblockerng":{"ipSettings":{"place":"listsFirst","updateAt":{"weekday":7,"hour":0,"minute":0},"haproxy":true,"crowdsec":{
+		"enabled":true,"url":"http://crowdsec.example:8080","key":{"secret":"ck"},
+		"appsec":{"url":"http://crowdsec.example:7422","timeout":"750ms","failureAction":"deny"},
+		"captcha":{"provider":"turnstile","siteKey":"site-key","secret":{"secret":"captcha","version":"2"}}
+	}}}}`
+
+func TestCrowdSecHTTPSettings(t *testing.T) {
+	const captchaPath = "/pfblockerng/ipSettings/crowdsec/captcha/secret"
+	keys := map[string]secret.SecretValue{"ck": "bouncer-key", "captcha": "provider-secret"}
+	parse := func(content string) (uint64, map[string]any) {
+		t.Helper()
+		var result struct {
+			Revision    uint64
+			Projections map[string]struct{ Values map[string]any }
+		}
+		if err := json.Unmarshal([]byte(content), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Revision, result.Projections["crowdsec"].Values
+	}
+
+	settings, err := Read(json.RawMessage(testCrowdSecHTTPDocument))
+	if err != nil || settings == nil {
+		t.Fatalf("read CrowdSec settings: %+v %v", settings, err)
+	}
+	content, shown := settings.File(keys, DNSOff)
+	revision, values := parse(content)
+	want := map[string]any{"appsecUrl": "http://crowdsec.example:7422", "appsecTimeout": "750ms",
+		"appsecFailureAction": "deny", "captchaProvider": "turnstile", "captchaSiteKey": "site-key", "captchaSecret": "provider-secret"}
+	for key, value := range want {
+		if values[key] != value {
+			t.Errorf("%s = %v, want %v", key, values[key], value)
+		}
+	}
+	_, safeValues := parse(shown)
+	if safeValues["captchaSecret"] != "<redacted>" || strings.Contains(shown, "provider-secret") {
+		t.Error("the CAPTCHA secret is missing from the redacted projection or shown in clear text")
+	}
+	if ref := settings.Refs()[captchaPath]; ref != (Secret{Secret: "captcha", Version: "2"}) {
+		t.Errorf("CAPTCHA reference = %+v", ref)
+	}
+
+	off, err := Read(json.RawMessage(strings.Replace(testCrowdSecHTTPDocument, `"haproxy":true`, `"haproxy":false`, 1)))
+	if err != nil || off == nil {
+		t.Fatalf("read CrowdSec without HAProxy: %+v %v", off, err)
+	}
+	offContent, _ := off.File(keys, DNSOff)
+	offRevision, offValues := parse(offContent)
+	if offRevision != revision || offValues["appsecUrl"] != nil || offValues["captchaSecret"] != nil {
+		t.Error("HAProxy settings should not change the Update revision or reach Core while HAProxy is off")
+	}
+	if _, found := off.Refs()[captchaPath]; found {
+		t.Error("CAPTCHA waits for a secret while HAProxy is off")
 	}
 }
 

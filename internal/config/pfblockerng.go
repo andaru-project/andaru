@@ -11,13 +11,17 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
+const pfblockerngCaptchaProviderSecret msg.Key = "config.pfblockerng.captchaProviderSecret"
+
 // Message keys of pfBlockerNG's section.
 const (
+	pfblockerngAppSecTimeout      msg.Key = "config.pfblockerng.appsecTimeout"
 	pfblockerngAliasRule          msg.Key = "config.pfblockerng.aliasRule"
 	pfblockerngContentsAliasOnly  msg.Key = "config.pfblockerng.contentsAliasOnly"
 	pfblockerngCredentialField    msg.Key = "config.pfblockerng.credentialField"
@@ -269,7 +273,10 @@ type pfbMaxMind struct {
 }
 
 // crowdSecKeyPath is where the bouncer's key is in the settings.
-const crowdSecKeyPath = "/crowdsec/key"
+const (
+	crowdSecKeyPath           = "/crowdsec/key"
+	crowdSecCaptchaSecretPath = "/crowdsec/captcha/secret"
+)
 
 // pfbCrowdSec is the access to a CrowdSec server, whose decisions Core's bouncer keeps in two sets of their own.
 type pfbCrowdSec struct {
@@ -277,7 +284,32 @@ type pfbCrowdSec struct {
 	URL     string           `json:"url"`
 	Key     *secretReference `json:"key"`
 	// Log says whether CrowdSec's rules write what they block to the firewall log; off unless set, as on pfSense.
-	Log bool `json:"log,omitempty"`
+	Log    bool `json:"log,omitempty"`
+	AppSec *struct {
+		URL           string `json:"url"`
+		Timeout       string `json:"timeout,omitempty"`
+		FailureAction string `json:"failureAction,omitempty"`
+	} `json:"appsec,omitempty"`
+	Captcha *struct {
+		Provider string           `json:"provider"`
+		SiteKey  string           `json:"siteKey"`
+		Secret   *secretReference `json:"secret"`
+	} `json:"captcha,omitempty"`
+}
+
+// A provider change needs its own credential. A keep or reference to a stored secret does not confirm it.
+func pfbCaptchaReusesSecret(value map[string]any, old *pfbIPSettings) bool {
+	if old == nil || old.CrowdSec == nil || old.CrowdSec.Captcha == nil {
+		return false
+	}
+	crowdsec, _ := value["crowdsec"].(map[string]any)
+	captcha, ok := crowdsec["captcha"].(map[string]any)
+	if !ok || captcha["provider"] == old.CrowdSec.Captcha.Provider {
+		return false
+	}
+	secret, _ := captcha["secret"].(map[string]any)
+	replacement, _ := secret["set"].(string)
+	return replacement == ""
 }
 
 type pfbProxy struct {
@@ -356,8 +388,13 @@ func (s *pfbIPSettings) secrets() []channelSecret {
 	if s != nil && s.Proxy != nil && s.Proxy.Password != nil {
 		out = append(out, channelSecret{"/proxy/password", s.Proxy.Password})
 	}
-	if s != nil && s.CrowdSec != nil && s.CrowdSec.Key != nil {
-		out = append(out, channelSecret{crowdSecKeyPath, s.CrowdSec.Key})
+	if s != nil && s.CrowdSec != nil {
+		if s.CrowdSec.Key != nil {
+			out = append(out, channelSecret{crowdSecKeyPath, s.CrowdSec.Key})
+		}
+		if c := s.CrowdSec.Captcha; c != nil && c.Secret != nil {
+			out = append(out, channelSecret{crowdSecCaptchaSecretPath, c.Secret})
+		}
 	}
 	return out
 }
@@ -400,6 +437,9 @@ func (p *pfbSettings) coreSecrets() []heldSecret {
 	for _, s := range p.IPSettings.secrets() {
 		if s.path == crowdSecKeyPath && !p.IPSettings.CrowdSec.Enabled {
 			continue // Core is given no key of a CrowdSec that is off
+		}
+		if s.path == crowdSecCaptchaSecretPath && (!p.IPSettings.CrowdSec.Enabled || !p.IPSettings.HAProxy) {
+			continue
 		}
 		out = append(out, heldSecret{path: "/pfblockerng/ipSettings" + s.path, ref: s.ref})
 	}
@@ -622,6 +662,19 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		if c := s.IPSettings.CrowdSec; c != nil {
 			if u, err := url.Parse(c.URL); err != nil || u.User != nil || u.RawQuery != "" {
 				bad("/pfblockerng/ipSettings/crowdsec/url", msg.New(pfblockerngCrowdSecURL))
+			}
+			if a := c.AppSec; a != nil {
+				u, err := url.Parse(a.URL)
+				if err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" ||
+					u.User != nil || u.ForceQuery || u.RawQuery != "" || strings.ContainsAny(a.URL, "# \t\r\n") {
+					bad("/pfblockerng/ipSettings/crowdsec/appsec/url", msg.New(pfblockerngCrowdSecURL))
+				}
+				if a.Timeout != "" {
+					timeout, err := time.ParseDuration(a.Timeout)
+					if err != nil || timeout < 50*time.Millisecond || timeout > 30*time.Second {
+						bad("/pfblockerng/ipSettings/crowdsec/appsec/timeout", msg.New(pfblockerngAppSecTimeout))
+					}
+				}
 			}
 		}
 	}

@@ -965,6 +965,12 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			}
 		}
+		if op.Collection == CollectionPfBlockerNGIPSettings {
+			old, _ := before[key].(*pfbIPSettings)
+			if pfbCaptchaReusesSecret(value, old) {
+				return empty, fault("VALIDATION_FAILED", input.path(i, crowdSecCaptchaSecretPath, true), msg.New(pfblockerngCaptchaProviderSecret))
+			}
+		}
 		if op.Collection == CollectionMetrics || op.Collection == CollectionOIDC || op.Collection == CollectionPfBlockerNGIPSettings || op.Collection == CollectionPfBlockerNGDNSSettings {
 			if path, e := prepareKept(secretFields(op.Collection, value), before[key]); path != "" {
 				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error

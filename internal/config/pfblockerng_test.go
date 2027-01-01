@@ -906,6 +906,101 @@ func TestPfBlockerNGMaxMind(t *testing.T) {
 	}
 }
 
+func TestPfBlockerNGCrowdSecHTTPSettings(t *testing.T) {
+	s := seededState(t)
+	fields := pfbSettingsMap(map[string]any{
+		"haproxy": true,
+		"crowdsec": map[string]any{
+			"enabled": true, "url": "https://crowdsec.example:8080",
+			"key":    map[string]any{"secret": "ck", "set": "bouncer-key", "expectedVersion": "0"},
+			"appsec": map[string]any{"url": "http://crowdsec.example:7422", "failureAction": "deny"},
+			"captcha": map[string]any{"provider": "turnstile", "siteKey": "site-key",
+				"secret": map[string]any{"secret": "captcha", "set": "provider-secret", "expectedVersion": "0"}},
+		},
+	})
+	payload := func() string {
+		t.Helper()
+		value, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		version := "0"
+		if s.Config.PfBlockerNG.IPSettings != nil {
+			version = string(versionOf(&s, listKey("pfblockerng.ipSettings")).Version)
+		}
+		return `{"operations":[{"op":"replace","collection":"pfblockerng.ipSettings","expectedVersion":"` + version + `","value":` + string(value) + `}]}`
+	}
+	mustRun(t, &s, payload())
+	snapshot, err := publicSnapshot(s)
+	if err != nil || bytes.Contains(snapshot.Value, []byte("provider-secret")) ||
+		!bytes.Contains(snapshot.Value, []byte(`"captcha":{"provider":"turnstile","secret":{"secret":"captcha","isSet":true`)) {
+		t.Fatalf("CAPTCHA secret snapshot: %s %v", snapshot.Value, err)
+	}
+	found := false
+	for _, ref := range s.Config.PfBlockerNG.realizedSecrets() {
+		if ref.path == "/pfblockerng/ipSettings/crowdsec/captcha/secret" && ref.ref.Secret == "captcha" {
+			found = true
+		}
+	}
+	if !found || s.Secrets.Scopes["core"]["captcha"].Kind != "pfblockerng" {
+		t.Error("active CAPTCHA does not use a typed pfBlockerNG secret")
+	}
+	crowdsec := fields["crowdsec"].(map[string]any)
+	crowdsec["key"] = map[string]any{}
+	crowdsec["captcha"].(map[string]any)["secret"] = map[string]any{}
+	fields["haproxy"] = false
+	mustRun(t, &s, payload())
+	for _, ref := range s.Config.PfBlockerNG.realizedSecrets() {
+		if ref.ref.Secret == "captcha" {
+			t.Error("CAPTCHA secret is realized while HAProxy is off")
+		}
+	}
+	if s.Secrets.Scopes["core"]["captcha"].Value != "provider-secret" {
+		t.Error("turning HAProxy off lost the CAPTCHA secret")
+	}
+	captcha := crowdsec["captcha"].(map[string]any)
+	captcha["provider"] = "hcaptcha"
+	for _, secret := range []map[string]any{{}, {"secret": "captcha"}} {
+		captcha["secret"] = secret
+		_, err := run(t, &s, payload())
+		if text := faultText(err); !strings.Contains(text, "/crowdsec/captcha/secret") || !strings.Contains(text, "config.pfblockerng.captchaProviderSecret") {
+			t.Errorf("provider change without a new secret = %s", text)
+		}
+	}
+	captcha["secret"] = map[string]any{"secret": "new_captcha", "set": "other-provider-secret", "expectedVersion": "0"}
+	mustRun(t, &s, payload())
+	if s.Secrets.Scopes["core"]["new_captcha"].Value != "other-provider-secret" || s.Secrets.Scopes["core"]["captcha"].Value != "" {
+		t.Error("changing providers did not replace the old CAPTCHA credential")
+	}
+	delete(crowdsec, "captcha")
+	mustRun(t, &s, payload())
+	if s.Secrets.Scopes["core"]["new_captcha"].Value != "" {
+		t.Error("removing provider settings left the CAPTCHA secret in the secret store")
+	}
+}
+
+func TestPfBlockerNGAppSecRefusesInvalidSettingsWhileOff(t *testing.T) {
+	for _, tc := range []struct {
+		url, timeout, field string
+		key                 msg.Key
+	}{
+		{"http://user:password@appsec.example:7422", "500ms", "url", pfblockerngCrowdSecURL},
+		{"http://appsec.example:7422/?token=x", "500ms", "url", pfblockerngCrowdSecURL},
+		{"ftp://appsec.example", "500ms", "url", pfblockerngCrowdSecURL},
+		{"http://appsec.example:7422", "49ms", "timeout", "config.pfblockerng.appsecTimeout"},
+		{"http://appsec.example:7422", "31s", "timeout", "config.pfblockerng.appsecTimeout"},
+	} {
+		t.Run(tc.field+"/"+tc.timeout+"/"+strconv.Itoa(len(tc.url)), func(t *testing.T) {
+			d := pfbFixture(t)
+			d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{
+				"crowdsec": map[string]any{"enabled": false, "url": "http://crowdsec.example:8080", "key": map[string]any{"secret": "ck"},
+					"appsec": map[string]any{"url": tc.url, "timeout": tc.timeout}},
+			})
+			refusedKey(t, d, "/pfblockerng/ipSettings/crowdsec/appsec/"+tc.field, tc.key)
+		})
+	}
+}
+
 // CrowdSec's key is a secret as the others, and Core has the settings with CrowdSec alone: no list needs to be on.
 func TestPfBlockerNGCrowdSec(t *testing.T) {
 	s := seededState(t)

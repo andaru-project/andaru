@@ -8,21 +8,26 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
+
+	"golang.org/x/mod/semver"
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // Message keys of add-on script findings.
 const (
-	addonsScriptFailed  msg.Key = "render.addons.scriptFailed"
-	addonsScriptMessage msg.Key = "render.addons.scriptMessage"
+	addonsScriptFailed          msg.Key = "render.addons.scriptFailed"
+	addonsScriptMessage         msg.Key = "render.addons.scriptMessage"
+	addonsHAProxyUpdateRequired msg.Key = "render.addons.haproxyUpdateRequired"
 )
 
 // addonScriptContext is what an add-on's scripts get as ctx: its settings, its ports with their descriptors, the
 // certificates and secrets it is given with their container paths, and the add-on itself.
-func addonScriptContext(m *addon.Manifest, a addonEntry, settings map[string]any, env map[string]string, certPaths map[string]map[string]string, secretPaths map[string]string) ([]byte, error) {
+func addonScriptContext(pfb *pfblockerngAddonOptions, m *addon.Manifest, a addonEntry, settings map[string]any, env map[string]string, certPaths map[string]map[string]string, secretPaths map[string]string) ([]byte, error) {
 	type port struct {
 		Name     string   `json:"name"`
 		Protocol string   `json:"protocol"`
@@ -51,12 +56,72 @@ func addonScriptContext(m *addon.Manifest, a addonEntry, settings map[string]any
 	for _, name := range slices.Sorted(maps.Keys(secretPaths)) {
 		secrets = append(secrets, secret{name, secretPaths[name]})
 	}
-	return json.Marshal(map[string]any{
+	ctx := map[string]any{
 		"settings":     settings,
 		"secrets":      secrets,
 		"ports":        ports,
 		"certificates": certificates,
 		"addon":        map[string]string{"id": m.ID, "slug": m.Slug, "version": m.Version},
+	}
+	if pfb != nil {
+		ctx["pfblockerng"] = pfb
+	}
+	return json.Marshal(ctx)
+}
+
+type pfblockerngAddonOptions struct {
+	Pages            string `json:"pages"`
+	AppSec           bool   `json:"appsec"`
+	Captcha          bool   `json:"captcha"`
+	DenyOnError      bool   `json:"denyOnError"`
+	ProcessingMillis int64  `json:"processingMillis"`
+}
+
+const (
+	spoaAddressProcessingMillis  = 100
+	appSecProcessingMarginMillis = 250
+	appSecMinProcessingMillis    = 500
+	captchaMinProcessingMillis   = 250
+	captchaVerificationMillis    = 3000
+)
+
+func addonPfBlockerNGOptions(declaration json.RawMessage) (*pfblockerngAddonOptions, error) {
+	s, err := pfblockerng.Read(declaration)
+	if err != nil {
+		return nil, err
+	}
+	opt := &pfblockerngAddonOptions{Pages: addonSPOAPagesDir, ProcessingMillis: spoaAddressProcessingMillis}
+	if s == nil || !s.CrowdSec() || !s.IPSettings.HAProxy {
+		return opt, nil
+	}
+	c := s.IPSettings.CrowdSec
+	if a := c.AppSec; a != nil {
+		opt.AppSec, opt.DenyOnError = true, a.FailureAction == pfblockerng.AppSecFailureDeny
+		timeout, err := time.ParseDuration(a.Timeout)
+		if err != nil {
+			timeout = pfblockerng.DefaultAppSecTimeout
+		}
+		opt.ProcessingMillis = max(timeout.Milliseconds()+appSecProcessingMarginMillis, appSecMinProcessingMillis)
+	}
+	if c.Captcha != nil {
+		opt.Captcha = true
+		// Core may wait up to three seconds for the CAPTCHA provider.
+		opt.ProcessingMillis = max(opt.ProcessingMillis, captchaMinProcessingMillis) + captchaVerificationMillis
+	}
+	return opt, nil
+}
+
+// An older HAProxy renderer only sends a client address, so it cannot ask Core for the HTTP decision.
+func haproxyNeedsHTTPUpdate(m *addon.Manifest, settings map[string]any) bool {
+	if m.ID != "org.andaru.haproxy" || semver.Compare("v"+m.Version, "v0.1.7") >= 0 {
+		return false
+	}
+	frontends, _ := settings["frontends"].([]any)
+	return slices.ContainsFunc(frontends, func(value any) bool {
+		frontend, _ := value.(map[string]any)
+		kind, _ := frontend["type"].([]any)
+		return frontend["pfblockerng"] == true && frontend["shared"] != true && len(kind) != 0 &&
+			(kind[0] == "http" || kind[0] == "https")
 	})
 }
 
@@ -69,7 +134,19 @@ func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry
 		r.find("error", "ADDON_SCRIPT_FAILED", basePath, msg.New(addonsScriptFailed).With(map[string]any{"name": m.Name, "error": err.Error()}))
 		return nil, nil, false
 	}
-	ctx, err := addonScriptContext(m, a, settings, env, certPaths, secretPaths)
+	var pfb *pfblockerngAddonOptions
+	if m.PfBlockerNGAccess != nil {
+		var err error
+		pfb, err = addonPfBlockerNGOptions(r.In.Declaration)
+		if err != nil {
+			return failed(err)
+		}
+		if (pfb.AppSec || pfb.Captcha) && haproxyNeedsHTTPUpdate(m, settings) {
+			r.find("error", "ADDON_HAPROXY_UPDATE_REQUIRED", basePath, msg.New(addonsHAProxyUpdateRequired))
+			return nil, nil, false
+		}
+	}
+	ctx, err := addonScriptContext(pfb, m, a, settings, env, certPaths, secretPaths)
 	if err != nil {
 		return failed(err)
 	}

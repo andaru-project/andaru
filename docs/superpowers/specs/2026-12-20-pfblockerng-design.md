@@ -906,6 +906,13 @@ do without AppSec's failure action `deny`. A trial with the real Core, its nft O
 a listed client and a client banned by CrowdSec refused with 403, another one served, every request served while Core was
 stopped, and the listed client refused again once Core was back, through the same mounted folder.
 
+AppSec and CAPTCHA are configured on the CrowdSec tab. The CAPTCHA credential stays in Andaru's secret store and
+changing provider requires a new credential. Core decides each request and sends the remedy to HAProxy. A frontend
+that asks Core can use AppSec or CAPTCHA only with HAProxy add-on 0.1.7 or later. An older pinned version blocks that
+apply if an HTTP frontend is configured to ask Core. HAProxy leaves requests through on a failed exchange unless
+AppSec is configured to refuse them. The image packs the visitor pages from the same pfBlockerNG revision as Core, and
+the HAProxy add-on mounts those pages read-only.
+
 ## Schedules and group policies
 
 pfBlockerNG is getting Users, User Groups and DNS policies per client, which can follow a Schedule of the platform

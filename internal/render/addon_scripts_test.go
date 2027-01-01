@@ -42,8 +42,13 @@ func scriptFixture(t *testing.T, script func(string, addonscript.Request) (addon
 // scriptFixtureWith is scriptFixture with settings, the entry's "settings" member.
 func scriptFixtureWith(t *testing.T, settings string, script func(string, addonscript.Request) (addonscript.Answer, error)) Result {
 	t.Helper()
+	return scriptFixtureWithManifest(t, scriptManifest, "", settings, script)
+}
+
+func scriptFixtureWithManifest(t *testing.T, manifest, section, settings string, script func(string, addonscript.Request) (addonscript.Answer, error)) Result {
+	t.Helper()
 	dir := t.TempDir()
-	for name, body := range maps.All(map[string]string{"manifest.json": scriptManifest, "i18n/en.json": scriptMessages, "scripts/proxy.star": scriptFiles["scripts/proxy.star"], "data/words.txt": scriptFiles["data/words.txt"]}) {
+	for name, body := range maps.All(map[string]string{"manifest.json": manifest, "i18n/en.json": scriptMessages, "scripts/proxy.star": scriptFiles["scripts/proxy.star"], "data/words.txt": scriptFiles["data/words.txt"]}) {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, "proxy", name)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -59,8 +64,14 @@ func scriptFixtureWith(t *testing.T, settings string, script func(string, addons
 	facts.PodmanTool = true
 	facts.StagedImages = []string{addon.StagedKey("proxy", "user", renderTestTailscaleDigest)}
 	facts.AddonUsers = map[string]addon.User{"proxy": {UID: 901, GID: 901, SubUID: 1065536, SubGID: 1065536}}
+	var lists *Lists
+	if section != "" {
+		lists = &Lists{Place: ListsFirst}
+	}
 	res, err := Network(Input{
-		Declaration: json.RawMessage(`{
+		Lists:   lists,
+		Secrets: map[string]secret.SecretValue{"ck": "bouncer-key", "private-ref": "provider-secret"},
+		Declaration: json.RawMessage(`{` + section + `
 			"links": [{"id":"lnk_lan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:01"}],
 			"segments": [{"id":"seg_lan","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["10.0.0.1/24"]},"ipv6":{"mode":"none"}}}],
 			"zones": [{"id":"zon_lan"}],
@@ -81,6 +92,81 @@ func scriptFixtureWith(t *testing.T, settings string, script func(string, addons
 		t.Fatal(err)
 	}
 	return res
+}
+
+func TestRenderAddonScriptCrowdSec(t *testing.T) {
+	manifest := strings.Replace(scriptManifest, `"storage": [`,
+		`"pfblockerngAccess":{"reasons":["Checks requests."]},"storage": [`, 1)
+	manifest = strings.Replace(manifest, `">=1.0.0 <2.0.0"`, `">=1.1.0 <2.0.0"`, 1)
+	const section = `"pfblockerng":{"ipSettings":{"place":"listsFirst","haproxy":true,"crowdsec":{
+		"enabled":true,"url":"http://crowdsec.example:8080","key":{"secret":"ck"},
+		"appsec":{"url":"http://crowdsec.example:7422","timeout":"750ms","failureAction":"deny"},
+		"captcha":{"provider":"turnstile","siteKey":"site-key","secret":{"secret":"private-ref"}}
+	}}},`
+	for _, tc := range []struct {
+		name, manifest, section string
+		want                    map[string]any
+	}{
+		{"with grant", manifest, section, map[string]any{"pages": "/run/andaru/pfblockerng-pages", "appsec": true, "captcha": true, "denyOnError": true, "processingMillis": float64(4000)}},
+		{"HAProxy off", manifest, strings.Replace(section, `"haproxy":true`, `"haproxy":false`, 1), map[string]any{"pages": "/run/andaru/pfblockerng-pages", "appsec": false, "captcha": false, "denyOnError": false, "processingMillis": float64(100)}},
+		{"without grant", scriptManifest, section, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got map[string]any
+			result := scriptFixtureWithManifest(t, tc.manifest, tc.section, `"settings":{}`, func(_ string, req addonscript.Request) (addonscript.Answer, error) {
+				if err := json.Unmarshal(req.Context, &got); err != nil {
+					t.Fatal(err)
+				}
+				return addonscript.Answer{}, nil
+			})
+			if !result.Realizable || got == nil {
+				t.Fatalf("findings: %+v", result.Findings)
+			}
+			options, _ := got["pfblockerng"].(map[string]any)
+			if !reflect.DeepEqual(options, tc.want) {
+				t.Errorf("pfblockerng script context = %#v, want %#v", options, tc.want)
+			}
+			service := fileEnding(t, result, "/andaru-addon-proxy.service").Content
+			mount := strings.Contains(service, "/usr/lib/pfblockerng/haproxy:/run/andaru/pfblockerng-pages:ro")
+			if mount != (tc.want != nil) {
+				t.Errorf("pfBlockerNG visitor page mount present = %t", mount)
+			}
+		})
+	}
+}
+
+func TestRenderRejectsOldHAProxyWithAppSec(t *testing.T) {
+	const document = `{"pfblockerng":{"ipSettings":{"place":"listsFirst","haproxy":true,"crowdsec":{
+		"enabled":true,"url":"http://crowdsec.example:8080","key":{"secret":"ck"},
+		"appsec":{"url":"http://crowdsec.example:7422","failureAction":"deny"}
+	}}}}`
+	for _, tc := range []struct {
+		version   string
+		frontends []any
+		block     bool
+	}{
+		{"0.1.6", []any{map[string]any{"type": []any{"http"}, "pfblockerng": true}}, true},
+		{"0.1.6", []any{map[string]any{"type": []any{"https"}, "pfblockerng": true}}, true},
+		{"0.1.6", []any{map[string]any{"type": []any{"http"}, "pfblockerng": false}}, false},
+		{"0.1.6", []any{map[string]any{"type": []any{"tcp"}, "pfblockerng": true}}, false},
+		{"0.1.6", []any{map[string]any{"type": []any{"http"}, "pfblockerng": true, "shared": true}}, false},
+		{"0.1.7", []any{map[string]any{"type": []any{"http"}, "pfblockerng": true}}, false},
+	} {
+		called := false
+		r := &renderer{In: Input{Declaration: json.RawMessage(document), Script: func(_ string, _ addonscript.Request) (addonscript.Answer, error) {
+			called = true
+			return addonscript.Answer{}, nil
+		}}}
+		m := &addon.Manifest{ID: "org.andaru.haproxy", Slug: "haproxy", Version: tc.version, PfBlockerNGAccess: &addon.PfBlockerNGAccess{}}
+		m.Scripts = &addon.Scripts{Render: "scripts/haproxy.star"}
+		_, _, ok := r.addonScripts("/addons/0", m, addonEntry{}, map[string]any{"frontends": tc.frontends}, nil, nil, nil, nil)
+		if ok == tc.block || called == tc.block {
+			t.Errorf("version %s with frontends %v: block = %t, script ran = %t, findings = %+v", tc.version, tc.frontends, !ok, called, r.result.Findings)
+		}
+		if tc.block && (len(r.result.Findings) != 1 || r.result.Findings[0].Code != "ADDON_HAPROXY_UPDATE_REQUIRED") {
+			t.Errorf("missing the HAProxy update finding: %+v", r.result.Findings)
+		}
+	}
 }
 
 const scriptCert = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
