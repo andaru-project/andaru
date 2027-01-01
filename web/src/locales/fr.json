@@ -5561,7 +5561,6 @@
   "pfb.list.permit.title": "Uniquement le trafic traversant le pare-feu",
   "pfb.list.pick": "Choisir une liste",
   "pfb.list.pick.none": "Aucune liste ne correspond.",
-  "pfb.list.pickHelp": "Vos listes et les listes prédéfinies. Une liste peut figurer dans autant de groupes que souhaité.",
   "pfb.list.place.text": "Avec l'ordre des règles automatiques du pare-feu choisi dans IP › Général, les groupes Refuser ne filtrent ni les ports redirigés ni les connexions aux serveurs VPN du pare-feu.",
   "pfb.list.place.title": "Les groupes Refuser passent après vos propres règles",
   "pfb.list.ports": "Uniquement ces ports",

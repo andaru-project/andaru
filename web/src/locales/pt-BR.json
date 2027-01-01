@@ -5561,7 +5561,6 @@
   "pfb.list.permit.title": "Somente tráfego através do firewall",
   "pfb.list.pick": "Escolher um feed",
   "pfb.list.pick.none": "Nenhum feed corresponde.",
-  "pfb.list.pickHelp": "Seus feeds e os predefinidos. Um feed pode estar em quantos grupos quiser.",
   "pfb.list.place.text": "Com a ordem das regras automáticas do firewall escolhida em IP › Geral, grupos Negar não filtram portas redirecionadas nem conexões aos servidores VPN do firewall.",
   "pfb.list.place.title": "Grupos Negar vêm depois das suas próprias regras",
   "pfb.list.ports": "Somente estas portas",
