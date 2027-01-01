@@ -1524,3 +1524,57 @@ func TestCrowdSec(t *testing.T) {
 		t.Errorf("CrowdSec is off, and Core is given %v", parse(kept).Projections["crowdsec"].Values)
 	}
 }
+
+// The switch that lets HAProxy ask turns on Core's answers from the lists and, while CrowdSec is on, from CrowdSec: one
+// switch for both, as pfBlockerNG has on pfSense. Core follows it at once, so it is no reason for an Update.
+func TestHAProxy(t *testing.T) {
+	values := func(declared string) (uint64, map[string]any, map[string]any) {
+		t.Helper()
+		s, err := Read(json.RawMessage(declared))
+		if err != nil || s == nil {
+			t.Fatalf("%v %v", s, err)
+		}
+		keys := maps.Clone(secrets)
+		keys["ck"] = "bouncer-key"
+		content, _ := s.File(keys, DNSOff)
+		var f struct {
+			Revision    uint64
+			Projections map[string]struct{ Values map[string]any }
+		}
+		if err := json.Unmarshal([]byte(content), &f); err != nil {
+			t.Fatal(err)
+		}
+		return f.Revision, f.Projections["spoa"].Values, f.Projections["crowdsec"].Values
+	}
+	const crowdsec = `"crowdsec":{"enabled":true,"url":"http://c.example","key":{"secret":"ck"}},`
+	plain, spoa, bouncer := values(strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{`+crowdsec, 1))
+	if spoa["enabled"] != false || bouncer["spoa"] != false {
+		t.Errorf("off: %v %v", spoa, bouncer)
+	}
+	on, spoa, bouncer := values(strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{"haproxy":true,`+crowdsec, 1))
+	if !reflect.DeepEqual(spoa, map[string]any{"enabled": true}) || bouncer["spoa"] != true {
+		t.Errorf("on: %v %v", spoa, bouncer)
+	}
+	if on != plain {
+		t.Error("the revision follows the switch")
+	}
+	// Without CrowdSec only the lists answer.
+	if _, spoa, bouncer := values(strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{"haproxy":true,`, 1)); spoa["enabled"] != true || bouncer["spoa"] != false {
+		t.Errorf("without CrowdSec: %v %v", spoa, bouncer)
+	}
+	s := read(t)
+	for _, field := range []string{"spoa.enabled", "crowdsec.spoa"} {
+		if got := s.path(field); got != "/pfblockerng/ipSettings/haproxy" {
+			t.Errorf("%s: %s", field, got)
+		}
+	}
+	if program := os.Getenv("PFB_CORE"); program != "" {
+		c := Checker{Program: program, File: "/nowhere/settings.json"}
+		keys := maps.Clone(secrets)
+		keys["ck"] = "bouncer-key"
+		declared := strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{"haproxy":true,`+crowdsec, 1)
+		if r, err := c.Check(t.Context(), json.RawMessage(declared), keys); err != nil || r == nil || len(r.Problems) != 0 {
+			t.Errorf("Core: %+v %v", r, err)
+		}
+	}
+}

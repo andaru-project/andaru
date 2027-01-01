@@ -254,6 +254,8 @@ type IPSettings struct {
 		ExcludedCountries []string `json:"excludedCountries"`
 	} `json:"reputation"`
 	KillStates bool `json:"killStates"`
+	// HAProxy has Core answer an add-on over its SPOA socket, from the Deny lists and from CrowdSec.
+	HAProxy bool `json:"haproxy"`
 	// CrowdSec is the CrowdSec server whose decisions Core's bouncer keeps in the sets crowdsec_v4 and crowdsec_v6; nil is none.
 	CrowdSec *struct {
 		Enabled bool   `json:"enabled"`
@@ -406,9 +408,10 @@ func section(declaration json.RawMessage) (*Settings, error) {
 func (s *Settings) inUse() *Settings {
 	used := *s
 	used.IPLists, used.IPFeeds, used.DNSLists, used.DNSFeeds, used.Credentials, used.Hooks = nil, nil, nil, nil, nil, nil
-	// Core follows CrowdSec's settings at once, without an Update.
+	// Core follows CrowdSec's settings and the switch for HAProxy at once, without an Update.
 	ip := *s.IPSettings
 	ip.CrowdSec = nil
+	ip.HAProxy = false
 	used.IPSettings = &ip
 	refs := map[string]bool{}
 	for _, l := range s.IPLists {
@@ -712,10 +715,10 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	if m := ip.MaxMind; m != nil {
 		account, licenseKey = m.Account, value(m.LicenseKey.Secret)
 	}
-	// The bouncer answers HAProxy with spoa, which Andaru does not use yet; its other settings are read only with that.
+	// spoa: the bouncer answers HAProxy too, by the switch that has the lists answer it (spoa.enabled), as on pfSense.
 	crowdsec := map[string]any{"enabled": false, "lapiUrl": "", "apiKey": "", "logLevel": "info", "spoa": false}
 	if c := ip.CrowdSec; c != nil && c.Enabled {
-		crowdsec["enabled"], crowdsec["lapiUrl"], crowdsec["apiKey"] = true, c.URL, value(c.Key.Secret)
+		crowdsec["enabled"], crowdsec["lapiUrl"], crowdsec["apiKey"], crowdsec["spoa"] = true, c.URL, value(c.Key.Secret), ip.HAProxy
 	}
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"] = ip.ScheduledUpdates
@@ -771,8 +774,7 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", dohLines(names.DoHServers))},
 		"policy/clients": s.clients(),
 		"crowdsec":       crowdsec,
-		// The parts of Core that Andaru does not use yet.
-		"spoa": {"enabled": false},
+		"spoa":           {"enabled": ip.HAProxy},
 	}
 }
 

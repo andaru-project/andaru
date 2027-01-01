@@ -11930,6 +11930,9 @@
               ],
               "additionalProperties": false
             },
+            "haproxy": {
+              "type": "boolean"
+            },
             "crowdsec": {
               "type": "object",
               "properties": {
@@ -12046,6 +12049,9 @@
                 "licenseKey"
               ],
               "additionalProperties": false
+            },
+            "haproxy": {
+              "type": "boolean"
             },
             "crowdsec": {
               "type": "object",
@@ -12182,6 +12188,9 @@
                 "licenseKey"
               ],
               "additionalProperties": false
+            },
+            "haproxy": {
+              "type": "boolean"
             },
             "crowdsec": {
               "type": "object",
