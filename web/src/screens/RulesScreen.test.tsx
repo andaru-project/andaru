@@ -674,6 +674,7 @@ it('says an inbound Permit list only lets traffic through, and that the firewall
 });
 
 const schedules = [{ id: 'sch_night', name: 'Night', ranges: [{ weekdays: [1, 2, 3, 4, 5, 6, 7], start: '22:00', end: '06:00' }] }, { id: 'sch_day', name: 'Day', ranges: [{ weekdays: [1, 2, 3, 4, 5, 6, 7], start: '06:00', end: '22:00' }] }];
+const scheduleList = (...more: typeof schedules) => ({ state: 'saved', savedVersion: '9', items: [...schedules, ...more].map((value) => ({ value, version: '9' })) });
 
 it('says which Schedule a rule follows and whether it is active now, and finds the rule by it', async () => {
   vi.useFakeTimers({ now: new Date('2026-12-18T21:30:00Z'), toFake: ['Date'] });
@@ -693,7 +694,7 @@ it('says which Schedule a rule follows and whether it is active now, and finds t
 
 it('gives a rule a Schedule, keeps its connections, and takes the Schedule away', async () => {
   const user = userEvent.setup();
-  const { fetch } = show({ '/api/v1/config': config({ schedules }), '/api/v1/config/rules': list([rule('rul_a', 'LAN out')]), 'PUT /api/v1/config/rules/rul_a': () => jsonResponse(200, { value: rule('rul_a', 'LAN out'), version: '10' }) });
+  const { fetch } = show({ '/api/v1/config': config({ schedules }), '/api/v1/config/rules': list([rule('rul_a', 'LAN out')]), '/api/v1/config/schedules': scheduleList(), 'PUT /api/v1/config/rules/rul_a': () => jsonResponse(200, { value: rule('rul_a', 'LAN out'), version: '10' }) });
   const edit = async (schedule: string, more?: (panel: HTMLElement) => Promise<void>) => {
     await user.click(await screen.findByRole('button', { name: 'Edit rule 1, LAN out' }));
     const panel = await screen.findByRole('dialog', { name: 'Edit rule: LAN out' });
@@ -710,4 +711,14 @@ it('gives a rule a Schedule, keeps its connections, and takes the Schedule away'
   expect(await edit('Night', async (panel) => { expect(within(panel).getByRole('switch', { name: /^End open connections too/ })).toBeChecked(); })).toEqual({ ...plain, schedule: 'sch_night' });
   expect(await edit('Day', (panel) => user.click(within(panel).getByRole('switch', { name: /^End open connections too/ })))).toEqual({ ...plain, schedule: 'sch_day', cutConnections: false });
   expect(await edit('Always')).toEqual(plain);
+});
+
+it('offers a Schedule that was added while the rule is open', async () => {
+  const user = userEvent.setup();
+  show({ '/api/v1/config': config({ schedules }), '/api/v1/config/rules': list([rule('rul_a', 'LAN out')]), '/api/v1/config/schedules': scheduleList({ ...schedules[0]!, id: 'sch_new', name: 'Exam week' }) });
+  await user.click(await screen.findByRole('button', { name: 'Edit rule 1, LAN out' }));
+  const panel = await screen.findByRole('dialog', { name: 'Edit rule: LAN out' });
+  await user.click(within(panel).getByRole('combobox', { name: 'Schedule' }));
+  await user.click(await screen.findByRole('option', { name: 'Exam week' }));
+  expect(within(panel).getByRole('switch', { name: /^End open connections too/ })).toBeChecked();
 });
