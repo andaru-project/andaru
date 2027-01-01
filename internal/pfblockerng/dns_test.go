@@ -356,10 +356,10 @@ func TestDNSSettingsThatBlock(t *testing.T) {
 		}
 	}
 	s := read(t)
-	s.DNSSettings.IDN, s.DNSSettings.YouTube, s.DNSSettings.DoHServers = "confusable", "moderate", []string{"dns.google"}
+	s.DNSSettings.IDN, s.DNSSettings.YouTube, s.DNSSettings.DoHServers = "confusable", "moderate", []string{"dns.google", "dns.quad9.net"}
 	doc := s.document(func(string) string { return "" }, DNSForward)
 	if doc["dns"]["idnMode"] != "confusable" || doc["policy/dnsbl"]["safeSearchYoutube"] != "Moderate" ||
-		!reflect.DeepEqual(doc["policy/dnsbl"]["safeSearchDohList"], items("host", []string{"=dns.google"})) {
+		!reflect.DeepEqual(doc["policy/dnsbl"]["safeSearchDohList"], items("host", []string{"=dns.google", "=dns.quad9.net"})) {
 		t.Errorf("%v %v", doc["dns"]["idnMode"], doc["policy/dnsbl"])
 	}
 }
