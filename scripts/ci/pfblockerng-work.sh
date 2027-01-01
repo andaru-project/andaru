@@ -21,6 +21,10 @@ case "$1" in
 	*)
 		mode=work
 		dir=$1
+		if [ -e "$dir" ]; then
+			echo "pfblockerng-work: '$dir' already exists" >&2
+			exit 1
+		fi
 		;;
 esac
 
@@ -51,9 +55,9 @@ if [ "$mode" = "commit" ]; then
 	exit 0
 fi
 
-rm -rf -- "$dir"
 mkdir -p -- "$dir/src"
 dir=$(cd -- "$dir" && pwd)
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
 git -C "$dir/src" init -q .
 git -C "$dir/src" fetch -q --depth 1 "$repo" "$commit"
 git -C "$dir/src" checkout -q FETCH_HEAD

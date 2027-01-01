@@ -126,10 +126,20 @@ EOF
     The stderr should include 'invalid directory'
   End
 
-  It 'canonicalizes a relative DIR, fetches the commit, and runs go work init'
+  It 'refuses an existing DIR without deleting its contents'
+    mkdir -p "$work/existing"
+    printf 'keep\n' >"$work/existing/sentinel"
+    printf 'ARG PFBLOCKERNG_COMMIT=e920a58a020a1111222233334444555566667777\n' >"$work/image/Containerfile"
+    When call run_script "$work/existing"
+    The status should be failure
+    The stderr should include 'already exists'
+    The contents of file "$work/existing/sentinel" should equal 'keep'
+  End
+
+  It 'canonicalizes a relative DIR, clears inherited GIT_DIR, fetches the commit, and runs go work init'
     cat <<'EOF' >"$work/bin/git"
 #!/bin/sh
-printf '%s\n' "$*" >>"$PWD/git.log"
+printf 'GIT_DIR=%s %s\n' "${GIT_DIR:-}" "$*" >>"$PWD/git.log"
 EOF
     cat <<'EOF' >"$work/bin/go"
 #!/bin/sh
@@ -137,9 +147,13 @@ printf 'GOWORK=%s %s\n' "$GOWORK" "$*" >"$PWD/go.log"
 EOF
     chmod +x "$work/bin/git" "$work/bin/go"
     printf 'ARG PFBLOCKERNG_COMMIT=e920a58a020a1111222233334444555566667777\n' >"$work/image/Containerfile"
-    When call run_script ./rel-work
+    run_with_git_dir() {
+      GIT_DIR=/nonexistent/caller.git run_script ./rel-work
+    }
+    When call run_with_git_dir
     The status should be success
     The output should equal "$work/rel-work/go.work"
+    The contents of file "$work/git.log" should include 'GIT_DIR= -C'
     The contents of file "$work/git.log" should include 'fetch -q --depth 1 https://github.com/pfBlockerNG/pfBlockerNG.git e920a58a020a1111222233334444555566667777'
     The contents of file "$work/git.log" should include 'checkout -q FETCH_HEAD'
     The contents of file "$work/go.log" should equal "GOWORK=$work/rel-work/go.work work init $work $work/rel-work/src/go"
