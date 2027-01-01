@@ -354,8 +354,8 @@ The `action` of an entry is `deny`, `permit`, which wins over `deny`, or `noAaaa
 names. Core takes `noAaaa` only for a Custom List of domains or TLDs, and only with whole names in it.
 
 **A DNS feed** (`pfblockerng.dnsFeeds`) is as a feed of the IP lists, with the catalog's ID or a random one, but has no
-`family`, and its `format` is `auto` or `rsync`. A Custom List says in `content` what its `text` is: `domains`, `regex` or
-`tlds`. It has no `update`, as nothing in it is looked up.
+`family`, and its `format` is `auto` or `rsync`. Its `name` has at most 117 characters and is not `0`, which Core cannot
+publish. A Custom List says in `content` what its `text` is: `domains`, `regex` or `tlds`. It has no `update`, as nothing in it is looked up.
 
 - **The credentials, the scripts and the hooks are the same** for both kinds of list, and so are the settings of the downloads
   in `ipSettings`: the schedule, the proxy, the allowed hosts and what happens to a feed that fails.

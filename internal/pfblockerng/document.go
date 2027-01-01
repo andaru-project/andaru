@@ -454,8 +454,9 @@ type FileState struct {
 
 // ReadFile is the state of a settings file. Its error says nothing of the content, which holds secrets.
 func ReadFile(content []byte) (FileState, error) {
+	type group struct{ Action string }
 	type lists struct {
-		Values struct{ Groups []struct{} }
+		Values struct{ Groups []group }
 	}
 	var f struct {
 		FileState
@@ -474,7 +475,7 @@ func ReadFile(content []byte) (FileState, error) {
 		return FileState{}, errors.New("pfBlockerNG's settings file does not read")
 	}
 	f.ServesDNS = f.Projections.DNS.Values.PfbDNSEnabled
-	f.IPLists = len(f.Projections.IPv4.Values.Groups)+len(f.Projections.IPv6.Values.Groups) > 0
+	f.IPLists = slices.ContainsFunc(slices.Concat(f.Projections.IPv4.Values.Groups, f.Projections.IPv6.Values.Groups), func(g group) bool { return g.Action != "Disabled" })
 	f.Lists = f.IPLists || f.Projections.Names.Values.Enabled
 	return f.FileState, nil
 }

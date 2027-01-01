@@ -189,6 +189,9 @@ func TestPfBlockerNGDNSSettings(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { refusedKey(t, fixture(c.fields), settings+c.path, c.key) })
 	}
+	for _, name := range []string{"0a", strings.Repeat("a", 117)} {
+		accepted(t, pfbDNSFixture(t, []any{pfbNamesMap(map[string]any{"name": name})}))
+	}
 	// What blocks by itself has Core run with no list on, and waits for an apply. The rest waits for a list.
 	for name, c := range map[string]struct {
 		fields map[string]any
