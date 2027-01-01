@@ -614,8 +614,8 @@ func TestPfbListLinesOfEachKind(t *testing.T) {
 		{Kind: "country", Family: "ipv6", Refs: []string{"BR", "DE", "FR", "JP", "NL", "XK"}, Reason: reason},
 		{Kind: "asn", Family: "ipv4", Refs: []string{"AS64500", "AS64501"}, Reason: reason},
 		{Kind: "asn", Family: "ipv4", Refs: []string{"AS1", "AS2", "AS3", "AS4", "AS5", "AS6"}, Reason: reason},
-		{Kind: "category", Family: "dns", Refs: []string{"adult", "press"}, Reason: reason}, {Kind: "category", Family: "dns", Refs: []string{"gone"}, Reason: reason},
-		{Kind: "category", Family: "dns", Refs: []string{"adult", "bank", "chat", "games", "press", "sect"}, Reason: reason},
+		{Kind: "category", Family: "dns", Refs: []string{"ut1/adult", "ut1/press"}, Reason: reason}, {Kind: "category", Family: "dns", Refs: []string{"ut1/gone"}, Reason: reason},
+		{Kind: "category", Family: "dns", Refs: []string{"ut1/adult", "ut1/bank", "ut1/chat", "ut1/games", "ut1/press", "ut1/sect"}, Reason: reason},
 		{Kind: "feed", Name: "Ads", Family: "dns", Reason: reason}, {Kind: "shared", Family: "dns", Reason: reason}, {Kind: "shared", Reason: reason},
 	})
 	var got []string

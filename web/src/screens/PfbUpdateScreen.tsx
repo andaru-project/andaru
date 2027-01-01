@@ -26,7 +26,7 @@ function failureSubject(f: PfbFailure): string {
     case 'feed': return t('pfb.failure.feed', { feed: f.name, family });
     case 'country': return t('pfb.failure.countries', { countries: countryNames(f.refs ?? [], 3), family });
     case 'asn': return t('pfb.failure.asns', { numbers: someNames(f.refs ?? [], 3), family });
-    case 'category': return t('pfb.failure.categories', { count: f.refs?.length ?? 0, categories: someNames(f.refs ?? [], 3) });
+    case 'category': return t('pfb.failure.categories', { count: f.refs?.length ?? 0, categories: someNames((f.refs ?? []).map((ref) => ref.replace(/^.*\//, '')), 3) });
     // A combined list is named by its class.
     case 'combined': return t('pfb.failure.combined', { name: pfbClasses.includes(f.name as PfbClass) ? t(`aliases.list.combined.${f.name as PfbClass}`) : f.name, family });
     default: return t(f.family === 'dns' ? 'pfb.failure.sharedDns' : 'pfb.failure.shared');

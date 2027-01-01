@@ -217,7 +217,7 @@ describe('PfbUpdateScreen', () => {
   });
 
   it('names the countries, AS numbers and categories that failed', async () => {
-    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], kind: 'country', id: '', name: '', refs: ['DE', 'BR'] }, { ...status.failures[0], kind: 'asn', id: '', name: '', family: 'ipv6', refs: ['AS64496'] }, { ...status.failures[0], kind: 'category', id: '', name: '', family: 'dns', refs: ['adult', 'press'] }, { ...status.failures[0], kind: 'category', id: '', name: '', family: 'dns', refs: ['gone'] }] } });
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], kind: 'country', id: '', name: '', refs: ['DE', 'BR'] }, { ...status.failures[0], kind: 'asn', id: '', name: '', family: 'ipv6', refs: ['AS64496'] }, { ...status.failures[0], kind: 'category', id: '', name: '', family: 'dns', refs: ['ut1/adult', 'ut1/press'] }, { ...status.failures[0], kind: 'category', id: '', name: '', family: 'dns', refs: ['ut1/gone'] }] } });
     renderUpdate();
     expect(await screen.findByText('Brazil and Germany (IPv4)')).toBeInTheDocument();
     expect(screen.getByText('AS64496 (IPv6)')).toBeInTheDocument();

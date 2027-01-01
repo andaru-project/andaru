@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path"
 	"reflect"
 	"strconv"
 	"strings"
@@ -399,7 +400,11 @@ func pfbListLines(failures []pfblockerng.ListFailure) []*msg.Error {
 		case f.Kind == pfblockerng.FailedCategory && many:
 			line = msg.New(noticePfbListsCategoryCount).With(map[string]any{"count": len(f.Refs), "reason": f.Reason})
 		case f.Kind == pfblockerng.FailedCategory:
-			line = msg.New(noticePfbListsCategories).With(map[string]any{"count": len(f.Refs), "categories": refs, "reason": f.Reason})
+			names := make([]string, len(f.Refs))
+			for i, ref := range f.Refs {
+				names[i] = path.Base(ref) // without its provider
+			}
+			line = msg.New(noticePfbListsCategories).With(map[string]any{"count": len(f.Refs), "categories": strings.Join(names, ", "), "reason": f.Reason})
 		case f.Kind == pfblockerng.FailedFeed:
 			line = msg.New(noticePfbListsFeed).With(map[string]any{"family": family, "feed": f.Name, "reason": f.Reason})
 		case f.Kind == pfblockerng.FailedList:

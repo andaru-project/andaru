@@ -302,7 +302,7 @@ type ListFailure struct {
 	// ID and Name are the list's or the feed's. Of a combined list, Name is the class. Family is ipv4, ipv6 or StatusFamilyDNS, and
 	// "" for data that all lists share.
 	ID, Name, Family string
-	// Refs are the codes of the countries, the AS numbers or the categories, of any list of the family that failed for this reason.
+	// Refs are the codes of the countries, the AS numbers or the categories as an entry has them, of any list of the family that failed for this reason.
 	Refs   []string
 	Since  int64
 	Reason *msg.Error
@@ -337,7 +337,7 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 	categories := s.categories()
 	for _, ref := range categories {
 		provider, name, _ := strings.Cut(ref, "/")
-		lists["feed/"+familyDNS+":category-"+provider+"-"+name] = ListFailure{Kind: FailedCategory, Family: StatusFamilyDNS, Refs: []string{name}}
+		lists["feed/"+familyDNS+":category-"+provider+"-"+name] = ListFailure{Kind: FailedCategory, Family: StatusFamilyDNS, Refs: []string{ref}}
 	}
 	for _, l := range s.DNSLists {
 		if !l.Enabled {

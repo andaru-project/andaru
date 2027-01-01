@@ -451,7 +451,7 @@ func TestCategories(t *testing.T) {
 	s.DNSLists[0].Enabled = true
 	failures := []Failure{{"feed/dnsbl:category-ut1-mixed_adult", 2, msg.New(failedCategoryNone)}, {"feed/dnsbl:category-ut1-gone", 1, msg.New(failedCategoryNone)},
 		{"feed/dnsbl:category-ut1-games", 1, msg.New(failedCategoryNone)}, {"feed/dnsbl:category-ut1-press", 1, msg.New(failedCategoryNone)}, {"extra/blacklist/ut1", 3, msg.New(failedCategories)}}
-	want := []ListFailure{{Kind: FailedCategory, Family: StatusFamilyDNS, Refs: []string{"mixed_adult", "gone"}, Since: 1, Reason: msg.New(failedCategoryNone).With(map[string]any{"count": 2})},
+	want := []ListFailure{{Kind: FailedCategory, Family: StatusFamilyDNS, Refs: []string{"ut1/mixed_adult", "ut1/gone"}, Since: 1, Reason: msg.New(failedCategoryNone).With(map[string]any{"count": 2})},
 		{Kind: FailedShared, Family: StatusFamilyDNS, Since: 3, Reason: msg.New(failedCategories)}}
 	if failed := s.Failed(failures); !reflect.DeepEqual(failed, want) {
 		t.Errorf("%+v", failed)
@@ -488,7 +488,7 @@ func TestRealCoreCategories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if failed := s.Failed(failures); len(failed) != 1 || !slices.Equal(failed[0].Refs, []string{"gone"}) || failed[0].Reason.Key != failedCategoryNone {
+	if failed := s.Failed(failures); len(failed) != 1 || !slices.Equal(failed[0].Refs, []string{"ut1/gone"}) || failed[0].Reason.Key != failedCategoryNone {
 		t.Errorf("%+v", failed)
 	}
 	made, _ := filepath.Glob(filepath.Join(filepath.Dir(core.Socket), "resources", "dnsbl~feed-UT1_mixed_adult*"))
