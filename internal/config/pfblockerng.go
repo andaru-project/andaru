@@ -632,9 +632,10 @@ func validatePfbFeed(p string, f *pfbFeed, prefix string, scripts map[string]str
 	}
 	spaces(f.Source, p+"/source")
 	for i, mirror := range f.Mirrors {
-		spaces(mirror, fmt.Sprintf("%s/mirrors/%d", p, i))
+		path := fmt.Sprintf("%s/mirrors/%d", p, i)
+		spaces(mirror, path)
 		if mirror == f.Source || slices.Contains(f.Mirrors[:i], mirror) {
-			bad(fmt.Sprintf("%s/mirrors/%d", p, i), msg.New(pfblockerngMirrorTwice))
+			bad(path, msg.New(pfblockerngMirrorTwice))
 		}
 	}
 	switch own := strings.HasSuffix(f.Script, ".star"); { // a file name is that of one of pfBlockerNG's own, for Core's check
