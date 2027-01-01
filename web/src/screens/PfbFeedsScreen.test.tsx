@@ -639,7 +639,7 @@ describe('PfbFeedsScreen', () => {
       routes({
         '/api/v1/pfblockerng/catalog': () => jsonResponse(200, now),
         'POST /api/v1/pfblockerng/catalog': (init: RequestInit) => {
-          sent.push(JSON.parse(String(init.body)));
+          sent.push(JSON.parse(String(init.body)), new Headers(init.headers).get('X-Andaru-CSRF'));
           now = { ...catalog, ipv4: [{ id: 'id-new', name: 'New here', shortName: 'New', categories: ['cat.ip.attackers'], source: 'https://new.example/a.txt' }] };
           return jsonResponse(200, { version: newer.waiting });
         },
@@ -651,7 +651,7 @@ describe('PfbFeedsScreen', () => {
       expect(await screen.findByText('The newer feeds catalog is in use')).toBeInTheDocument();
       expect(screen.getByText('Each predefined feed follows it from its next download on.')).toBeInTheDocument();
       expect(screen.queryByText(title)).toBeNull();
-      expect(sent).toEqual([{ version: newer.waiting }]);
+      expect(sent).toEqual([{ version: newer.waiting }, 'csrf']);
       await waitFor(() => expect(section('Predefined feeds')).toHaveTextContent('1 feed'));
     });
 
