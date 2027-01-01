@@ -153,7 +153,7 @@ FROM y"
       When call pin "$repo:44.1.2.3@sha256:old" release/0.6
       The status should be success
       The contents of file "$LOG" should include "gh api repos/a/b/git/refs -f ref=refs/heads/ci/coreos-45.1.2.3-release/0.6 -f sha=$(git -C "$bin/repo" rev-parse origin/release/0.6)"
-      The contents of file "$LOG" should include 'gh pr create --head ci/coreos-45.1.2.3-release/0.6 --base release/0.6 '
+      The contents of file "$LOG" should include 'gh pr create --head ci/coreos-45.1.2.3-release/0.6 --base release/0.6 --title Fedora CoreOS 45.1.2.3 on release/0.6 '
     End
 
     It 'takes over the branch of a run that did not finish'

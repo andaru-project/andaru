@@ -16,7 +16,8 @@ old=$(sed -n 's/^ARG BASE_IMAGE=//p' "$work/was")
 version=${new#*:}
 version=${version%@*}
 branch=ci/coreos-$version
-[ "$base" = main ] || branch=$branch-$base
+title="Fedora CoreOS $version"
+[ "$base" = main ] || branch=$branch-$base title="$title on $base"
 # Anybody can open one from a branch of this name in a fork: it does not count. Nor does a merged one, as Fedora may take
 # the stream back to that version.
 known=$(gh pr list --head "$branch" --state all --limit 1000 --json isCrossRepository,state --jq 'map(select((.isCrossRepository or .state == "MERGED") | not)) | length')
@@ -24,7 +25,6 @@ known=$(gh pr list --head "$branch" --state all --limit 1000 --json isCrossRepos
 
 sed "s|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=$new|" "$work/was" >"$work/file"
 base64 -w0 "$work/file" >"$work/content"
-title="Fedora CoreOS $version"
 head=$(git rev-parse "origin/$base")
 # The branch is there when an earlier run stopped before the pull request.
 gh api "repos/$GH_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$head" >/dev/null ||
