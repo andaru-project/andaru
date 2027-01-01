@@ -2,6 +2,7 @@ package render
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,9 +36,11 @@ func (f *filter) schedules() string {
 	return lines.String()
 }
 
-// heldMark is the conntrack bit of a connection that a Schedule ended: only what the side that opened it sends goes on, to
+// heldBit is the conntrack bit of a connection that a Schedule ended: only what the side that opened it sends goes on, to
 // the rules, and once they let that through the bit goes.
-const heldMark = "0x80000000"
+const heldBit = 0x80000000
+
+var heldMark, heldKeep = fmt.Sprintf("0x%08x", heldBit), fmt.Sprintf("0x%08x", ^uint32(heldBit))
 
 // hold gives up the slot of the rule that accepted the connection and holds it.
 var hold = "ct mark set ct mark & " + ruleSlotKeep + " | " + heldMark
@@ -113,8 +116,9 @@ func (f *filter) establishedLines(name string, tags []string) (lines []string, c
 		return []string{connectionCount, "ct state established,related accept"}, nil
 	}
 	held := "ct mark & " + heldMark + " == " + heldMark + " "
+	// An ICMP error about a held connection bears its mark, so a rule that lets it through would release the connection.
 	return []string{"ct state established,related jump established_" + name}, append(chains,
-		namedChain{"established_" + name, "", slices.Concat(tags, judge, []string{held + "ct direction original return", held + "drop", connectionCount, "accept"})},
+		namedChain{"established_" + name, "", slices.Concat(tags, judge, []string{held + "ct state established ct direction original return", held + "drop", connectionCount, "accept"})},
 		// A packet gets here once the filter let it through, whichever of its lines did.
-		namedChain{"released_" + name, "type filter hook " + name + " priority filter + 1; policy accept;", []string{held + "ct mark set ct mark & 0x7fffffff"}})
+		namedChain{"released_" + name, "type filter hook " + name + " priority filter + 1; policy accept;", []string{held + "ct mark set ct mark & " + heldKeep}})
 }
