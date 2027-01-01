@@ -4460,10 +4460,14 @@ export interface CatalogArgs {
   "pfb.haproxy.intro": Record<never, never>;
   "pfb.haproxy.on": Record<never, never>;
   "pfb.haproxy.save": Record<never, never>;
+  "pfb.haproxy.state.checked": Record<never, never>;
   "pfb.haproxy.state.closed": { place: string | number };
-  "pfb.haproxy.state.counts": { asked: string | number; errors: string | number; refused: string | number };
+  "pfb.haproxy.state.errors": Record<never, never>;
   "pfb.haproxy.state.listening": Record<never, never>;
   "pfb.haproxy.state.notApplied": Record<never, never>;
+  "pfb.haproxy.state.nothingOn": Record<never, never>;
+  "pfb.haproxy.state.refused": Record<never, never>;
+  "pfb.haproxy.state.since": Record<never, never>;
   "pfb.haproxy.state.title": Record<never, never>;
   "pfb.haproxy.state.unknown": Record<never, never>;
   "pfb.haproxy.title": Record<never, never>;

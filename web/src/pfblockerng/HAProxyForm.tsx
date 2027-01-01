@@ -1,4 +1,4 @@
-import { Alert, Paper, Stack, Text, Title } from '@mantine/core';
+import { Alert, Group, Paper, Stack, Text, Title } from '@mantine/core';
 import type { ApiClient } from '../api';
 import { locale, t } from '../i18n';
 import type { PfbIPSettings, PfbStatus } from '../pfblockerng';
@@ -17,6 +17,8 @@ export function HAProxyForm({ api, loaded, readSeq, canWrite, status, shown, onR
   // What runs follows what is applied, not what is saved: Core's word of it, null when it is saved on and Core does not
   // answer HAProxy, and undefined, with no State section, when there is nothing to say.
   const state = status?.haproxy ?? (status && saved?.haproxy ? null : undefined);
+  // Core runs for a group or for CrowdSec: while neither is on, nothing answers HAProxy, applied or not.
+  const runs = Boolean(status?.enabled || status?.crowdsec);
   return (
     <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.haproxy.save')} onSubmit={(e) => void form.submit(e, () => new Map(), () => ({ haproxy: draft.on || undefined }))}>
       <Stack>
@@ -34,13 +36,24 @@ export function HAProxyForm({ api, loaded, readSeq, canWrite, status, shown, onR
           <Paper withBorder p="md" component="section" aria-labelledby="pfb-haproxy-state">
             <Stack gap="sm">
               <Title order={3} size="h5" id="pfb-haproxy-state">{t('pfb.haproxy.state.title')}</Title>
-              {state === null && <Text size="sm">{t('pfb.haproxy.state.notApplied')}</Text>}
+              {state === null && <Text size="sm">{t(runs ? 'pfb.haproxy.state.notApplied' : 'pfb.haproxy.state.nothingOn')}</Text>}
               {state?.listening === null && <Alert color="orange" role="status">{t('pfb.haproxy.state.unknown')}</Alert>}
               {state?.listening === false && <Alert color="orange" role="status"><Linked text={(place) => t('pfb.haproxy.state.closed', { place })} to="/system/logs" place={t('pfb.page.logs')} /></Alert>}
               {state?.listening && (
                 <>
                   <Text size="sm">{t('pfb.haproxy.state.listening')}</Text>
-                  <Text size="sm" className="tabular">{t('pfb.haproxy.state.counts', { asked: number.format(state.asked), refused: number.format(state.refused), errors: number.format(state.errors) })}</Text>
+                  {/* Core counts each question, which HAProxy sends with each request, and not each client. */}
+                  <Stack gap={4} role="group" aria-labelledby="pfb-haproxy-counts">
+                    <Text size="sm" c="dimmed" id="pfb-haproxy-counts">{t('pfb.haproxy.state.since')}</Text>
+                    <Group component="dl" gap="xl" m={0}>
+                      {([['checked', state.asked], ['refused', state.refused], ['errors', state.errors]] as const).map(([name, count]) => (
+                        <div key={name}>
+                          <Text component="dt" size="sm" c="dimmed">{t(`pfb.haproxy.state.${name}`)}</Text>
+                          <Text component="dd" size="sm" m={0} className="tabular">{number.format(count)}</Text>
+                        </div>
+                      ))}
+                    </Group>
+                  </Stack>
                 </>
               )}
             </Stack>

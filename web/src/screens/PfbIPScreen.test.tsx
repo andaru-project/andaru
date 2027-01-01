@@ -1333,20 +1333,32 @@ describe('PfbIPScreen', () => {
     expect(on).not.toBeChecked();
     // What happens to a request while pfBlockerNG does not answer, as on pfSense.
     expect(screen.getByText('While pfBlockerNG does not answer, HAProxy lets requests pass.')).toBeInTheDocument();
-    expect(screen.getByText(/^Then turn on “Ask pfBlockerNG about each client” for a frontend/)).toBeInTheDocument();
+    expect(screen.getByText('Also turn on “Ask pfBlockerNG about each client” for each frontend that should ask, in the settings of the HAProxy add-on.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'State' })).toBeNull();
     fireEvent.click(on);
     fireEvent.click(screen.getByRole('button', { name: 'Save HAProxy' }));
     await waitFor(() => expect(bodies).toEqual([{ ...base, haproxy: true }]));
     // Saved, and not in what runs yet.
-    expect(await screen.findByText('HAProxy cannot ask yet: the change is not applied, or no Deny group and no CrowdSec is on.')).toBeInTheDocument();
+    expect(await screen.findByText('HAProxy cannot ask yet. It can when the change is applied.')).toBeInTheDocument();
     view.unmount();
+
+    // Applied or not, nothing answers while no group and no CrowdSec is on in what runs.
+    const lists = status.enabled;
+    status.enabled = false;
+    onTestFinished(() => { status.enabled = lists; });
+    view = renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'HAProxy' }));
+    expect(await screen.findByText('HAProxy gets no answer yet: no group and no CrowdSec is on in the running configuration.')).toBeInTheDocument();
+    view.unmount();
+    status.enabled = lists;
 
     haproxy = { listening: true, asked: 1204, refused: 7, errors: 2 };
     view = renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: 'HAProxy' }));
     expect(await screen.findByText('pfBlockerNG listens for HAProxy.')).toBeInTheDocument();
-    expect(screen.getByText('Since it began to listen: 1,204 clients asked about, 7 of them refused, 2 questions not answered.')).toBeInTheDocument();
+    const counts = within(screen.getByRole('group', { name: 'Since pfBlockerNG last started to listen' }));
+    expect(counts.getAllByRole('term').map((e) => e.textContent)).toEqual(['Checked', 'Refused', 'Not answered']);
+    expect(counts.getAllByRole('definition').map((e) => e.textContent)).toEqual(['1,204', '7', '2']);
     view.unmount();
 
     haproxy = { listening: false, asked: 0, refused: 0, errors: 0 };
