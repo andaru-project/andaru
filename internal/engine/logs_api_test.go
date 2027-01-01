@@ -193,8 +193,8 @@ func TestLogsDNSFields(t *testing.T) {
 	for name, c := range map[string]struct{ fields, want string }{
 		"a block": {`,"PFB_KIND":"dnsbl","PFB_ACTION":"block","PFB_REPEAT":"0","PFB_QNAME":"ads.example","PFB_CLIENT":"192.0.2.10","PFB_BLOCK_TYPE":"DNSBL","PFB_GROUP":"DNSBL_Ads","PFB_EVALUATED":"example","PFB_FEED":"Easy","PFB_QTYPE":"A","PFB_TRANSPORT":"DoT"`,
 			`{"action":"block","name":"ads.example","type":"A","client":"192.0.2.10","group":"Ads","feed":"Easy","entry":"example"}`},
-		"a policy's block": {`,"PFB_KIND":"dnsbl","PFB_ACTION":"block","PFB_QNAME":"ads.example","PFB_CLIENT":"192.0.2.10","PFB_GROUP":"DNSBL_Policy","PFB_POLICY":"pol_1"`,
-			`{"action":"block","name":"ads.example","client":"192.0.2.10","group":"Policy","policy":"pol_1"}`},
+		"a policy's block": {`,"PFB_KIND":"dnsbl","PFB_ACTION":"block","PFB_QNAME":"ads.example","PFB_CLIENT":"192.0.2.10","PFB_GROUP":"DNSBL_Ads","PFB_POLICY":"pol_1"`,
+			`{"action":"block","name":"ads.example","client":"192.0.2.10","group":"Ads","policy":"pol_1"}`},
 		"a lookalike name that is only reported": {`,"PFB_KIND":"dnsbl","PFB_ACTION":"alert","PFB_QNAME":"xn--a","PFB_CLIENT":"192.0.2.10","PFB_GROUP":"DNSBL_Homoglyph","PFB_FEED":"Homoglyph"`,
 			`{"action":"alert","name":"xn--a","client":"192.0.2.10","group":"Homoglyph","feed":"Homoglyph"}`},
 		"an answer": {`,"PFB_KIND":"dns_reply","PFB_REPLY_FROM":"cache","PFB_QTYPE":"A","PFB_ANSWER_TYPE":"CNAME","PFB_TTL":"300","PFB_QNAME":"www.example","PFB_CLIENT":"192.0.2.10","PFB_ANSWER":"203.0.113.5"`,

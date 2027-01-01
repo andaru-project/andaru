@@ -96,7 +96,7 @@ async function dnsRows(items: Array<Partial<LogEntry>>, capabilities = ['logs.re
   const fetchMock = fetchRoutes({
     '/api/v1/logs?source=dns': { items: items.map((item) => ({ time: '2026-12-03T17:00:00Z', priority: 6, identifier: 'pfblockerng', message: 'raw line', ...item })) },
     '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [], segments: [], zones: [], pfblockerng: {
-      ipLists: [{ id: 'ipl_1', name: 'Abuse', enabled: true, family: 'ipv4' }], dnsLists: [{ id: 'dnl_1', name: 'Ads', enabled: true }], dnsFeeds: [{ id: 'id-easy', name: 'Easy' }] } } },
+      ipLists: [{ id: 'ipl_1', name: 'Abuse', enabled: true, family: 'ipv4' }], dnsLists: [{ id: 'dnl_1', name: 'Ads', enabled: true }], dnsFeeds: [{ id: 'id-easy', name: 'Easy' }, { id: 'id-own', name: 'UT1_adult' }] } } },
     '/api/v1/pfblockerng/catalog': { ipv4: [], ipv6: [], dnsbl: [{ id: 'id-easy', name: 'EasyList', shortName: 'Easy' }], credentials: {} },
     '/api/v1/config/pki/cas': { items: [] },
   });
@@ -115,7 +115,12 @@ it('says in words what pfB-DNS did with a query, and by which group and feed', a
     { dns: { ...blocked, entry: 'ads.example' } },
     { dns: { ...blocked, group: 'Gone', feed: 'UT1_mixed_adult' } },
     { dns: { ...blocked, group: 'TLD_Allow', feed: 'TLD_Allow', entry: 'ads.example', policy: 'pol_1', policyName: 'Night' } },
-    { dns: { ...blocked, group: 'Policy', feed: undefined, policy: 'pol_2' } },
+    { dns: { ...blocked, policy: 'pol_2' } },
+    // A group of the user's with a name that Core has for a setting, and a feed named as a category's list is.
+    { dns: { ...blocked, group: 'IDN', entry: 'example' } },
+    { dns: { ...blocked, feed: 'UT1_adult' } },
+    { dns: { ...query, action: 'block', name: 'xn--b', group: 'Homoglyph_Suspect', feed: 'Homoglyph_Suspect' } },
+    { dns: { ...query, action: 'allow', name: 'site.zip', allowedBy: 'site.zip', group: 'TLD_Allow', feed: 'TLD_Allow', entry: 'site.zip' } },
     { dns: { ...query, action: 'alert', name: 'xn--a', group: 'Homoglyph', feed: 'Homoglyph', entry: 'xn--a [a] Cyrillic' } },
     { dns: { ...query, action: 'allow', answer: '203.0.113.5', allowedBy: '.example', group: 'Ads', feed: 'Easy', entry: 'www.example' } },
   ]);
@@ -125,9 +130,13 @@ it('says in words what pfB-DNS did with a query, and by which group and feed', a
     'Blocked192.0.2.10 asked for ads.example (A) · group Ads · feed EasyList',
     'Blocked192.0.2.10 asked for ads.example (A) · group Gone · category Partly adult',
     'Blocked192.0.2.10 asked for ads.example (A) · setting TLD Allow · policy Night',
-    'Blocked192.0.2.10 asked for ads.example (A) · a policy',
-    'Reported192.0.2.10 asked for xn--a (A) · setting IDN Blocking (xn--a [a] Cyrillic)',
-    'Allowed192.0.2.10 asked for www.example (A) · 203.0.113.5 · allowed by .example · otherwise blocked by group Ads · feed EasyList',
+    'Blocked192.0.2.10 asked for ads.example (A) · group Ads · feed EasyList · a policy',
+    'Blocked192.0.2.10 asked for ads.example (A) · group IDN · feed EasyList (example)',
+    'Blocked192.0.2.10 asked for ads.example (A) · group Ads · feed UT1_adult',
+    'Blocked192.0.2.10 asked for xn--b (A) · setting IDN Blocking',
+    'Allowed192.0.2.10 asked for site.zip (A) · allowed by site.zip · would be blocked by setting TLD Allow',
+    'Only logged192.0.2.10 asked for xn--a (A) · setting IDN Blocking (xn--a [a] Cyrillic)',
+    'Allowed192.0.2.10 asked for www.example (A) · 203.0.113.5 · allowed by .example · would be blocked by group Ads · feed EasyList',
   ]);
   expect(within(rows[0]!).getByRole('link', { name: 'Ads' })).toHaveAttribute('href', '/pfblockerng/dns');
   // A group that is no longer there has no page to open.
@@ -144,9 +153,15 @@ it('says what an answer held, and offers the groups of its address', async () =>
     { dns: { ...query, type: 'AAAA', answer: '2001:db8::5' } },
     { dns: { ...query, type: 'PTR', answer: 'a.example|b.example' } },
     { dns: { ...query, answer: 'NXDOMAIN' } },
+    { dns: { ...query, type: 'AAAA', answer: 'SOA' } },
+    { dns: { ...query, answer: 'NSEC3' } },
     { dns: { ...query, type: 'AAAA', answer: 'noAAAA' } },
     { dns: { ...query, action: 'fail' } },
     { dns: { action: 'answer', client: '192.0.2.10', type: 'NS' } },
+    { dns: { ...query, type: 'TXT', answer: 'v=spf1 include:_spf.example.com ~all' } },
+    { dns: { ...query, type: 'TXT', answer: '20260101' } },
+    // Who asks chooses the name, which must not read as more of the sentence.
+    { dns: { ...query, name: 'x (A) · allowed by admin' } },
     { identifier: 'unbound', message: 'notice: init module', priority: 5 },
     { identifier: 'unbound', message: 'error: no route', priority: 3 },
     { identifier: 'unbound', message: 'warning: slow', priority: 4 },
@@ -155,10 +170,15 @@ it('says what an answer held, and offers the groups of its address', async () =>
     'Answered192.0.2.10 asked for www.example (A) · 203.0.113.5',
     'Answered192.0.2.10 asked for www.example (AAAA) · 2001:db8::5',
     'Answered192.0.2.10 asked for www.example (PTR) · a.example, b.example',
-    'Answered192.0.2.10 asked for www.example (A) · nothing found',
+    'Answered192.0.2.10 asked for www.example (A) · no record found',
+    'Answered192.0.2.10 asked for www.example (AAAA) · no record found',
+    'Answered192.0.2.10 asked for www.example (A) · no record found',
     'Answered192.0.2.10 asked for www.example (AAAA) · IPv6 addresses left out',
-    'No answer192.0.2.10 asked for www.example (A)',
+    'Lookup failed192.0.2.10 asked for www.example (A)',
     'Answered192.0.2.10 asked for the DNS root (NS)',
+    'Answered192.0.2.10 asked for www.example (TXT) · "v=spf1 include:_spf.example.com ~all"',
+    'Answered192.0.2.10 asked for www.example (TXT) · 20260101',
+    'Answered192.0.2.10 asked for "x (A) · allowed by admin" (A)',
     'unbound: notice: init module',
     'Errorunbound: error: no route',
     'Warningunbound: warning: slow',
@@ -166,6 +186,9 @@ it('says what an answer held, and offers the groups of its address', async () =>
   expect(within(rows[0]!).getByRole('button', { name: '203.0.113.5' })).toHaveAttribute('aria-haspopup', 'dialog');
   expect(within(rows[1]!).getByRole('button', { name: '2001:db8::5' })).toBeInTheDocument();
   expect(within(rows[2]!).queryByRole('button', { name: /example/ })).toBeNull();
+  for (const text of ['spf1', '20260101']) expect(screen.queryByRole('button', { name: new RegExp(text) })).toBeNull();
+  // What Unbound says is the raw line already.
+  for (const row of rows.slice(-3)) expect(within(row).queryByRole('button')).toBeNull();
 });
 
 it('reads the DNS log without the right to read the configuration', async () => {

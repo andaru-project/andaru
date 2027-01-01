@@ -2484,7 +2484,6 @@ export interface CatalogArgs {
   "logs.dns.loading": Record<never, never>;
   "logs.dns.noAaaa": Record<never, never>;
   "logs.dns.nothing": Record<never, never>;
-  "logs.dns.otherwise": { name: string | number };
   "logs.dns.policy": { name: string | number };
   "logs.dns.reported": Record<never, never>;
   "logs.dns.root": Record<never, never>;
@@ -2493,6 +2492,8 @@ export interface CatalogArgs {
   "logs.dns.somePolicy": Record<never, never>;
   "logs.dns.title": Record<never, never>;
   "logs.dns.what": Record<never, never>;
+  "logs.dns.wouldGroup": { name: string | number };
+  "logs.dns.wouldSetting": { name: string | number };
   "logs.empty": Record<never, never>;
   "logs.failed": Record<never, never>;
   "logs.filter.action": Record<never, never>;
