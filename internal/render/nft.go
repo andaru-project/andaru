@@ -40,7 +40,7 @@ const acmeMark = "0x40000000"
 
 // The conntrack mark of a connection an allow rule opened, and the packet mark of a packet a block rule refuses, hold
 // the rule's slot in ruleSlotMask: port forwards hold the low 16 bits, UPnP bit 27, IPsec's packet marks bits 28 and
-// 29, ACME bit 30. The slot names the rule's named counters, through the attempts and connections maps.
+// 29, ACME bit 30, a connection that a Schedule ended and its packets bit 31. The slot names the rule's named counters, through the attempts and connections maps.
 const (
 	slotBits = 0x07ff0000
 	// ruleSlots is how many rules have a slot; the two above are the default policies'.
@@ -269,22 +269,27 @@ func (r *renderer) filterChains() {
 			allowed[fam] = append(allowed[fam], elem)
 		}
 	}
-	input := []string{
-		connectionCount,
-		"ct state established,related accept",
+	allPolicyReqids := slices.Sorted(maps.Values(reqids))
+	var inputTags, forwardTags []string
+	if f.tagged {
+		in := "meta ipsec exists ipsec in " + formatReqidMatch(allPolicyReqids) + " meta mark set meta mark | " + ipsecPolicyInMark
+		inputTags = []string{in}
+		forwardTags = []string{in, "ipsec out " + formatReqidMatch(allPolicyReqids) + " meta mark set meta mark | " + ipsecPolicyOutMark}
+	}
+	input, inputChains := f.establishedLines("input", inputTags)
+	input = append(input,
 		"ct state invalid drop",
 		"iif lo accept",
 		"icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert } accept",
 		"ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept",
 		// Multicast listener discovery never leaves the link, and RFC 4890 says not to drop it.
 		"ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept",
-	}
+	)
 	// Decrypted policy-based IPsec packets are tagged before anything matches an interface, management included: they
 	// belong to their connection's zone, whichever interface they arrived on.
 	inGuard := ""
-	allPolicyReqids := slices.Sorted(maps.Values(reqids))
 	if f.tagged {
-		input = append(input, "meta ipsec exists ipsec in "+formatReqidMatch(allPolicyReqids)+" meta mark set meta mark | "+ipsecPolicyInMark)
+		input = append(input, inputTags...)
 		inGuard = "meta mark & " + ipsecPolicyInMark + " == 0 "
 	}
 	// DHCP requests come from clients without an address yet, which no rule could name.
@@ -494,14 +499,8 @@ func (r *renderer) filterChains() {
 	// A forward's own rule comes before the rules, so no later rule can shadow it.
 	input = append(input, boundInput...)
 	// The clamp comes first: conntrack counts a SYN-ACK as established, and the accept would skip it.
-	forward := slices.Concat(f.clampMSS(), []string{connectionCount, "ct state established,related accept", "ct state invalid drop"})
-	if len(allPolicyReqids) > 0 {
-		reqMatch := formatReqidMatch(allPolicyReqids)
-		forward = append(forward,
-			"meta ipsec exists ipsec in "+reqMatch+" meta mark set meta mark | "+ipsecPolicyInMark,
-			"ipsec out "+reqMatch+" meta mark set meta mark | "+ipsecPolicyOutMark,
-		)
-	}
+	established, forwardChains := f.establishedLines("forward", forwardTags)
+	forward := slices.Concat(f.clampMSS(), established, []string{"ct state invalid drop"}, forwardTags)
 	listsBefore, forwardListsAfter := f.listRules(true, true, "").placed(place)
 	forward = append(forward, listsBefore...)
 	forward = append(forward, boundForward...)
@@ -522,6 +521,8 @@ func (r *renderer) filterChains() {
 	logged := d.Logs != nil && d.Logs.Firewall != nil && d.Logs.Firewall.DefaultPolicy
 	input = append(input, f.policyDrop("input", policySlotInput, logged)...)
 	forward = append(forward, f.policyDrop("forward", policySlotForward, logged)...)
+
+	schedules := f.schedules()
 
 	var body strings.Builder
 	for _, s := range f.sets {
@@ -564,6 +565,9 @@ func (r *renderer) filterChains() {
 	for _, b := range []struct{ name, verdict string }{{"block_drop", "drop"}, {"block_reject", "reject"}, {"block_reset", "reject with tcp reset"}} {
 		chain(b.name, "", []string{"jump count_attempt", b.verdict})
 	}
+	for _, c := range slices.Concat(inputChains, forwardChains) {
+		chain(c.name, c.hook, c.lines)
+	}
 	chain("input", "type filter hook input priority filter; policy drop;", input)
 	chain("forward", "type filter hook forward priority filter; policy drop;", forward)
 	// The firewall's own replies are traffic of the connections the input rules allowed.
@@ -596,10 +600,13 @@ func (r *renderer) filterChains() {
 	for _, l := range d.Links {
 		cards.WriteString(r.card(l))
 	}
-	script := cards.String() + recovery + managementZones + acmeHTTP01 + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
+	script := cards.String() + recovery + managementZones + acmeHTTP01 + schedules + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
 	nftSources := []string{"/rules", "/aliases", "/nat", "/management"}
 	if hasAddonZones || len(output) > 0 {
 		nftSources = append(nftSources, "/addons")
+	}
+	if schedules != "" {
+		nftSources = append(nftSources, "/schedules", "/clock")
 	}
 	if len(acmeLines) > 0 {
 		nftSources = append(nftSources, "/acme")
@@ -1032,8 +1039,26 @@ func (f *filter) servicesOf(ports []string) []service {
 // Within a side the zone and the address must both match, so they share a line; the zones are alternatives, and
 // so are the addresses, unless the side says "not": then one line names them all.
 func (f *filter) rule(r rule) []string {
+	lines := f.ruleLines(r, "")
+	if slot := f.slots[r.ID]; len(lines) > 0 && slot > 0 {
+		if r.Action == "accept" {
+			f.namedCounter("connections", slot, r.ID)
+		} else {
+			f.namedCounter("attempts", slot, r.ID)
+		}
+	}
+	return lines
+}
+
+// ruleLines are the rule's lines. again is "" but for connections that are open already: it is then what ends a line that
+// accepts, and what a line that refuses does first.
+func (f *filter) ruleLines(r rule, again string) []string {
 	if !r.Enabled {
 		return nil
+	}
+	when := ""
+	if r.Schedule != "" {
+		when = "meta nfproto @" + setName(r.Schedule) // the last match: nft takes no tcp or udp dport after it
 	}
 	from, to := f.side(r.From, "iifname", "saddr"), f.side(r.To, "oifname", "daddr")
 	services := f.servicesOf(r.Ports)
@@ -1050,7 +1075,12 @@ func (f *filter) rule(r rule) []string {
 					continue
 				}
 				// The counter's totals are kept by the rule's ID, its comment, across replacements of the table.
-				parts := append(slices.DeleteFunc([]string{a.expr, b.expr, expr}, func(p string) bool { return p == "" }), "counter")
+				parts := slices.DeleteFunc([]string{a.expr, b.expr, expr, when}, func(p string) bool { return p == "" })
+				if r.Action == "accept" && again != "" {
+					lines = append(lines, strings.Join(append(parts, again), " "))
+					continue
+				}
+				parts = append(parts, "counter")
 				if r.Log {
 					parts = append(parts, logPacket(r.Action, r.ID))
 				}
@@ -1063,18 +1093,14 @@ func (f *filter) rule(r rule) []string {
 					if r.Action == "reject" && s.Protocol == "tcp" {
 						chain = "block_reset"
 					}
+					if again != "" {
+						parts = append(parts, again)
+					}
 					parts = append(parts, "meta mark set meta mark & "+ruleSlotKeep+" | "+mark, "goto "+chain)
 				}
 				parts = append(parts, fmt.Sprintf("comment %q", r.ID))
 				lines = append(lines, strings.Join(parts, " "))
 			}
-		}
-	}
-	if slot := f.slots[r.ID]; len(lines) > 0 && slot > 0 {
-		if r.Action == "accept" {
-			f.namedCounter("connections", slot, r.ID)
-		} else {
-			f.namedCounter("attempts", slot, r.ID)
 		}
 	}
 	return lines
@@ -1129,8 +1155,8 @@ func setElements(e []string) string {
 // ruleSlotsOf gives each rule a slot from 1 to ruleSlots that stays with its ID while other rules come and go, so a
 // connection opened before a reload is counted to its rule after it: its ID's hash, or the next free slot after it.
 // shortcut: a rule whose hash another takes moves when that rule comes or goes, and its connections open across the
-// reload count to the slot's new owner, or to none; keep slots in state should that ever matter. Rules past ruleSlots
-// have none: they count no attempts or connection traffic, though what they refuse still counts as blocked; widen the
+// reload count to the slot's new owner, whose Schedule then ends them, or to none, and then the end of no Schedule does; keep slots in state
+// should that ever matter. Rules past ruleSlots, in the order of their IDs, have none: they count no attempts or connection traffic, though what they refuse still counts as blocked; widen the
 // mask if anyone ever has that many.
 func ruleSlotsOf(rules []rule) map[string]int {
 	ids := make([]string, 0, len(rules))

@@ -209,7 +209,7 @@ it('creates a rule from the panel, and shows the engine\'s refusals beside their
 
 it('opens a saved rule in the panel with every field as saved, and saves it whole against its version', async () => {
   const user = userEvent.setup();
-  const full = rule('rul_a', 'LAN out', { description: 'Why it is here', enabled: false, action: 'drop', from: side([lan], ['adr_printers'], true), to: side([wan]), ports: ['svc_https'], log: false });
+  const full = rule('rul_a', 'LAN out', { description: 'Why it is here', enabled: false, action: 'drop', from: side([lan], ['adr_printers'], true), to: side([wan]), ports: ['svc_https'], log: false, schedule: 'sch_night', cutConnections: false });
   const { fetch } = show({ '/api/v1/config/rules': list([full]), 'PUT /api/v1/config/rules/rul_a': { value: full, version: '10' } });
   await user.click(await screen.findByRole('button', { name: 'Edit rule 1, LAN out' }));
   const panel = await screen.findByRole('dialog', { name: 'Edit rule: LAN out' });

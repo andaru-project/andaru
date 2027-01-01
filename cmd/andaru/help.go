@@ -71,7 +71,8 @@ Options:
 
 const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm|lists-follow N
        andaru realize [OPTIONS] rollback N deadline|requested
-       andaru realize [OPTIONS] boot|leases|prefixes|aliases|lists
+       andaru realize [OPTIONS] boot|leases|prefixes|aliases|schedules
+       andaru realize [OPTIONS] lists
        andaru realize [OPTIONS] factory-reset|factory-reset-cleanup
        andaru realize [OPTIONS] addons-release-hold
        andaru realize [OPTIONS] addon-stage SLUG DIGEST
@@ -109,6 +110,7 @@ Verbs:
   leases               Publish DHCP lease names and route delegated prefixes
   prefixes             Follow delegated prefixes and management zone addresses
   aliases              Load the fetched URL and host-name alias lists into nft
+  schedules            Turn each Schedule of the firewall rules on or off
   lists                Load the packet filter with pfBlockerNG's lists again,
                        after a boot or a rollback loaded it with them empty
   lists-follow N       Have pfBlockerNG put generation N's settings into effect,

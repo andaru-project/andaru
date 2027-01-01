@@ -1496,6 +1496,7 @@ func resolveReferences(v map[string]any, col Collection, labels map[string]strin
 			}
 		}
 		resolveAll(v, "ports")
+		resolve(v, "schedule")
 	case CollectionManagement, CollectionDHCP, CollectionDHCP6:
 		resolve(v, "segment")
 		resolveAll(v, "allowedSources")

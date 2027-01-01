@@ -1555,6 +1555,8 @@ export interface Rule {
   to: RuleSide;
   ports: string[];
   log: boolean;
+  schedule?: string;
+  cutConnections?: boolean;
 }
 
 // An ordered list as the engine serves it: its items in order, and the version that guards the order.
