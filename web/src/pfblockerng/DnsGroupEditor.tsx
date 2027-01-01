@@ -1,4 +1,4 @@
-import { Alert, Button, Drawer, Fieldset, Group, NativeSelect, Stack, Text, TextInput } from '@mantine/core';
+import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, NativeSelect, Select, Stack, Text, TextInput } from '@mantine/core';
 import { useCallback, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
@@ -9,14 +9,15 @@ import { PfbFeedEditor } from '../screens/PfbFeedEditor';
 import { Toggle } from '../screens/PfbSettingsForm';
 import type { SavedObject } from '../types';
 import { useResource } from '../useResource';
-import { dnsFeedEntry, saveDnsList, type PfbDNSAction, type PfbDNSEntry, type PfbDNSList } from './dnsApi';
+import { categories, categoryName } from './categories';
+import { dnsFeedEntry, responses, saveDnsList, type PfbDNSAction, type PfbDNSEntry, type PfbDNSList, type PfbResponse } from './dnsApi';
 import { EntryRow } from './EntryRow';
 import { feedNotes } from './feedNotes';
 import { FeedPicker } from './FeedPicker';
 
 const mono = { input: 'mono-input' };
 const groupName = /^[A-Za-z0-9_]{1,64}$/;
-const groupField = /^(name|description|enabled|entries\/\d+|entries)(?:\/|$)/;
+const groupField = /^(name|description|enabled|response|top1m|entries\/\d+|entries)(?:\/|$)/;
 
 // takesNoAaaa says whether the action No AAAA can stand at a feed, which needs plain names: a Custom List of domains or TLDs.
 const takesNoAaaa = (feed: PfbFeed | undefined) => feed?.kind === 'custom' && feed.content !== 'regex';
@@ -29,6 +30,8 @@ interface DnsGroupEditorProps {
   scripts: Array<SavedObject<PfbScript>>;
   credentials: Array<SavedObject<PfbCredentials>>;
   // For somebody who may not change it: the group as it is, nothing to save.
+  // Whether the settings have TOP1M on.
+  top1m: boolean;
   readOnly: boolean;
   onClose(): void;
   // A save met a group changed elsewhere: the page reads the groups again.
@@ -39,7 +42,7 @@ interface DnsGroupEditorProps {
   onSessionLost(): void;
 }
 
-export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials, readOnly, onClose, onConflict, onSaved, onAdded, onSessionLost }: DnsGroupEditorProps) {
+export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials, top1m, readOnly, onClose, onConflict, onSaved, onAdded, onSessionLost }: DnsGroupEditorProps) {
   const [draft, setDraft] = useState<Omit<PfbDNSList, 'id'> & { entries: PfbDNSEntry[] }>(() => ({ name: '', enabled: true, family: 'dns', ...saved?.value, entries: saved?.value.entries ?? [] }));
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
@@ -49,6 +52,7 @@ export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials,
   const [savedHere, setSavedHere] = useState<Array<SavedObject<PfbFeed>>>([]);
   const [editingFeed, setEditingFeed] = useState<{ feed: PfbFeed | { family: 'dns'; kind: PfbFeed['kind'] }; saved?: SavedObject<PfbFeed> }>();
   const catalog = useResource(useCallback(() => api.pfbCatalog(), [api]), onSessionLost);
+  const [more, setMore] = useState(Boolean(saved?.value.response || saved?.value.top1m));
   const formRef = useRef<HTMLFormElement>(null);
   const [focusTick, setFocusTick] = useState(0);
   useFocusRefused(formRef, focusTick);
@@ -63,6 +67,9 @@ export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials,
   const patch = (change: Partial<PfbDNSList>) => setDraft((d) => ({ ...d, ...change }));
   const setEntries = (change: (entries: PfbDNSEntry[]) => PfbDNSEntry[]) => setDraft((d) => ({ ...d, entries: change(d.entries) }));
   const setEntry = (index: number, change: Partial<PfbDNSEntry>) => setEntries((all) => all.map((e, i) => (i === index ? { ...e, ...change } : e)));
+
+  const inMore = errors.has('response') || errors.has('top1m');
+  const open = readOnly || more || inMore;
 
   const pick = (id: string, of?: PfbCatalogFeed) => {
     if (of) {
@@ -128,7 +135,7 @@ export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials,
                     const category = entry.kind === 'category';
                     const feed = category ? undefined : feedOf(entry.ref);
                     const item = category ? undefined : savedFeeds.find((f) => f.value.id === entry.ref);
-                    const name = category ? entry.ref : feed ? feedTitle(catalog.data, feed) : t('pfb.list.unknownFeed');
+                    const name = category ? categoryName(entry.ref) : feed ? feedTitle(catalog.data, feed) : t('pfb.list.unknownFeed');
                     const actions: PfbDNSAction[] = ['deny', 'permit', ...(takesNoAaaa(feed) || entry.action === 'noAaaa' ? ['noAaaa' as const] : [])];
                     return (
                       <EntryRow key={`${entry.kind}/${entry.ref}`} name={name} note={category ? t('pfb.dns.group.category') : feed?.kind === 'custom' ? t('pfb.feeds.kind.custom') : undefined} enabled={entry.enabled} readOnly={readOnly} error={errors.get(`entries/${i}`)}
@@ -160,10 +167,22 @@ export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials,
                         <Button size="xs" variant="light" onClick={() => setEditingFeed({ feed: { family: 'dns', kind: 'download' } })}>{t('pfb.feed.add')}</Button>
                         <Button size="xs" variant="light" onClick={() => setEditingFeed({ feed: { family: 'dns', kind: 'custom' } })}>{t('pfb.feed.addCustom')}</Button>
                       </Group>
+                      <Select label={t('pfb.dns.group.pickCategory')} description={t('pfb.dns.group.pickCategory.help')} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} placeholder={t('common.search')} searchable value={null} nothingFoundMessage={t('pfb.dns.group.pickCategory.none')} maxDropdownHeight={320}
+                        data={categories().filter((c) => !held(c.value))} onChange={(ref) => { if (ref) setEntries((all) => [...all, { kind: 'category', ref, enabled: true, action: 'deny' }]); }} />
                     </>
                   )}
                 </Stack>
               </Fieldset>
+              <div>
+                {!readOnly && <Button variant="subtle" size="xs" px={0} aria-expanded={open} aria-controls="pfb-dns-group-more" leftSection={<AccordionChevron className="nav-chevron" data-open={open || undefined} aria-hidden />} onClick={() => setMore(!open)}>{t(open ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>}
+                <Collapse id="pfb-dns-group-more" expanded={open} transitionDuration={inMore ? 0 : undefined}>
+                  <Stack gap="sm" mt="xs">
+                    <NativeSelect label={t('pfb.dns.response')} w="fit-content" maw="100%" value={draft.response ?? ''} error={errors.get('response')} data={[{ value: '', label: t('pfb.dns.group.response.settings') }, ...responses.map((v) => ({ value: v, label: t(`pfb.dns.response.${v}`) }))]}
+                      onChange={(e) => patch({ response: (e.currentTarget.value || undefined) as PfbResponse | undefined })} />
+                    <Toggle readOnly={readOnly} label={t('pfb.dns.top1m')} description={t(top1m ? 'pfb.dns.group.top1m.help' : 'pfb.dns.group.top1m.off')} checked={Boolean(draft.top1m)} error={errors.get('top1m')} onChange={(on) => patch({ top1m: on || undefined })} />
+                  </Stack>
+                </Collapse>
+              </div>
             </Stack>
           </Fieldset>
           <Group justify="flex-end" className="drawer-actions">

@@ -4,11 +4,12 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import type { PfbStatus } from '../pfblockerng';
-import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
 import { setTimeZone } from '../timezone';
 import type { Snapshot } from '../types';
+import { dnsDefaults } from './dnsApi';
 import { DnsScreen } from './DnsScreen';
 
 const allCaps = ['configuration.read', 'configuration.write', 'configuration.apply', 'status.read'];
@@ -43,6 +44,7 @@ const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
   '/api/v1/config': snapshot,
   '/api/v1/config/pfblockerng/dnsLists': ordered(ads, mine),
   '/api/v1/config/pfblockerng/dnsFeeds': saved(adsFeed, typed, pattern),
+  '/api/v1/config/pfblockerng/dnsSettings': () => unsetSingleton(),
   '/api/v1/config/pfblockerng/scripts': saved(),
   '/api/v1/config/pfblockerng/credentials': saved(),
   '/api/v1/pfblockerng/status': status,
@@ -51,10 +53,10 @@ const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
   ...extra,
 } as Parameters<typeof fetchRoutes>[0]);
 
-function renderDns(caps = allCaps) {
+function renderDns(caps = allCaps, at = '/pfblockerng/dns') {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
-  return render(<MemoryRouter><DnsScreen api={api} session={session(caps)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[at]}><DnsScreen api={api} session={session(caps)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
 }
 const rowOf = (name: string) => screen.getByText(name, { selector: 'p' }).closest('tr')!;
 const cell = (row: HTMLElement, label: string) => row.querySelector<HTMLElement>(`[data-label="${label}"]`)!;
@@ -154,6 +156,15 @@ describe('the DNS page of pfBlockerNG', () => {
     expect(editor.getByRole('combobox', { name: 'Action of AdList' })).toHaveAttribute('aria-invalid', 'true');
   });
 
+  it('opens More options of a group for a refusal there', async () => {
+    routes({ 'POST /api/v1/config/changes': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/operations/0/value/response', message: 'Not this answer.' }] } }) });
+    renderDns();
+    const editor = await editorOf('Edit group 1, Ads');
+    fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+    expect(await editor.findByText('Not this answer.')).toBeInTheDocument();
+    expect(editor.getByRole('button', { name: 'Fewer options' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('saves a new Custom List with the group that it was made in', async () => {
     const mock = routes();
     renderDns();
@@ -232,8 +243,142 @@ describe('the DNS page of pfBlockerNG', () => {
     routes();
     renderDns(['configuration.read']);
     const editor = await editorOf('View group 1, Ads');
-    expect(editor.getByText('ut1/adult')).toBeInTheDocument();
+    expect(editor.getByText('Adult')).toBeInTheDocument();
     expect(editor.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add DNS group' })).toBeNull();
+  });
+
+  it('adds a category to a group, and its own answer and TOP1M', async () => {
+    const mock = routes();
+    renderDns();
+    const editor = await editorOf('Edit group 2, Mine');
+    fireEvent.click(editor.getByRole('combobox', { name: 'Choose a category' }));
+    expect(fireEvent.keyDown(editor.getByRole('combobox', { name: 'Choose a category' }), { key: 'Enter' })).toBe(false);
+    fireEvent.click(await screen.findByRole('option', { name: 'Gambling' }));
+    expect(editor.getByRole('combobox', { name: 'Action of Gambling' })).toHaveValue('deny');
+    fireEvent.click(editor.getByRole('button', { name: 'More options' }));
+    fireEvent.change(editor.getByLabelText('Answer to a blocked name'), { target: { value: 'nodata' } });
+    fireEvent.click(await editor.findByRole('switch', { name: /^TOP1M/ }));
+    expect(editor.getByText(/It works once TOP1M is on/)).toBeInTheDocument();
+    fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(operations(mock)).toHaveLength(1));
+    expect(operations(mock)[0]![0]!.value).toEqual({ name: 'Mine', enabled: false, response: 'nodata', top1m: true, entries: [entry('f-typed', 'noAaaa'), entry('ut1/gambling', 'deny', 'category')] });
+  });
+});
+
+describe('the DNS settings', () => {
+  beforeEach(() => setTimeZone('UTC'));
+  afterEach(() => vi.unstubAllGlobals());
+  const path = '/api/v1/config/pfblockerng/dnsSettings';
+  const token = { secret: 'pfb_cloudflare_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
+  const put = (init?: RequestInit) => jsonResponse(200, { value: { ...dnsDefaults, ...JSON.parse(String(init!.body)), cloudflareToken: undefined }, version: '4' });
+  const written = (mock: ReturnType<typeof routes>) => mock.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => JSON.parse(String(init!.body)) as Record<string, unknown>);
+  const stored = (value: object) => ({ [path]: { value: { ...dnsDefaults, ...value }, version: '3' }, [`PUT ${path}`]: put });
+  async function openSettings() {
+    renderDns();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }));
+    await screen.findByRole('switch', { name: /^SafeSearch/ });
+  }
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save DNS settings' }));
+
+  it('saves every setting the first time, and starts TLD Allow with the common TLDs', async () => {
+    let now: object = { value: null, version: '0' };
+    const mock = routes({ [path]: () => jsonResponse(200, now), [`PUT ${path}`]: (init?: RequestInit) => { now = { value: JSON.parse(String(init!.body)), version: '1' }; return jsonResponse(200, now); } });
+    await openSettings();
+    fireEvent.click(screen.getByRole('switch', { name: /^TLD Allow/ }));
+    expect(screen.getByLabelText('Allowed TLDs')).toHaveValue('com\nnet\norg\nedu\nca\nco\nio');
+    fireEvent.change(screen.getByLabelText('Allowed TLDs'), { target: { value: 'com\n.Org # ours\nco.uk\ncom\n' } });
+    save();
+    await waitFor(() => expect(written(mock)).toHaveLength(1));
+    expect(written(mock)[0]).toEqual({ ...dnsDefaults, tldAllow: true, tlds: ['com', 'org', 'co.uk'] });
+    expect(new Headers(mock.mock.calls.find(([, init]) => init?.method === 'PUT')![1]!.headers).get('If-Match')).toBe('"pfblockerng.dnsSettings.0"');
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+  });
+
+  it('opens at the settings from a link to them, and asks for a token only with Cloudflare as the source', async () => {
+    routes(stored({ top1m: true, top1mTlds: ['com'] }));
+    renderDns(allCaps, '/pfblockerng/dns?tab=settings');
+    expect(await screen.findByLabelText('Source')).toHaveValue('tranco');
+    expect(screen.queryByLabelText('Cloudflare API token')).toBeNull();
+  });
+
+  it('keeps what it does not show: lists of switches that are off, and the servers', async () => {
+    const mock = routes(stored({ wildcardExclusions: ['a.example'], tlds: ['zip'], top1mTlds: ['com'], dohServers: ['dns.example'], top1mSource: 'cloudflare', cloudflareToken: token }));
+    await openSettings();
+    fireEvent.click(screen.getByRole('switch', { name: /^SafeSearch/ }));
+    save();
+    await waitFor(() => expect(written(mock)).toHaveLength(1));
+    expect(written(mock)[0]).toEqual({ ...dnsDefaults, safeSearch: true, wildcardExclusions: ['a.example'], tlds: ['zip'], top1mTlds: ['com'], dohServers: ['dns.example'], top1mSource: 'cloudflare', cloudflareToken: {} });
+  });
+
+  it('drops a change that a switch hides again, and says what the engine has against a hidden setting', async () => {
+    const mock = routes({ ...stored({ idn: 'confusable', wildcardExclusions: ['a.example'] }), [`PUT ${path}`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/wildcardExclusions/0', message: 'Bad domain.' }] } }) });
+    await openSettings();
+    fireEvent.click(screen.getByRole('switch', { name: /^Block suspicious names too/ }));
+    fireEvent.change(screen.getByLabelText('IDN Blocking'), { target: { value: 'off' } });
+    save();
+    expect(await screen.findByText(/Bad domain\./)).toBeInTheDocument();
+    expect(written(mock)[0]).toMatchObject({ idn: 'off', idnSuspicious: false, wildcardExclusions: ['a.example'] });
+  });
+
+  it('asks for the token of Cloudflare, and drops it with the source', async () => {
+    const mock = routes(stored({ top1m: true, top1mTlds: ['com'] }));
+    await openSettings();
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'cloudflare' } });
+    save();
+    expect(await screen.findByText('Enter the token.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Cloudflare API token'), { target: { value: 'typed' } });
+    save();
+    await waitFor(() => expect(written(mock)).toHaveLength(1));
+    expect(written(mock)[0]!.cloudflareToken).toMatchObject({ set: 'typed', expectedVersion: '0' });
+  });
+
+  it.each([['', {}], ['typed', { secret: 'pfb_cloudflare_1', set: 'typed', expectedVersion: '1' }]])('keeps the stored token of Cloudflare until another one is typed: %j', async (typed, sent) => {
+    const mock = routes(stored({ top1m: true, top1mTlds: ['com'], top1mSource: 'cloudflare', cloudflareToken: token }));
+    await openSettings();
+    fireEvent.click(screen.getByRole('switch', { name: /^SafeSearch/ }));
+    if (typed) fireEvent.change(screen.getByLabelText('Cloudflare API token'), { target: { value: typed } });
+    save();
+    await waitFor(() => expect(written(mock)).toHaveLength(1));
+    expect(written(mock)[0]!.cloudflareToken).toEqual(sent);
+  });
+
+  it.each(['', '2000000'])('refuses a number of domains that the list cannot have: %j', async (count) => {
+    const mock = routes(stored({ top1m: true, top1mTlds: ['com'] }));
+    await openSettings();
+    fireEvent.change(screen.getByLabelText('Number of domains'), { target: { value: count } });
+    fireEvent.blur(screen.getByLabelText('Number of domains'));
+    save();
+    expect(await screen.findByText('Enter a number from 1 to 1,000,000.')).toBeInTheDocument();
+    expect(written(mock)).toEqual([]);
+  });
+
+  it('drops the stored token when another source is chosen', async () => {
+    const mock = routes(stored({ top1m: true, top1mTlds: ['com'], top1mSource: 'cloudflare', cloudflareToken: token }));
+    await openSettings();
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'majestic' } });
+    save();
+    await waitFor(() => expect(written(mock)).toHaveLength(1));
+    expect(written(mock)[0]).not.toHaveProperty('cloudflareToken');
+  });
+
+  it('names what is no domain name, and refuses an empty list of TLDs', async () => {
+    const mock = routes(stored({ wildcard: true, tldAllow: true, tlds: ['com'] }));
+    await openSettings();
+    fireEvent.change(screen.getByLabelText('Wildcard Blocking Exclusions'), { target: { value: 'good.example\nnot good' } });
+    fireEvent.change(screen.getByLabelText('Allowed TLDs'), { target: { value: '# none' } });
+    save();
+    expect(await screen.findByText('not good is not a domain name.')).toBeInTheDocument();
+    expect(screen.getByText('Enter at least one TLD.')).toBeInTheDocument();
+    expect(written(mock)).toEqual([]);
+  });
+
+  it('opens More options for a refusal there', async () => {
+    routes({ ...stored({}), [`PUT ${path}`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/parsing', message: 'Not this one.' }] } }) });
+    await openSettings();
+    fireEvent.click(screen.getByRole('switch', { name: /^SafeSearch/ }));
+    save();
+    expect(await screen.findByText('Not this one.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fewer options' })).toHaveAttribute('aria-expanded', 'true');
   });
 });

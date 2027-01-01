@@ -61,16 +61,16 @@ export function SlotFields({ slot, weekday = true, hour = true, onChange }: { sl
 
 // A secret that is written only: blank keeps the stored value, and a stored one can be removed. A reference whose value
 // was not restored is still stored: it is kept unless it is replaced or removed.
-export function SecretField({ label, stored, value, dropped, error, onChange, onDrop }: {
-  label: string; stored?: SecretView; value: string; dropped: boolean; error?: string; onChange(value: string): void; onDrop(): void;
+export function SecretField({ label, description, stored, value, dropped, error, onChange, onDrop }: {
+  label: string; description?: string; stored?: SecretView; value: string; dropped?: boolean; error?: string; onChange(value: string): void; onDrop?(): void;
 }) {
   return (
     <Stack gap={4}>
       {stored?.unresolved && <Text size="xs" c="orange">{t('pfb.secret.unresolved')}</Text>}
       <Group gap="xs" align="flex-end" wrap="wrap">
-        <PasswordInput className="grow" label={label} autoComplete="new-password" disabled={dropped} placeholder={stored?.isSet ? t('pfb.secret.keep') : undefined} value={value} error={error} aria-invalid={error ? true : undefined}
+        <PasswordInput className="grow" label={label} description={description} autoComplete="new-password" disabled={dropped} placeholder={stored?.isSet ? t('pfb.secret.keep') : undefined} value={value} error={error} aria-invalid={error ? true : undefined}
           onChange={(e) => onChange(e.currentTarget.value)} />
-        {stored && <Button size="xs" variant="subtle" color={dropped ? 'gray' : 'red'} onClick={onDrop}>{t(dropped ? 'pfb.secret.keepIt' : 'pfb.secret.remove')}</Button>}
+        {stored && onDrop && <Button size="xs" variant="subtle" color={dropped ? 'gray' : 'red'} onClick={onDrop}>{t(dropped ? 'pfb.secret.keepIt' : 'pfb.secret.remove')}</Button>}
       </Group>
       {dropped && <Text size="xs" c="dimmed">{t('pfb.secret.removed')}</Text>}
     </Stack>
