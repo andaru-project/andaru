@@ -2,6 +2,8 @@ package config
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -280,6 +282,34 @@ func TestPKIReplaceKeepsKey(t *testing.T) {
 	s = mustSave(t, s, c, "13")
 	if s.Config.PKI.Certificates[0].Name != "web-renamed" || s.Config.PKI.Certificates[0].KeyRef.Secret != "pki_leaf" {
 		t.Fatalf("certificate after rename: %+v", s.Config.PKI.Certificates[0])
+	}
+}
+
+// Another authority's certificate may hold a space at the end of its subject and of a name, and both stay as it has them.
+func TestPKICertificateWithSpaces(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "a.example "}, DNSNames: []string{"a.example "},
+		NotBefore: fixedTime, NotAfter: fixedTime.AddDate(1, 0, 0)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported, err := pki.Import(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nil, secret.SecretValue(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := seededState(t)
+	if _, _, err := pkiCreate(t, &s, "pki.certificates", pkiBody(t, "web", pki.Issued{CertPEM: imported.CertPEM, Info: imported.Info}, map[string]any{
+		"sans": imported.Info.SANs, "keyAlgorithm": imported.Info.KeyAlgorithm, "keyRef": keyWrite("pki_web", imported.KeyPEM),
+	}), "8"); err != nil {
+		t.Fatal(faultText(err))
 	}
 }
 

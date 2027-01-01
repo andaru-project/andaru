@@ -53,7 +53,7 @@ func trimWritten(collection Collection, value map[string]any) {
 	trimTexts(textAsTyped[collection], "", value)
 }
 
-// TrimTexts removes it from every text in a value that is checked before it is written.
+// TrimTexts removes the white space around every text in a value, for a check made before the value is written.
 func TrimTexts(value map[string]any) { trimTexts(nil, "", value) }
 
 func trimTexts(asTyped map[string]string, path string, value any) any {
