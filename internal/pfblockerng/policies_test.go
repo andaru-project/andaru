@@ -10,7 +10,7 @@ import (
 )
 
 // policiesDeclaration has a policy with all it can say, one that bypasses, one that says no more than its list, and one that is
-// off with a group and a user of its own.
+// off with a group of its own.
 var policiesDeclaration = `{"dns":{"localDomain":"lan"},"pfblockerng":{
 	"dnsFeeds":[{"id":"` + feedID(1) + `","name":"Typed","kind":"custom","content":"domains","text":"games.example\n"}],
 	"dnsLists":[{"id":"dnl_1","name":"Games","enabled":true,"policyOnly":true,"entries":[` + dnsEntry(1, DNSDeny) + `]}],
@@ -31,7 +31,9 @@ func TestPoliciesDocument(t *testing.T) {
 	}
 	s.DNSSettings.Response = "nxdomain" // the answer of a policy that gives none
 	got := s.document(func(string) string { return "" }, DNSForward)["policy/clients"]
-	if want := []any{map[string]any{"name": "Ana", "description": "", "identifiers": items("identifier", []string{"192.0.2.10", "02:00:00:aa:bb:cc"})}}; !reflect.DeepEqual(got["users"], want) {
+	// Ben, whom no policy is for, is there too: Core takes the user whose address fits a client best, and no one else's groups.
+	if want := []any{map[string]any{"name": "Ana", "description": "", "identifiers": items("identifier", []string{"192.0.2.10", "02:00:00:aa:bb:cc"})},
+		map[string]any{"name": "Ben", "description": "", "identifiers": items("identifier", []string{"192.0.2.11"})}}; !reflect.DeepEqual(got["users"], want) {
 		t.Errorf("users: %v", got["users"])
 	}
 	if want := []any{map[string]any{"id": "pug_1", "name": "Children", "description": "", "users": items("user", []string{"Ana"}), "networks": items("network", []string{"203.0.113.0/24"}),

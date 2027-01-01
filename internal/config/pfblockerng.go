@@ -62,7 +62,7 @@ type pfbSettings struct {
 	DNSLists   []pfbDNSList   `json:"dnsLists,omitempty"`
 	Users      []pfbUser      `json:"users,omitempty"`
 	UserGroups []pfbUserGroup `json:"userGroups,omitempty"`
-	// Policies are in order: the first that says something of a name decides.
+	// Policies are in order: of rules of the same strength for a name, that of the first decides.
 	Policies []pfbPolicy `json:"policies,omitempty"`
 	Scripts  []pfbScript `json:"scripts,omitempty"`
 	// Hooks run in this order, each at the point in time its name says.

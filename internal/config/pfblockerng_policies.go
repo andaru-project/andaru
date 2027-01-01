@@ -195,7 +195,7 @@ func validatePfbPolicies(d *declaration, seen map[string]bool, unique func(strin
 		if x.Schedule != "" && !slices.ContainsFunc(d.Schedules, func(s schedule) bool { return s.ID == x.Schedule }) {
 			bad(p+"/schedule", msg.New(policyScheduleMissing))
 		}
-		if x.Bypass && x.decides() {
+		if x.Bypass && (x.decides() || x.Response != "" || x.Wildcard != nil || x.CNAMEValidation != nil) {
 			bad(p+"/bypass", msg.New(pfblockerngPolicyBypassAlone))
 		} else if !x.Bypass && !x.decides() {
 			bad(p+"/dnsLists", msg.New(pfblockerngPolicyEmpty))

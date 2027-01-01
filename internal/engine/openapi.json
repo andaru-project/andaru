@@ -10723,7 +10723,7 @@
             }
           }
         },
-        "description": "The DNS policies in order: what pfB-DNS does otherwise for the members of user groups, always or on a schedule. The first policy that says something of a name decides, and after the last one the settings of all DNS lists do; `version` and the `ETag` (\"order.N\") guard it."
+        "description": "The DNS policies in order: what pfB-DNS does otherwise for the members of user groups, always or on a schedule. Of all that they and the DNS settings, which come last, say of a name, the strongest rule decides, and of rules of the same strength that of the first policy; `version` and the `ETag` (\"order.N\") guard it."
       },
       "head": {
         "operationId": "headListSavedObjectsPfBlockerNGPolicies",

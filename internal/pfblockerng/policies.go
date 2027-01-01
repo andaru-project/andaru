@@ -65,7 +65,8 @@ func (s *Settings) BlocksByItself() bool {
 	return s.DNSSettings.Blocks() || slices.ContainsFunc(s.Policies, func(p Policy) bool { return p.Blocks() })
 }
 
-// policiesInUse are the policies that are on, and the user groups and users that they are for.
+// policiesInUse are the policies that are on, the user groups that they are for, and with a policy all users: a client is the user
+// whose address fits it best, also when no policy is for that one.
 func (s *Settings) policiesInUse() (users []User, groups []UserGroup, policies []Policy) {
 	refs := map[string]bool{}
 	for _, p := range s.Policies {
@@ -79,15 +80,10 @@ func (s *Settings) policiesInUse() (users []User, groups []UserGroup, policies [
 	for _, g := range s.UserGroups {
 		if refs[g.ID] {
 			groups = append(groups, g)
-			for _, id := range g.Users {
-				refs[id] = true
-			}
 		}
 	}
-	for _, u := range s.Users {
-		if refs[u.ID] {
-			users = append(users, u)
-		}
+	if len(policies) > 0 {
+		users = s.Users
 	}
 	return users, groups, policies
 }

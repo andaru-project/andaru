@@ -312,21 +312,21 @@ as do the settings in pfblockerng/dnsSettings, of which some block without a
 group: tldAllow, idn, safeSearch, youtube and blockDoh. The JSON calls the
 groups lists. The policies, pfblockerng/policies, have DNS answer some clients
 in another way, always or while a schedule is active, and the same five
-settings of theirs block without a group too. They are in order: the first
-that says something of a name decides. Whom they are for are
-pfblockerng/userGroups, of pfblockerng/users, networks and address aliases. A
-DNS group with policyOnly blocks only for the clients of the policies that
-name it. The hooks, pfblockerng/hooks, are Starlark scripts that pfBlockerNG
-runs, in order and not as root, before an Update builds the lists
+settings of theirs block without a group too. They are in order: of rules of
+the same strength for a name, that of the first policy decides. Whom they are
+for are pfblockerng/userGroups, of pfblockerng/users, networks and address
+aliases. A DNS group with policyOnly blocks only for the clients of the
+policies that name it. The hooks, pfblockerng/hooks, are Starlark scripts that
+pfBlockerNG runs, in order and not as root, before an Update builds the lists
 (hook_pre_*.star) and after it applies them (hook_post_*.star). They run only
 while a group or such a setting is on: pre hooks when an Update builds
 something, post hooks after an apply that put them in place, so none runs when
 the lists were not applied. One that fails or runs out of time does not fail
 the Update. A hook can make web requests with http, which refuses a redirect
-unless follow_redirects = True is given; it cannot start programs.
-Keep secrets out of a hook's text: whoever may read the configuration reads
-it, and history and backups keep it. A secret written into a hook is the
-administrator's own responsibility.
+unless follow_redirects = True is given; it cannot start programs. Keep secrets
+out of a hook's text: whoever may read the configuration reads it, and history
+and backups keep it. A secret written into a hook is the administrator's own
+responsibility.
 
 Commands:
   update  Make the lists from the running configuration now instead of at
