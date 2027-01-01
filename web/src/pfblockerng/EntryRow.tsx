@@ -7,9 +7,9 @@ import { t } from '../i18n';
 export function EntryRow({ name, note, words, enabled, readOnly, error, children, onToggle, onEdit, onRemove }: { name: string; note?: string; words?: boolean; enabled: boolean; readOnly: boolean; error?: string; children?: ReactNode; onToggle(): void; onEdit?(): void; onRemove?(): void }) {
   return (
     <Stack gap={0}>
-      {/* Where the name has no 18rem beside them, as on a phone, the buttons go below it. */}
+      {/* Where the switch and the name have no 16rem beside them, as on a phone, the buttons go below. Remove alone stays beside them. */}
       <Group gap="0.25rem var(--mantine-spacing-xs)">
-        <Group gap="xs" wrap="nowrap" flex="1 1 18rem" miw={0}>
+        <Group gap="xs" wrap="nowrap" flex={onEdit || children ? '1 1 16rem' : 1} miw={0}>
           {readOnly ? <Text size="xs" c="dimmed">{t(enabled ? 'common.on' : 'common.off')}</Text> : <Switch styles={{ body: { alignItems: 'center' } }} checked={enabled} aria-label={t('pfb.list.entry.enable', { name })} aria-invalid={error ? true : undefined} onChange={onToggle} />}
           <Group gap="xs" miw={0}>
             <Text size="sm" ff={words ? undefined : 'monospace'} c={enabled ? undefined : 'dimmed'} style={{ overflowWrap: 'anywhere' }}>{name}</Text>
