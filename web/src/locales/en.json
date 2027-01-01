@@ -6989,7 +6989,6 @@
   "pfb.lists.statusUnavailable": "The state of the groups is unavailable",
   "pfb.lists.table": "{family} groups",
   "pfb.page.crowdsec": "IP › CrowdSec",
-  "pfb.page.dnsSettings": "pfBlockerNG › DNS › Settings",
   "pfb.page.feedsCredentials": "pfBlockerNG › Feeds › Credentials",
   "pfb.page.geoip": "IP › GeoIP",
   "pfb.page.ipGeneral": "IP › General",

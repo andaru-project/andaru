@@ -4870,7 +4870,6 @@ export interface CatalogArgs {
   "pfb.lists.statusUnavailable": Record<never, never>;
   "pfb.lists.table": { family: string | number };
   "pfb.page.crowdsec": Record<never, never>;
-  "pfb.page.dnsSettings": Record<never, never>;
   "pfb.page.feedsCredentials": Record<never, never>;
   "pfb.page.geoip": Record<never, never>;
   "pfb.page.ipGeneral": Record<never, never>;
