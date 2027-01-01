@@ -99,6 +99,16 @@ describe('PfbUpdateScreen', () => {
     expect(await screen.findByRole('link', { name: '2 failures' })).toBeInTheDocument();
   });
 
+  it('names what failed of the DNS groups, without a link while no page has their feeds', async () => {
+    const feed = { ...status.failures[0], id: 'id-names', name: 'Ads', family: 'dns' };
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [feed, { ...status.failures[1], family: 'dns' }] } });
+    renderUpdate();
+    const rows = within(await screen.findByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('Feed Ads (DNS)');
+    expect(within(rows[0]!).queryByRole('link')).toBeNull();
+    expect(rows[1]).toHaveTextContent('Data that DNS groups share');
+  });
+
   it('counts a feed once, whatever failed of it', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [status.failures[0], { ...status.failures[0], since: '2026-12-21T07:30:00Z' }] } });
     renderUpdate();
@@ -340,7 +350,7 @@ describe('PfbUpdateScreen', () => {
   it.each([
     ['UPDATE_RUNS', 'api.pfblockerng.runs', 'An Update is running already.'],
     ['APPLY_PENDING', 'api.pfblockerng.pending', /^An apply is in progress or waiting for confirmation\./],
-    ['PFBLOCKERNG_OFF', 'api.pfblockerng.off', 'No group is in effect. Add or enable a group and apply it first.'],
+    ['PFBLOCKERNG_OFF', 'api.pfblockerng.off', 'No group is in effect, nor a DNS setting that works without one, such as SafeSearch. Turn one on and apply it first.'],
   ])('explains a refused Update: %s', async (code, key, text) => {
     fetchRoutes({
       '/api/v1/pfblockerng/status': status,
@@ -368,7 +378,7 @@ describe('PfbUpdateScreen', () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': off });
     renderUpdate(['status.read']);
     expect(await screen.findByText('No group is in effect')).toBeInTheDocument();
-    expect(screen.getByText('Updates run only while a group is on in the running configuration.')).toBeInTheDocument();
+    expect(screen.getByText('Updates run only while a group, or a DNS setting that works without one, such as SafeSearch, is on in the running configuration.')).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
     expect(screen.queryByText(/scheduled feed updates/i)).toBeNull();

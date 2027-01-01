@@ -277,6 +277,26 @@ func TestPfbStatusOfAnExemptList(t *testing.T) {
 	}
 }
 
+// The DNS lists that are on and their feeds are beside the IP lists, and so is what failed of them.
+func TestPfbStatusOfDNSLists(t *testing.T) {
+	b := newPfbBench(t)
+	entry := func(ref string) pfblockerng.DNSEntry {
+		return pfblockerng.DNSEntry{Kind: "feed", Ref: ref, Enabled: true}
+	}
+	b.run.settings.DNSSettings = &pfblockerng.DNSSettings{IDN: "off", YouTube: "off"}
+	b.run.settings.DNSLists = []pfblockerng.DNSList{{ID: "dnl_1", Name: "Ads", Enabled: true, Entries: []pfblockerng.DNSEntry{entry("names"), {Kind: "feed", Ref: "entry-off"}}}, {ID: "dnl_2", Name: "Off", Entries: []pfblockerng.DNSEntry{entry("unused")}}}
+	b.run.settings.DNSFeeds = []pfblockerng.Feed{{ID: "names", Name: "n", Family: "dnsbl"}, {ID: "unused", Family: "dnsbl"}, {ID: "entry-off", Family: "dnsbl"}}
+	b.core.Checked = map[string]int64{"dnsbl:names": 200}
+	b.core.Failures = []map[string]any{{"resource": "feed/dnsbl:names", "stage": "parse", "code": "dnsbl_parse_failed", "since": 100}, {"resource": "dnsbl/snapshot", "stage": "apply", "code": "dnsbl_snapshot_failed", "since": 100}}
+	s, err := b.status(t.Context(), nil)
+	if err != nil || len(s.Lists) != 2 || s.Lists[1] != (pfbListView{"dnl_1", "Ads", "dns"}) || len(s.Feeds) != 2 || s.Feeds[1].ID != "names" || s.Feeds[1].CheckedAt == nil || s.Feeds[1].CheckedAt.Unix() != 200 {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if len(s.Failures) != 2 || s.Failures[0].ID != "names" || s.Failures[0].Family != "dns" || s.Failures[1].Kind != "shared" || s.Failures[1].Family != "dns" {
+		t.Fatalf("%+v", s.Failures)
+	}
+}
+
 func TestPfbCountries(t *testing.T) {
 	a := &pfbAPI{countries: filepath.Join(t.TempDir(), "countries.json")}
 	call := func(method string) *httptest.ResponseRecorder {

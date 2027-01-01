@@ -384,7 +384,7 @@ func pfbListLines(failures []pfblockerng.ListFailure) []*msg.Error {
 		if left := len(failed) - i; left > 1 && i == notify.LinesMax-1 {
 			return append(lines, msg.New(noticePfbListsMore).With(map[string]any{"count": left}))
 		}
-		family := map[string]string{"ipv4": "IPv4", "ipv6": "IPv6"}[f.Family]
+		family := map[string]string{"ipv4": "IPv4", "ipv6": "IPv6", pfblockerng.StatusFamilyDNS: "DNS"}[f.Family]
 		refs, many := strings.Join(f.Refs, ", "), len(f.Refs) > 5
 		var line *msg.Error
 		switch {
@@ -408,6 +408,8 @@ func pfbListLines(failures []pfblockerng.ListFailure) []*msg.Error {
 			line = msg.New(noticePfbListsNative).With(map[string]any{"family": family, "reason": f.Reason})
 		case f.Name == "permit":
 			line = msg.New(noticePfbListsPermit).With(map[string]any{"family": family, "reason": f.Reason})
+		case f.Family == pfblockerng.StatusFamilyDNS:
+			line = msg.New(noticePfbListsNames).With(map[string]any{"reason": f.Reason})
 		default:
 			line = msg.New(noticePfbListsShared).With(map[string]any{"reason": f.Reason})
 		}
