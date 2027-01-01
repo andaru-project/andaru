@@ -37,8 +37,8 @@ no switch to turn pfBlockerNG off, two log spaces, and settings that take effect
   stage links pfBlockerNG's shared Go packages from that same checkout via a Go workspace (`GOWORK`), copying the data
   Core ships (`share`, with the feeds bundle) to `/usr/lib/pfblockerng`: Core in `bin`, its data in `share`, where Core
   looks for it. On `main` and in nightlies `PFBLOCKERNG_COMMIT` is `refs/heads/devel`; **a release has to pin a 40-hex
-  commit there** (on its release branch, `#1101`). `image/Containerfile` is the single source: `ci.yml`,
-  `vulnerabilities.yml` and `release.yml` all read it through `scripts/ci/pfblockerng-work.sh`, and `go.mod` holds only
+  commit there** (on its release branch, `#1101`). `image/Containerfile` is the single source: `ci.yml` and
+  `vulnerabilities.yml` read it through `scripts/ci/pfblockerng-work.sh`, and `go.mod` holds only
   a fallback for plain local builds. The build prints the commit, and the image names it in `/usr/lib/pfblockerng/COMMIT`
   and in Core's version. A build fetches again when any ref of pfBlockerNG has moved, a branch or a pull request's,
   whatever its cache holds; `--build-arg PFBLOCKERNG_COMMIT` names another commit. Apache-2.0 code may be part of an
