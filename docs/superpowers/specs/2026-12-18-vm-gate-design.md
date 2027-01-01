@@ -138,8 +138,8 @@ pfBlockerNG skips the suite for an alpha or a beta. Andaru keeps its existing ch
 
 A nightly is not held: it is published whether or not that day's run passes. The daily run narrows two earlier
 decisions, "No VM boots in CI" ([appliance image plan](../plans/2026-11-19-appliance-image.md)) and "No nightly ISO, and
-no VM in CI" ([installer plan](../plans/2026-11-20-installer-iso.md)): CI boots a VM for releases and once a day, not for
-a pull request.
+no VM in CI" ([installer plan](../plans/2026-11-20-installer-iso.md)): CI boots a VM for releases, once a day,
+and for the pull requests that move Fedora CoreOS, not for others.
 
 ## Slices
 

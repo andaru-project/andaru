@@ -1,6 +1,8 @@
 # Andaru's appliance image: stock Fedora CoreOS with Andaru, its services, and Fedora's firewall packages.
 # Build from the repository root: podman build -f image/Containerfile --build-arg VERSION=1.2.3 .
-ARG BASE_IMAGE=quay.io/fedora/fedora-coreos:stable
+# The one place that names the base: the newest Fedora CoreOS of the stable stream, by version and digest. coreos.yml opens
+# a pull request for each newer one.
+ARG BASE_IMAGE=quay.io/fedora/fedora-coreos:45.20261201.3.2@sha256:3ac81ae22576a6bc3d7593fe93560f0a3ee7eca45857335123c2efe55cd23a25
 
 FROM docker.io/library/node:26.15.1@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21 AS web
 WORKDIR /src/web

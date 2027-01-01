@@ -75,7 +75,7 @@ EOF
   Context 'with a Containerfile'
     Parameters
       .github/ci/Containerfile 1 docker.io/library/alpine:
-      image/Containerfile 3 quay.io/fedora/fedora-coreos:stable
+      image/Containerfile 3 quay.io/fedora/fedora-coreos:
       packaging/netplane/Containerfile 4 gcr.io/distroless/static-debian13:nonroot@sha256:
     End
     It "pulls every base image of $1"
