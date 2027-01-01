@@ -323,6 +323,10 @@ body {
   word-break: keep-all;
 }
 
+.aliases td > .mantine-Anchor-root[aria-haspopup="dialog"] {
+  text-decoration: underline;
+}
+
 .weekdays {
   display: grid;
   gap: 4px;
@@ -562,6 +566,10 @@ path.traffic-sent {
   .login-source {
     display: inline-block;
     padding-block: calc((2.75rem - 1lh) / 2);
+  }
+
+  .aliases td > .mantine-Anchor-root[aria-haspopup="dialog"] {
+    min-width: 2.75rem;
   }
 
   /* The open navigation covers the notifications: none is reached by keyboard behind it. */

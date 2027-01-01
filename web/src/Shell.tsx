@@ -4,7 +4,7 @@ import { Link, Navigate, Route, Routes, useLocation, useMatch, useNavigate } fro
 import { ApiClient, reportError } from './api';
 import { t } from './i18n';
 import { AppFrame } from './AppFrame';
-import { loadChangeState, pendingNotice } from './changes';
+import { liveApply, loadChangeState, pendingNotice } from './changes';
 import { highestSeverity, severityColor, useBrowserNotificationsActive } from './notifications';
 import { NotificationToaster } from './NotificationToaster';
 import { pageTitles } from './pages';
@@ -136,6 +136,8 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
   const loadChanges = useCallback(() => (canReadChanges ? loadChangeState(api) : Promise.resolve(undefined)), [api, canReadChanges]);
   const changes = useResource(loadChanges, onSessionLost, true);
   const reloadChanges = changes.reload;
+  const activeApply = changes.data && liveApply(changes.data.applies);
+  const appliedVersion = activeApply && !activeApply.standby ? activeApply.savedVersion : undefined;
 
   const canReadNotifications = capabilities.has('notifications.read');
   const browserAlertsActive = useBrowserNotificationsActive();
@@ -327,7 +329,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     '/firewall/rules': <RulesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/firewall/nat': <NatScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/firewall/schedules': <SchedulesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
-    '/firewall/aliases': <AliasesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/firewall/aliases': <AliasesScreen api={api} session={session} appliedVersion={appliedVersion} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/firewall/zones': <ZonesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/pfblockerng/general': <PfbGeneralScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/pfblockerng/ip': <PfbIPScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
