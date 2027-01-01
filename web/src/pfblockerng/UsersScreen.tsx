@@ -183,8 +183,10 @@ function UserEditor({ session, saved, users, groups: now, ...panel }: PanelProps
   const taken = new Set(users.filter(({ value }) => value.id !== saved?.value.id).flatMap(({ value }) => value.identifiers));
   const devices = leased.filter(({ mac, addresses }) => ![mac, ...addresses].some((entry) => taken.has(entry)));
 
-  // An entry may hold several addresses, as pasted or left in the field, or be the name of a device.
+  // An entry may hold several addresses, as pasted or left in the field, or be the name of a device. A device may call itself what is
+  // an address: that stays the address.
   const read = (entries: string[]) => [...new Set(entries.flatMap((entry) => entry.split(/[\s,]+/)).filter(Boolean).map((entry) => {
+    if (isAliasLiteral('addresses', entry) || /^([\da-f]{2}[:-]){5}[\da-f]{2}$/i.test(entry)) return entry;
     const named = leased.filter((device) => device.name.toLowerCase() === entry.toLowerCase());
     return named.length === 1 ? named[0].mac : entry;
   }))];

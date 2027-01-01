@@ -13,7 +13,7 @@ const children = { id: 'pug_children', name: 'Children', description: 'School', 
 const guests = { id: 'pug_guests', name: 'Guests' };
 const list = (...items: object[]) => ({ state: 'saved', savedVersion: '5', items: items.map((value) => ({ value, version: '5' })) });
 // Noah has the phone by its address. The laptop also has an old lease, as does the tablet: one whose address is Noah's now.
-const leases = { v4: [{ segment: 's', address: '192.0.2.20', mac: '02:00:00:aa:bb:03', hostname: 'noahs-phone', state: 'active' }, { segment: 's', address: '192.0.2.99', mac: '02:00:00:aa:bb:02', hostname: 'noahs-laptop', state: 'expired' }, { segment: 's', address: '192.0.2.31', mac: '02:00:00:aa:bb:02', hostname: 'noahs-laptop', state: 'active' }, { segment: 's', address: '192.0.2.10', mac: '02:00:00:aa:bb:01', hostname: 'emmas-phone', state: 'active' }, { segment: 's', address: '192.0.2.20', mac: '02:00:00:aa:bb:04', hostname: 'tablet', state: 'released' }, { segment: 's', address: '192.0.2.32', mac: '02:00:00:aa:bb:04', hostname: '', state: 'active' }],
+const leases = { v4: [{ segment: 's', address: '192.0.2.20', mac: '02:00:00:aa:bb:03', hostname: 'noahs-phone', state: 'active' }, { segment: 's', address: '192.0.2.99', mac: '02:00:00:aa:bb:02', hostname: 'noahs-laptop', state: 'expired' }, { segment: 's', address: '192.0.2.31', mac: '02:00:00:aa:bb:02', hostname: 'noahs-laptop', state: 'active' }, { segment: 's', address: '192.0.2.10', mac: '02:00:00:aa:bb:01', hostname: 'emmas-phone', state: 'active' }, { segment: 's', address: '192.0.2.20', mac: '02:00:00:aa:bb:04', hostname: 'tablet', state: 'released' }, { segment: 's', address: '192.0.2.32', mac: '02:00:00:aa:bb:04', hostname: '', state: 'active' }, { segment: 's', address: '192.0.2.33', mac: '02:00:00:aa:bb:05', hostname: '02-00-00-aa-bb-06', state: 'active' }, { segment: 's', address: '192.0.2.34', mac: '02:00:00:aa:bb:07', hostname: '192.0.2.35', state: 'active' }],
   v6: [{ segment: 's', type: 'address', address: '2001:db8::31', duid: '00', mac: '02:00:00:aa:bb:02', hostname: '', state: 'active' }] };
 const users = '/api/v1/config/pfblockerng/users';
 const groups = '/api/v1/config/pfblockerng/userGroups';
@@ -46,7 +46,7 @@ it('shows each user with its addresses and groups, and each group with its membe
 
 it('adds a user with a device from the leases and a group, in one change', async () => {
   const user = userEvent.setup();
-  const { fetch, onSaved } = show({ [`POST ${changes}`]: () => jsonResponse(200, { savedVersion: '6' }) });
+  const { fetch, onSaved } = show({ [groups]: list({ ...guests, users: ['pus_noah'] }, children), [`POST ${changes}`]: () => jsonResponse(200, { savedVersion: '6' }) });
   await user.click(await screen.findByRole('button', { name: 'Add user' }));
   const panel = await screen.findByRole('dialog', { name: 'Add user' });
   await user.click(within(panel).getByRole('button', { name: 'Save user' }));
@@ -66,7 +66,7 @@ it('adds a user with a device from the leases and a group, in one change', async
   expect(screen.getByRole('status')).toHaveTextContent('The user Liam is saved.');
   expect(sent(fetch, 'POST').map(({ body }) => body)).toEqual([{ operations: [
     { op: 'create', collection: 'pfblockerng.users', localId: 'user', value: { name: 'Liam', identifiers: ['02:00:00:aa:bb:02', '2001:db8::7'] } },
-    { op: 'replace', collection: 'pfblockerng.userGroups', id: 'pug_guests', expectedVersion: '5', value: { name: 'Guests', users: ['@user'] } },
+    { op: 'replace', collection: 'pfblockerng.userGroups', id: 'pug_guests', expectedVersion: '5', value: { name: 'Guests', users: ['pus_noah', '@user'] } },
   ] }]);
 });
 
@@ -98,6 +98,8 @@ it.each([
   ['addresses with a comma and a space between them', '192.0.2.30, 192.0.2.31', ['192.0.2.30', '192.0.2.31']],
   ['a comma at the end', '192.0.2.30, ', ['192.0.2.30']],
   ['the name of a device', 'Noahs-laptop', ['02:00:00:aa:bb:02']],
+  ['a MAC address that is the name of another device', '02-00-00-aa-bb-06', ['02-00-00-aa-bb-06']],
+  ['an IP address that is the name of a device', '192.0.2.35', ['192.0.2.35']],
   ['a part of a name', 'laptop', ['laptop']],
 ])('takes %s', async (_, typed, identifiers) => {
   const user = userEvent.setup();
@@ -116,7 +118,7 @@ it('says that a user group changed meanwhile, not the new user', async () => {
 
 it('takes a user out of a group and leaves the other groups alone', async () => {
   const user = userEvent.setup();
-  const { fetch, onSaved } = show({ [`POST ${changes}`]: () => jsonResponse(200, { savedVersion: '6' }) });
+  const { fetch, onSaved } = show({ [groups]: list(guests, { ...children, users: ['pus_emma', 'pus_noah'] }), [`POST ${changes}`]: () => jsonResponse(200, { savedVersion: '6' }) });
   await user.click(await screen.findByRole('button', { name: 'Edit the user Emma' }));
   const panel = await screen.findByRole('dialog', { name: 'Edit Emma' });
   await user.click(within(panel).getByRole('combobox', { name: /User groups/ }));
@@ -127,7 +129,7 @@ it('takes a user out of a group and leaves the other groups alone', async () => 
   const { id: group, ...rest } = children;
   expect(sent(fetch, 'POST').map(({ body }) => body)).toEqual([{ operations: [
     { op: 'replace', collection: 'pfblockerng.users', id, expectedVersion: '5', value },
-    { op: 'replace', collection: 'pfblockerng.userGroups', id: group, expectedVersion: '5', value: { ...rest, users: [] } },
+    { op: 'replace', collection: 'pfblockerng.userGroups', id: group, expectedVersion: '5', value: { ...rest, users: ['pus_noah'] } },
   ] }]);
 });
 

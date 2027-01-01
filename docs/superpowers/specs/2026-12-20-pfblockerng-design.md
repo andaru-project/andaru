@@ -399,7 +399,8 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. 
 ### The configuration of the DNS policies
 
 What pfB-DNS does otherwise for some clients is in three collections, `/api/v1/config/pfblockerng/users`, `…/userGroups` and
-`…/policies`. Core has them in its projection `policy/clients`. They have no page yet.
+`…/policies`. Core has them in its projection `policy/clients`. Users and user groups are on
+**pfBlockerNG › Users**; the policies have no page yet.
 
 **A user** (`pfblockerng.users`, IDs `pus_…`) is a person or a device, by its `identifiers`: IP addresses, networks and MAC
 addresses, each of one user only. **A user group** (`pfblockerng.userGroups`, IDs `pug_…`) has `users`, `networks` and address
@@ -801,7 +802,7 @@ everything where they know it, and its documentation fits both. The look is Anda
 - **Temporary unlocks** are the first section of IP › General, apart from the form of the settings, as they act at once. It
   shows each address with the lists that blocked it and the time left. A lasting exemption is an address
   in an Exempt list.
-- **Users, User Groups and DNS policies** get the place that pfBlockerNG gives them on pfSense. It has no page for them yet.
+- **Users and User Groups** are one page, pfBlockerNG › Users. The DNS policies get a page of their own.
 
 ## DNS
 

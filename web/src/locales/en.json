@@ -6943,7 +6943,7 @@
   "pfb.users.add": "Add user",
   "pfb.users.addressRequired": "Enter at least one address.",
   "pfb.users.addresses": "Addresses",
-  "pfb.users.addresses.help": "IP addresses, networks or MAC addresses. A MAC address keeps working when the device gets another IP address. It stops when the device changes its MAC address, as phones may do.",
+  "pfb.users.addresses.help": "IP addresses, networks or MAC addresses. A MAC address keeps working when the device gets another IP address. It stops when the device changes its MAC address, as phones may do, and does not work for a device behind another router.",
   "pfb.users.delete.cannot": "Cannot delete {name}",
   "pfb.users.delete.text": "No user group has this user.",
   "pfb.users.delete.title": "Delete {name}?",
