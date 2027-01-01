@@ -813,6 +813,37 @@ it('asks to confirm every grant of an update when the installed manifest no long
   await vi.waitFor(() => expect(puts()).toEqual([`/api/v1/config/addons/org.andaru.sample?manifest=${'d'.repeat(64)}&grants=journalAccess`]));
 });
 
+// A restored add-on whose catalog entry asks for access that nobody confirmed here does not run (#1167): the page says
+// so, and the update's dialog is where the access is confirmed.
+it('says a restored add-on waits for its access to be confirmed, and confirms it with the update', async () => {
+  const base = makeDetail();
+  const manifest = { ...base.manifest, journalAccess: { reasons: ['Ships the logs to your server.'] } };
+  const fetchMock = fetchRoutes({
+    '/api/v1/addons/sample': makeDetail({
+      pinUnavailable: true,
+      grantsUnconfirmed: ['journalAccess'],
+      manifest,
+      update: { manifestDigest: 'd'.repeat(64), version: '1.0.1', application: base.application, image: sampleDigest, imageTag: 'v2.0.0', staged: { present: true, staging: false, digest: sampleDigest }, manifest },
+    }),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: base.saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'PUT /api/v1/config/addons/org.andaru.sample': () => jsonResponse(200, { value: base.saved, version: '5' }),
+  });
+  renderDetail();
+  expect(await screen.findByText('This add-on does not run, because nobody confirmed the access it asks for. To confirm it, review the update and install it.')).toBeInTheDocument();
+  expect(screen.getByText('Access not confirmed')).toBeInTheDocument();
+  expect(screen.queryByText('Installed version unavailable')).not.toBeInTheDocument();
+  expect(screen.queryByText(/installed version of this add-on no longer loads/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Review update' }));
+  await userEvent.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
+  const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
+  expect(within(dialog).getByText('Ships the logs to your server.')).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Install update' }));
+  const puts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([input]) => String(input));
+  await vi.waitFor(() => expect(puts()).toEqual([`/api/v1/config/addons/org.andaru.sample?manifest=${'d'.repeat(64)}&grants=journalAccess`]));
+});
+
 const zonesFixture = {
   items: [
     { value: { id: 'zone-lan', name: 'LAN', inputDefault: 'drop', forwardDefault: 'drop' }, version: '1' },

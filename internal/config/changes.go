@@ -637,6 +637,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	if a, ok := before[objectKey{CollectionAddons, input.Operations[0].ID}].(*addonConfig); ok && input.keepAddon {
 		kept := *a
 		kept.Installed, kept.Enabled = new(false), false
+		kept.ConfirmedGrants = nil // the record ends with the install (recordGrants)
 		raw, e := json.Marshal(kept)
 		if e != nil {
 			return empty, e

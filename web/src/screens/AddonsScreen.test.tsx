@@ -274,6 +274,23 @@ it('opens an add-on with Review update asking its page to review the update', as
   expect(screen.getByTestId('location-state')).toHaveTextContent('{"reviewUpdate":true}');
 });
 
+// Beside the name: a pin that does not load lost its version; an add-on that waits for its access (#1167) lost nothing.
+it('says which installed add-on has no version that loads, and which waits for its access', async () => {
+  const sample = listFixture.items[1];
+  fetchRoutes({
+    '/api/v1/addons': {
+      ...listFixture,
+      items: [
+        { ...sample, pinUnavailable: true },
+        { ...sample, id: 'org.andaru.logs', slug: 'logs', name: 'Logs', pinUnavailable: true, grantsUnconfirmed: ['journalAccess'] },
+      ],
+    },
+  });
+  renderList();
+  expect(await screen.findByText('Installed version unavailable')).toBeInTheDocument();
+  expect(screen.getByText('Access not confirmed')).toBeInTheDocument();
+});
+
 it('lets only someone who manages add-ons install one not downloaded yet', async () => {
   fetchRoutes({ '/api/v1/addons': listFixture });
   renderList(() => {}, ['addons.read', 'configuration.read', 'configuration.write']);

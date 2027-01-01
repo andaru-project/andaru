@@ -796,6 +796,7 @@ func realized(value json.RawMessage) []byte {
 	var addons []map[string]json.RawMessage
 	if len(d["addons"]) > 0 && json.Unmarshal(d["addons"], &addons) == nil {
 		for _, a := range addons {
+			delete(a, "confirmedGrants") // a record, which realizes as nothing: what runs is the pin
 			var settings map[string]json.RawMessage
 			if json.Unmarshal(a["settings"], &settings) != nil || settings == nil {
 				continue
@@ -848,7 +849,7 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 		if held && len(state.questions) > 0 {
 			return ErrUpgradePending
 		}
-		catalog := s.catalogWith(state.pins, s.Catalog(), "")
+		catalog := s.catalogWith(state.pins, s.Catalog(), "", state.Config.Addons)
 		if e := checkResolvedReferences(&state.Config, catalog); e != nil {
 			return e
 		}

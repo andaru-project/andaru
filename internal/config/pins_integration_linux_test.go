@@ -234,7 +234,7 @@ func TestCatalogWithRefusesAnotherAddonsPin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := store.catalogWith(map[string]string{"org.example.other": digest}, addon.EmptyCatalog(), "")
+	got := store.catalogWith(map[string]string{"org.example.other": digest}, addon.EmptyCatalog(), "", nil)
 	if _, ok := got.ByID("org.example.other"); ok || !got.PinUnavailable("org.example.other") {
 		t.Fatal("another add-on's pin used")
 	}

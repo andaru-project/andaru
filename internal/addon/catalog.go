@@ -18,7 +18,8 @@ type Catalog struct {
 	ordered     []*Manifest
 	byID        map[string]*Manifest
 	bySlug      map[string]*Manifest
-	unavailable map[string]bool // see ComposeCatalog
+	unavailable map[string]bool     // see ComposeCatalog
+	unconfirmed map[string][]string // see GrantsUnconfirmed
 }
 
 // EmptyCatalog returns an empty catalog with no add-ons.

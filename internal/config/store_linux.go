@@ -426,6 +426,7 @@ type pendingSave struct {
 	base   map[string]string
 	live   *addon.Catalog
 	update string
+	addons []addonConfig // those of the version the save builds on
 }
 
 func (s *Store) startSave(ctx context.Context, actor authz.Actor, requested []objectKey) (*pendingSave, savedState, Version, error) {
@@ -466,7 +467,7 @@ func (s *Store) startSaveFrom(ctx context.Context, actor authz.Actor, from Versi
 	if e != nil {
 		return nil, empty, "", e
 	}
-	p.base, p.live = current.pins, s.Catalog()
+	p.base, p.live, p.addons = current.pins, s.Catalog(), current.Config.Addons
 	var n int64
 	if e = p.conn.QueryRowContext(ctx, "SELECT version_id FROM pointers WHERE name='saved'").Scan(&n); e != nil || n < 0 || n == int64(^uint64(0)>>1) {
 		return nil, empty, "", unavailable()
@@ -578,9 +579,43 @@ func (s *Store) fallBack(ctx context.Context) error {
 	return p.Close()
 }
 
+// recordGrants gives each add-on entry that the save writes its record of confirmed grants (addonConfig.ConfirmedGrants),
+// which is the store's to keep, whatever the client sent. An installed add-on has the one it had, or the grants of the
+// catalog's entry when the save confirms that entry, which grantsConfirmed refuses unless each of them is confirmed.
+// One that is not installed has none: the record ends with the install that it was confirmed for.
+func (p *pendingSave) recordGrants(current *savedState, input Changes) []Operation {
+	ops := slices.Clone(input.Operations)
+	for i, op := range ops {
+		var entry map[string]json.RawMessage
+		var written addonConfig
+		if op.Collection != CollectionAddons || json.Unmarshal(op.Value, &entry) != nil || entry == nil || json.Unmarshal(op.Value, &written) != nil {
+			continue // a delete, or a value that validation refuses
+		}
+		id := op.ID
+		if op.Op == OpCreate {
+			id = strings.TrimSpace(written.ID)
+		}
+		var record []string
+		if m, ok := p.live.ByID(id); !written.installed() {
+			// none
+		} else if ok && input.addonUpdate != "" {
+			record = m.Grants()
+		} else if j := slices.IndexFunc(current.Config.Addons, func(a addonConfig) bool { return a.ID == id }); j >= 0 {
+			record = current.Config.Addons[j].ConfirmedGrants
+		}
+		delete(entry, "confirmedGrants")
+		if len(record) > 0 {
+			entry["confirmedGrants"], _ = json.Marshal(record)
+		}
+		ops[i].Value, _ = json.Marshal(entry)
+	}
+	return ops
+}
+
 // grantsConfirmed refuses a save that installs or updates an add-on whose catalog entry, which nextPins pins, declares
 // a grant that the add-on did not have and that the save does not confirm for that entry (Changes.ConfirmAddon). The
-// add-on had the grants of its pinned entry; one that was not installed, or whose pin does not load, had none.
+// add-on had the grants of its pinned entry; one that was not installed, or that has no pin that loads, as after a
+// restore, had none, so its confirmation names every grant of the entry, as the dialog shows them.
 func (p *pendingSave) grantsConfirmed(current *savedState, input Changes) error {
 	installed := map[string]bool{}
 	for _, a := range current.Config.Addons {
@@ -656,6 +691,7 @@ func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Change
 			return s.checkPfBlockerNG(ctx, &current.Config.PfBlockerNG, d, secrets)
 		}
 	}
+	input.Operations = p.recordGrants(&current, input)
 	p.prepared, e = prepareChangesWithCatalog(&current, input, next, time.Now().UTC(), p.catalog(), s.managementHosts)
 	if e != nil {
 		return nil, e

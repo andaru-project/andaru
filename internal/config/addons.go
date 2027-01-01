@@ -323,6 +323,9 @@ func checkUnavailableAddons(cat *addon.Catalog, before, after *declaration, writ
 		if broken {
 			refusal = msg.New(addonsPinnedManifestBroken).With(map[string]any{"addon": a.ID})
 		}
+		if waits := cat.GrantsUnconfirmed(a.ID); len(waits) > 0 {
+			refusal = msg.New(addonsGrantsNotConfirmed).With(map[string]any{"addon": a.ID, "grants": strings.Join(waits, ", ")})
+		}
 		out = append(out, fieldError(fmt.Sprintf("/addons/%d/id", i), refusal))
 	}
 	return out

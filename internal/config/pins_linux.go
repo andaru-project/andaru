@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/msg"
@@ -32,7 +33,7 @@ func loadPins(ctx context.Context, conn *sql.Conn, version int64) (map[string]st
 // catalogWith is the catalog a version with pins uses: each pinned add-on's pinned manifest, except skip's, over
 // live. An add-on whose pin does not load fails closed (addon.Catalog.PinUnavailable) until an update pins the
 // catalog's entry again. A store given no catalog validates no add-on.
-func (s *Store) catalogWith(pins map[string]string, live *addon.Catalog, skip string) *addon.Catalog {
+func (s *Store) catalogWith(pins map[string]string, live *addon.Catalog, skip string, addons []addonConfig) *addon.Catalog {
 	pinned := map[string]*addon.Manifest{}
 	unavailable := map[string]bool{}
 	for id, digest := range pins {
@@ -53,7 +54,24 @@ func (s *Store) catalogWith(pins map[string]string, live *addon.Catalog, skip st
 	if live == nil && len(pins) == 0 {
 		return nil
 	}
-	return addon.ComposeCatalog(pinned, unavailable, live)
+	// An installed add-on without a pin runs with the catalog's entry, unless that asks for a grant nobody confirmed.
+	unconfirmed := map[string][]string{}
+	for _, a := range addons {
+		if _, has := pins[a.ID]; has || a.ID == skip || !a.installed() {
+			continue
+		}
+		if m, ok := live.ByID(a.ID); ok {
+			if missing := a.unconfirmed(m); len(missing) > 0 {
+				unconfirmed[a.ID] = missing
+			}
+		}
+	}
+	return addon.ComposeCatalogWaiting(pinned, unavailable, unconfirmed, live)
+}
+
+// unconfirmed are the grants of m that nobody confirmed for the add-on.
+func (a *addonConfig) unconfirmed(m *addon.Manifest) []string {
+	return slices.DeleteFunc(m.Grants(), func(g string) bool { return slices.Contains(a.ConfirmedGrants, g) })
 }
 
 var errPinOfAnother = errors.New("the pinned manifest is another add-on's")
@@ -80,18 +98,12 @@ func versionNumber(ctx context.Context, conn *sql.Conn, version Version) (int64,
 	return n, nil
 }
 
-// AddonCatalogAt is the catalog saved version's add-ons render and validate with; "" is the saved head. It reads
-// only the version's pins.
+// AddonCatalogAt is the catalog saved version's add-ons render and validate with; "" is the saved head.
 func (s *Store) AddonCatalogAt(ctx context.Context, version Version) (cat *addon.Catalog, err error) {
 	live := s.Catalog()
-	err = s.withConfig(ctx, func(ctx context.Context, conn *sql.Conn) error {
-		n, e := versionNumber(ctx, conn, version)
-		if e != nil {
-			return e
-		}
-		pins, e := loadPins(ctx, conn, n)
-		cat = s.catalogWith(pins, live, "")
-		return e
+	err = s.read(ctx, version, nil, func(state savedState, _ VersionInfo) error {
+		cat = s.catalogWith(state.pins, live, "", state.Config.Addons)
+		return nil
 	})
 	return
 }
@@ -124,7 +136,9 @@ func (s *Store) AddonPinsAt(ctx context.Context, versions []Version) (digests ma
 
 // catalog is the catalog the save validates with: the pins of the version it builds on, over the live catalog it
 // read once, except the add-on it updates, which takes the live entry.
-func (p *pendingSave) catalog() *addon.Catalog { return p.s.catalogWith(p.base, p.live, p.update) }
+func (p *pendingSave) catalog() *addon.Catalog {
+	return p.s.catalogWith(p.base, p.live, p.update, p.addons)
+}
 
 // nextPins are the new version's pins: an add-on keeps the pin of the version the save builds on, unless the save
 // updates it; one without a pin (new, saved before pins, or installed again) is pinned to the live catalog's entry,
@@ -140,7 +154,8 @@ func (p *pendingSave) nextPins() (map[string]string, error) {
 			pins[a.ID] = digest
 			continue
 		}
-		if m, ok := p.live.ByID(a.ID); ok {
+		// One that asks for a grant nobody confirmed is not pinned: it waits (catalogWith).
+		if m, ok := p.live.ByID(a.ID); ok && len(a.unconfirmed(m)) == 0 {
 			digest, err := addon.PinManifest(p.s.root, m)
 			if err != nil {
 				return nil, err

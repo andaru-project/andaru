@@ -604,6 +604,20 @@ func TestAddonsAPIPinnedManifests(t *testing.T) {
 		t.Fatalf("broken pin: %+v", d.addonSummary)
 	}
 
+	// A restored add-on that waits for its grants (#1167): the catalog's entry is offered as the update that confirms
+	// them, and the detail names them.
+	waiting := addon.ComposeCatalogWaiting(nil, nil, map[string][]string{pm.ID: {"journalAccess"}}, newer)
+	api = newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: saved, pinned: waiting}, t.TempDir(), t.TempDir(), nil, runner, nil)
+	if d := get(api, "/api/v1/addons/sample"); d.Update == nil || d.Update.ManifestDigest != nm.Digest() || !d.PinUnavailable || !slices.Equal(d.GrantsUnconfirmed, []string{"journalAccess"}) {
+		t.Fatalf("waiting for its grants: %+v", d.addonSummary)
+	}
+	var waitingList addonListResponse
+	rec = httptest.NewRecorder()
+	api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, "/api/v1/addons", nil), authz.AddonsRead))
+	if err := json.Unmarshal(rec.Body.Bytes(), &waitingList); err != nil || len(waitingList.Items) != 1 || !slices.Equal(waitingList.Items[0].GrantsUnconfirmed, []string{"journalAccess"}) {
+		t.Fatalf("the list of an add-on that waits for its grants: %s (%v)", rec.Body, err)
+	}
+
 	// A newer catalog entry: offered as an update, staged only when asked by its digest.
 	stateDir := t.TempDir()
 	api = newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: saved, pinned: composed}, stateDir, t.TempDir(), nil, runner, nil)

@@ -171,7 +171,7 @@ func (s *Store) PreviewRestore(ctx context.Context, input RestoreDocuments) (res
 		if e != nil || n == int64(^uint64(0)>>1) {
 			return unavailable()
 		}
-		_, result, e = prepareRestoration(&current, decoded, Version(fmt.Sprint(n+1)), time.Now().UTC(), s.catalogWith(current.pins, s.Catalog(), ""), s.managementHosts)
+		_, result, e = prepareRestoration(&current, decoded, Version(fmt.Sprint(n+1)), time.Now().UTC(), s.catalogWith(current.pins, s.Catalog(), "", decoded.addons(&current)), s.managementHosts)
 		return e
 	})
 	if err != nil {
@@ -207,6 +207,7 @@ func (s *Store) prepareRestore(ctx context.Context, actor authz.Actor, expected 
 	if err = heldRestore(&current, decoded); err != nil {
 		return nil, empty, err
 	}
+	p.addons = decoded.addons(&current)
 	prepared, preview, err := prepareRestoration(&current, decoded, next, time.Now().UTC(), p.catalog(), s.managementHosts)
 	if err != nil {
 		return nil, empty, err
@@ -295,6 +296,15 @@ func sameSecrets(a, b []byte) bool {
 			return s.Kind == t.Kind && s.Value == t.Value && s.Version == t.Version
 		})
 	})
+}
+
+// addons are the add-ons of the configuration that a restore saves, which say which of them wait for their grants
+// (catalogWith): the restored ones, or the current ones when the backup holds no configuration.
+func (d decodedBackup) addons(current *savedState) []addonConfig {
+	if d.configuration != nil {
+		return d.configuration.Addons
+	}
+	return current.Config.Addons
 }
 
 func prepareRestoration(current *savedState, decoded decodedBackup, next Version, now time.Time, cat *addon.Catalog, managementHosts []string) (preparedChange, RestorePreview, error) {

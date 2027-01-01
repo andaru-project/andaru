@@ -347,6 +347,25 @@ func TestRenderAddonBlockingFindingsAndNoBusMountWhenDenied(t *testing.T) {
 		}
 	}
 
+	// An add-on that waits for its grants (#1167) is not rendered either, and the rest can be applied: a warning names
+	// it and what it asks for.
+	waiting := addon.ComposeCatalogWaiting(nil, nil, map[string][]string{"org.andaru.tailscale": {"systemAccess"}}, cat)
+	waitRes, err := Network(Input{Declaration: baseDecl(true, false), Links: links, Catalog: waiting, Facts: pinFacts,
+		AddonSecrets: map[string]map[string]string{"org.andaru.tailscale": {"auth_key": "ok"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !waitRes.Realizable || !slices.ContainsFunc(waitRes.Findings, func(f Finding) bool {
+		return f.Code == "ADDON_GRANTS_UNCONFIRMED" && f.Severity == "warning" && f.Path == "/addons/0/id" && f.Params["id"] == "org.andaru.tailscale" && f.Params["grants"] == "systemAccess"
+	}) {
+		t.Fatalf("waiting for its grants: realizable=%v %+v", waitRes.Realizable, waitRes.Findings)
+	}
+	for _, f := range waitRes.Files {
+		if strings.Contains(f.Path, "tailscale") || strings.Contains(f.Content, "tailscale") {
+			t.Fatalf("an add-on that waits for its grants rendered %s", f.Path)
+		}
+	}
+
 	// Denied bus grants omit bus mounts and bus env vars; empty list and false flag omit Exec=.
 	facts := allFacts
 	facts.PodmanTool = true

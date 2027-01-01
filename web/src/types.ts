@@ -2305,6 +2305,9 @@ export interface AddonSummary {
   systemAccess?: boolean;
   // pinUnavailable: the installed manifest no longer loads, so version is the catalog's, not the installed one.
   pinUnavailable?: boolean;
+  // grantsUnconfirmed: a restored add-on does not run until these grants of its catalog entry are confirmed; it has
+  // pinUnavailable too, and the update confirms them.
+  grantsUnconfirmed?: AddonGrant[];
   // settingsKept is an add-on uninstalled with its settings kept: installing it again starts from them.
   settingsKept?: boolean;
   // notInCatalog is a saved add-on the catalog no longer lists. A saved add-on with no manifest to list has no slug:
