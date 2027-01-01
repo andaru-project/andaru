@@ -505,11 +505,21 @@ func WithoutSecrets(err error, secrets map[string]string) error {
 	if own, ok := errors.AsType[*msg.Error](err); ok {
 		return own
 	}
+	return errors.New(driver.CleanMessage(redact.Text(err.Error(), redact.Forms(credentials(secrets)))))
+}
+
+// JSONWithoutSecrets is the JSON document b, what a target answered, scrubbed of its credentials. b may hold what the
+// caller typed, so a cut credential stays, as in redact.JSON. A caller who types a whole one still sees that it is right.
+func JSONWithoutSecrets(b []byte, secrets map[string]string) []byte {
+	return redact.JSON(b, redact.DataForms(credentials(secrets)))
+}
+
+func credentials(secrets map[string]string) []secret.SecretValue {
 	values := make([]secret.SecretValue, 0, len(secrets))
 	for _, v := range secrets {
 		values = append(values, secret.SecretValue(v))
 	}
-	return errors.New(driver.CleanMessage(redact.Text(err.Error(), redact.Forms(values))))
+	return values
 }
 
 func hasKey[K comparable, V any](m map[K]V, k K) bool {

@@ -319,6 +319,7 @@ var (
 		CollectionLogs,
 		CollectionSystem,
 		CollectionOIDC,
+		CollectionClock,
 		CollectionPfBlockerNGIPSettings,
 	}
 	collections = append([]Collection{
@@ -339,6 +340,7 @@ var (
 		CollectionACMEAccounts,
 		CollectionACMEOrders,
 		CollectionRoutes,
+		CollectionSchedules,
 		CollectionWireGuard,
 		CollectionIPsec,
 		CollectionOpenVPN,
@@ -394,6 +396,7 @@ var idPrefixes = map[Collection]string{
 	CollectionACMEAccounts:           "aca",
 	CollectionACMEOrders:             "aco",
 	CollectionRoutes:                 "rte",
+	CollectionSchedules:              "sch",
 	CollectionWireGuard:              "wg",
 	CollectionWireGuardPeers:         "wgp",
 	CollectionIPsec:                  "ips",
@@ -506,6 +509,9 @@ func objects(d *declaration) map[objectKey]any {
 	if d.OIDC != nil {
 		m[listKey(CollectionOIDC)] = d.OIDC
 	}
+	if d.Clock != nil {
+		m[listKey(CollectionClock)] = d.Clock
+	}
 	for i := range d.PKI.CAs {
 		m[objectKey{CollectionCAs, d.PKI.CAs[i].ID}] = &d.PKI.CAs[i]
 	}
@@ -523,6 +529,9 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	for i := range d.Routes {
 		m[objectKey{CollectionRoutes, d.Routes[i].ID}] = &d.Routes[i]
+	}
+	for i := range d.Schedules {
+		m[objectKey{CollectionSchedules, d.Schedules[i].ID}] = &d.Schedules[i]
 	}
 	for i := range d.VPN.WireGuard {
 		m[objectKey{CollectionWireGuard, d.VPN.WireGuard[i].ID}] = &d.VPN.WireGuard[i]
@@ -1045,6 +1054,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	if d.Routes, e = rewrite(d.Routes, CollectionRoutes, writes, deleted, createKeys, func(x route) string { return x.ID }); e != nil {
 		return empty, e
 	}
+	if d.Schedules, e = rewrite(d.Schedules, CollectionSchedules, writes, deleted, createKeys, func(x schedule) string { return x.ID }); e != nil {
+		return empty, e
+	}
 	if d.VPN.WireGuard, e = rewrite(d.VPN.WireGuard, CollectionWireGuard, writes, deleted, createKeys, func(x wireguardInterface) string { return x.ID }); e != nil {
 		return empty, e
 	}
@@ -1195,6 +1207,15 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid))
 		}
 		d.OIDC = &s
+	}
+	if deleted[listKey(CollectionClock)] {
+		d.Clock = nil
+	} else if raw, ok := writes[listKey(CollectionClock)]; ok {
+		var s clockSettings
+		if e := json.Unmarshal(raw, &s); e != nil {
+			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid))
+		}
+		d.Clock = &s
 	}
 	if deleted[listKey(CollectionPfBlockerNGIPSettings)] {
 		d.PfBlockerNG.IPSettings = nil
@@ -1635,6 +1656,8 @@ func owner(d *declaration, path string) (objectKey, string) {
 		id = d.ACME.Orders[n].ID
 	case col == CollectionRoutes && n < len(d.Routes):
 		id = d.Routes[n].ID
+	case col == CollectionSchedules && n < len(d.Schedules):
+		id = d.Schedules[n].ID
 	case col == CollectionWireGuard && n < len(d.VPN.WireGuard):
 		id = d.VPN.WireGuard[n].ID
 	case col == CollectionIPsec && n < len(d.VPN.IPsec):
@@ -1688,6 +1711,8 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 		case *acmeOrder:
 			return x.Name
 		case *route:
+			return x.Name
+		case *schedule:
 			return x.Name
 		case *wireguardInterface:
 			return x.Name

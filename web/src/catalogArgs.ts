@@ -1170,6 +1170,7 @@ export interface CatalogArgs {
   "changes.object.addons": Record<never, never>;
   "changes.object.aliases.addresses": Record<never, never>;
   "changes.object.aliases.ports": Record<never, never>;
+  "changes.object.clock": Record<never, never>;
   "changes.object.ddns": Record<never, never>;
   "changes.object.dhcp": Record<never, never>;
   "changes.object.dhcp6": Record<never, never>;
@@ -1199,6 +1200,7 @@ export interface CatalogArgs {
   "changes.object.roles": Record<never, never>;
   "changes.object.routes": Record<never, never>;
   "changes.object.rules": Record<never, never>;
+  "changes.object.schedules": Record<never, never>;
   "changes.object.segments": Record<never, never>;
   "changes.object.system": Record<never, never>;
   "changes.object.upnp": Record<never, never>;

@@ -114,6 +114,7 @@ const objectTypes: Record<string, string> = {
   'acme.accounts': t('changes.object.acme.accounts'),
   'acme.orders': t('changes.object.acme.orders'),
   routes: t('changes.object.routes'),
+  schedules: t('changes.object.schedules'),
   'vpn.wireguard': t('changes.object.vpn.wireguard'),
   'vpn.ipsec': t('changes.object.vpn.ipsec'),
   'vpn.openvpn': t('changes.object.vpn.openvpn'),
@@ -132,6 +133,7 @@ const objectTypes: Record<string, string> = {
   logs: t('changes.object.logs'),
   system: t('changes.object.system'),
   oidc: t('changes.object.oidc'),
+  clock: t('changes.object.clock'),
 };
 const orders: Record<string, string> = {
   rules: t('changes.order.rules'),
