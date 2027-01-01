@@ -24,8 +24,8 @@ it.each([
 });
 
 it('cannot tell in a zone that the browser does not know', () => {
-  expect(wallClock('Europe/Nowhere', new Date())).toBeUndefined();
-  expect(scheduleActive([sunday], 'Europe/Nowhere', new Date())).toBeUndefined();
+  expect(wallClock('Europe/Nowhere', new Date('2026-12-19T23:05:00Z'))).toBeUndefined();
+  expect(scheduleActive([sunday], 'Europe/Nowhere', new Date('2026-12-19T23:05:00Z'))).toBeUndefined();
 });
 
 it('says the time in a zone', () => {
