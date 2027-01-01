@@ -684,7 +684,7 @@ func TestCheckSets(t *testing.T) {
 	if args := given("args"); args != "--check-settings --current-settings /dev/fd/3 --list-scripts /dev/fd/4\n" {
 		t.Errorf("args %q", args)
 	}
-	if given("scripts") != "[]\n" {
+	if given("scripts") != "[\n  \"ip_pre_pfB_AWS_EU.star\"\n]\n" { // which a newer catalog could have alone
 		t.Errorf("scripts %q", given("scripts"))
 	}
 	if given("current") != "{}" || given("document") != encode(read(t).document(values(secrets), DNSOff)) {
@@ -1051,7 +1051,7 @@ func TestRealCore(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	used, err := client.Catalog(t.Context(), "pt-BR")
-	if err != nil || len(used.IPv4) == 0 || used.Version != catalog.Version || used.Newer != "" {
+	if err != nil || len(used.IPv4) == 0 || used.Version == "" || used.Version != catalog.Version || used.Newer != "" {
 		t.Fatalf("%+v %v", used, err)
 	}
 	if err := client.AcceptCatalog(t.Context(), used.Version); err != nil { // which Core uses already
@@ -1096,20 +1096,15 @@ func TestRealCore(t *testing.T) {
 	header := func(name, value string) string {
 		return good + `,"credential":"crd_1","headers":[{"name":"` + name + `","value":"` + value + `"}]`
 	}
-	// A script that only the newer bundle has, which Core downloaded.
-	kept := c
-	kept.Kept = filepath.Join(t.TempDir(), "feeds.bundle")
-	if err := os.WriteFile(kept.Kept, []byte("signature\n"+`{"scripts":{"ip_pre_pfB_none.star":"x"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if r, err := kept.Check(t.Context(), json.RawMessage(declare("Mine", good+`,"script":"ip_pre_pfB_none.star"`, "")), secrets); err != nil || len(r.Problems) != 0 {
-		t.Fatalf("a script of the newer bundle: %+v %v", r, err)
+	// A script of pfBlockerNG's own that the image lacks may come with the newer catalog that Core uses.
+	if r, err := c.Check(t.Context(), json.RawMessage(declare("Mine", good+`,"script":"ip_pre_pfB_newer.star"`, "")), secrets); err != nil || len(r.Problems) != 0 {
+		t.Fatalf("a script of a newer catalog: %+v %v", r, err)
 	}
 	for _, wrong := range []struct {
 		declaration, path string
 		key               msg.Key
 	}{
-		{declare("Mine", good+`,"script":"ip_pre_pfB_none.star"`, ""), "/ipFeeds/0/script", scriptMissing},
+		{declare("Mine", good+`,"script":"ip_pre_none.star"`, ""), "/ipFeeds/0/script", scriptMissing},
 		{declare("Mine", good+`,"credential":"crd_1","userField":"user","passwordField":"empty"`, ""), "/ipFeeds/0/credential", failedCredentials},
 		{declare("DNSBLIP", good, ""), "/ipLists/0/name", nameReserved},
 		{declare("Mine", good+`},{"id":"`+feedID(2)+`","name":"pfB_Top","family":"ipv4",`+good, ""), "/ipFeeds/1/name", nameReserved},

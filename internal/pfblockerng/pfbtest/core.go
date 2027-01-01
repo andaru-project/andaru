@@ -17,6 +17,9 @@ import (
 // Categories are those of Catalog, as a bundle of feeds has them too.
 const Categories = `{"ip":[{"id":"cat.ip.malware","label":{"i18n":"about"},"description":{"i18n":"about"}}],"dnsbl":[{"id":"cat.dnsbl.ads","label":{"i18n":"about"},"description":{"i18n":"about"}}]}`
 
+// catalogInUse is the version of Core.Catalog.
+const catalogInUse = "v2026-12-23.2.1115aa8"
+
 // Core answers as pfBlockerNG's Core does. Its fields are under Mu.
 type Core struct {
 	Socket string
@@ -167,12 +170,16 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 			refuse("unavailable")
 			return
 		}
-		shown := map[string]any{"version": "v2026-12-23.2.1115aa8", "catalog": json.RawMessage(c.Catalog), "categories": json.RawMessage(Categories), "texts": map[string]string{"about": "in " + p.Locale}}
+		shown := map[string]any{"version": catalogInUse, "catalog": json.RawMessage(c.Catalog), "categories": json.RawMessage(Categories), "texts": map[string]string{"about": "in " + p.Locale}}
 		if c.Waiting != "" { // else it is absent
 			shown["waiting"] = c.Waiting
 		}
 		answer = shown
 	case "AcceptFeedCatalog":
+		if p.Version == catalogInUse { // which the real one takes too
+			answer = map[string]string{"version": p.Version}
+			break
+		}
 		if p.Version == "" || p.Version != c.Waiting {
 			refuse("conflict")
 			return

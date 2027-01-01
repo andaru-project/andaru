@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"math"
 	"os"
@@ -14,19 +13,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
 // BundleFile is the feeds bundle that comes with pfBlockerNG in the image: its catalog of known feeds, the list scripts it
 // ships and their texts. A Core that runs may have a newer one (Client.Catalog).
 const BundleFile = "/usr/lib/pfblockerng/share/feeds.bundle"
-
-// KeptBundle is the newer feeds bundle that Core downloaded and uses, where there is one.
-const KeptBundle = "/var/lib/andaru/pfblockerng/core/feeds.bundle"
-
-// maxBundle is as much of a feeds bundle as Core reads.
-const maxBundle = 8 << 20
 
 type bundle struct {
 	Version    string
@@ -36,20 +28,9 @@ type bundle struct {
 	Texts      map[string]map[string]string // by locale, such as pt_BR
 }
 
-// readBundle reads the bundle at path. Its first line is a signature, which Core checks.
+// readBundle reads the bundle at path. Its first line is a signature, which Core checks; this copy came with the image.
 func readBundle(path string) (b bundle, err error) {
-	// Core's user can put anything in the place of KeptBundle: neither a link nor a pipe is followed.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return b, err
-	}
-	defer f.Close()
-	if info, err := f.Stat(); err != nil {
-		return b, err
-	} else if !info.Mode().IsRegular() {
-		return b, fmt.Errorf("%s is no file", path)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxBundle))
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return b, err
 	}

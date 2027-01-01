@@ -334,10 +334,10 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 var localeTag = regexp.MustCompile(`^[A-Za-z0-9-]{1,35}$`)
 
 // feeds is the catalog of known feeds: the one that Core uses, which may be newer than the image's, with its texts in
-// locale. Without a list that is on Core may not run, and the image's is read, whose texts are there in every locale. The
+// locale. While Core does not run, the image's is read, whose texts are there in every locale. The
 // page asks when it opens and on Refresh.
 func (a *pfbAPI) feeds(ctx context.Context, locale string) (*pfblockerng.Catalog, error) {
-	if file, err := a.updates.file(); err == nil && file.Lists {
+	if file, err := a.updates.file(); err == nil && (file.Lists || file.ServesDNS || file.CrowdSec) {
 		ctx, cancel := context.WithTimeout(ctx, pfbStepLimit)
 		defer cancel()
 		catalog, err := a.updates.core.Catalog(ctx, locale)
@@ -372,14 +372,19 @@ func (a *pfbAPI) acceptCatalog(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), pfbStepLimit)
+	// A client that leaves does not end the change, which Core may have by then.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), pfbStepLimit)
 	defer cancel()
 	if err = a.updates.core.AcceptCatalog(ctx, asked.Version); err == nil {
 		finish(audit.ResultSuccess)
 		writeJSON(w, r, http.StatusOK, map[string]string{"version": asked.Version})
 		return
 	}
-	finish(audit.ResultFailure)
+	result := audit.ResultUnavailable // whether Core did it is not known
+	if _, refused := errors.AsType[pfblockerng.Refusal](err); refused {
+		result = audit.ResultFailure
+	}
+	finish(result)
 	if errors.Is(err, pfblockerng.Conflict) {
 		writeMessage(w, r, http.StatusConflict, "CATALOG_NOT_WAITING", msg.New(pfbCatalogNotWaiting).With(map[string]any{"version": asked.Version}))
 		return

@@ -219,7 +219,7 @@ func TestRealCoreDNSLists(t *testing.T) {
 		{`"^track[0-9]+\\.\n"`, `"track("`, "/dnsFeeds/1/text", typedRegex},
 		{`v4only.example`, `||v4only.example^`, "/dnsFeeds/4/text", typedNoAAAALine},
 		{dnsEntry(2, DNSDeny), dnsEntry(2, DNSNoAAAA), "/dnsLists/0/entries/1/action", typedNoAAAA},
-		{`"name":"Ads","kind"`, `"name":"Ads","script":"dnsbl_pre_pfB_none.star","kind"`, "/dnsFeeds/0/script", scriptMissing},
+		{`"name":"Ads","kind"`, `"name":"Ads","script":"dnsbl_pre_none.star","kind"`, "/dnsFeeds/0/script", scriptMissing},
 	} {
 		changed := strings.Replace(namesDeclaration, wrong.from, wrong.to, 1)
 		if changed == namesDeclaration {
