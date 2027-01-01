@@ -5,7 +5,7 @@ import { settingsErrors, settingsPayload, type PfbIPSettings, type PfbIPSettings
 import type { SavedObject } from './types';
 
 // The saved settings of all lists as one read gave them, with the read's place in the order of reads.
-export interface LoadedSettings { saved: SavedObject<PfbIPSettings> | null; seq: number }
+export interface LoadedSettings<S = PfbIPSettings> { saved: SavedObject<S> | null; seq: number }
 
 // A form on one of several tabs: whether its tab is shown, and what hears that a refusal stands in it, or no longer.
 export interface FormOnTab { shown: boolean; onRefused(refused: boolean): void }
@@ -34,16 +34,26 @@ export function useFocusRefused(formRef: RefObject<HTMLElement | null>, tick: nu
   }, [formRef, tick, shown]);
 }
 
-// usePfbSettingsForm edits part of pfBlockerNG's settings: General and IP › General each show some of the same object. Edits
+type FormOf<S, D> = Partial<FormOnTab> & {
+  loaded: LoadedSettings<S>; readSeq: RefObject<number>; draftOf(s: S | null): D; onSaved(answer: LoadedSettings<S>): void; onConflict(): void; onSessionLost(): void;
+};
+
+// usePfbSettingsForm edits part of the settings of all IP lists.
+export const usePfbSettingsForm = <D,>({ api, ...form }: FormOf<PfbIPSettings, D> & { api: ApiClient }) => useSettingsForm<PfbIPSettings, PfbIPSettingsWrite, D>({
+  ...form, save: (base, changes, version) => api.savePfbSettings(settingsPayload(base, changes), version), errorsOf: settingsErrors,
+});
+
+// useSettingsForm edits part of pfBlockerNG's settings: General and IP › General each show some of the same object. Edits
 // survive a read and a refused save; what a save answered stands until a read made after it supersedes it, and onSaved
 // gets it with the place of the last read before it, so a form shown before that read lands starts from it too. A change
 // elsewhere counts as one only when it changes what draftOf gives: a save writes the rest as it was last read. So draftOf
 // has to give all that the form saves, also which secret is stored.
-export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, onRefused, onSaved, onConflict, onSessionLost }: Partial<FormOnTab> & {
-  api: ApiClient; loaded: LoadedSettings; readSeq: RefObject<number>; draftOf(s: PfbIPSettings | null): D; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
+export function useSettingsForm<S, W, D>({ loaded, readSeq, draftOf, save, errorsOf, shown, onRefused, onSaved, onConflict, onSessionLost }: FormOf<S, D> & {
+  // save writes the settings that the draft started from, but for the changes.
+  save(base: S | null, changes: Partial<W>, version: string): Promise<SavedObject<S>>; errorsOf(error: unknown): Map<string, string>;
 }) {
   const [seen, setSeen] = useState(loaded);
-  const [savedOverride, setSavedOverride] = useState<{ value: SavedObject<PfbIPSettings>; afterSeq: number }>();
+  const [savedOverride, setSavedOverride] = useState<{ value: SavedObject<S>; afterSeq: number }>();
   const [draft, setDraft] = useState(() => draftOf(loaded.saved?.value ?? null));
   const [base, setBase] = useState(loaded.saved); // what the draft started from
   const [dirty, setDirty] = useState(false);
@@ -62,7 +72,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, on
     setSeen(loaded);
     if (!savedOverride || loaded.seq > savedOverride.afterSeq) {
       if (savedOverride) setSavedOverride(undefined);
-      const shown = (s: SavedObject<PfbIPSettings> | null) => JSON.stringify(draftOf(s?.value ?? null));
+      const shown = (s: SavedObject<S> | null) => JSON.stringify(draftOf(s?.value ?? null));
       const same = shown(loaded.saved) === shown(base);
       if (!dirty) setDraft(draftOf(loaded.saved?.value ?? null));
       if (!dirty || same) setBase(loaded.saved);
@@ -92,7 +102,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, on
   };
 
   // submit saves the settings as saved but for change, unless check finds something to refuse first.
-  async function submit(event: FormEvent, check: () => Map<string, string>, change: () => Partial<PfbIPSettingsWrite>) {
+  async function submit(event: FormEvent, check: () => Map<string, string>, change: () => Partial<W>) {
     event.preventDefault();
     if (busy) return;
     const found = check();
@@ -103,7 +113,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, on
     setFailure('');
     try {
       // From base, not saved: its version belongs to these values, so a change made elsewhere is refused, not undone.
-      const result = await api.savePfbSettings(settingsPayload(base?.value ?? null, changes), baseVersion);
+      const result = await save(base?.value ?? null, changes, baseVersion);
       const afterSeq = readSeq.current ?? 0;
       // The parent reads again also when the form is gone, such as after a change of page.
       onSaved({ saved: result, seq: afterSeq });
@@ -118,7 +128,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, on
       // Read again, so the change made elsewhere shows and Reset can take it.
       if (error instanceof ApiError && error.status === 412) onConflict();
       if (!mounted.current) return;
-      const fields = settingsErrors(error);
+      const fields = errorsOf(error);
       // A refusal of a setting the other form shows is said here, with its text: this form has no field for it.
       const shown = new Set(Object.keys(changes));
       const elsewhere = [...fields].filter(([k]) => k && !shown.has(k.split('/')[0]));

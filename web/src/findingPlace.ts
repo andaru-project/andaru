@@ -25,6 +25,7 @@ const pages: Page[] = [
   ['pfblockerng/ipFeeds', pfBlockerNG, t('nav.pfblockerng.feeds'), '/pfblockerng/feeds'],
   ['pfblockerng/dnsLists', pfBlockerNG, t('nav.pfblockerng.dns'), '/pfblockerng/dns'],
   ['pfblockerng/dnsFeeds', pfBlockerNG, t('nav.pfblockerng.dns'), '/pfblockerng/dns'],
+  ['pfblockerng/dnsSettings', pfBlockerNG, t('nav.pfblockerng.dns'), '/pfblockerng/dns?tab=settings'],
   ['pfblockerng/users', pfBlockerNG, t('nav.pfblockerng.users'), '/pfblockerng/users'],
   ['pfblockerng/userGroups', pfBlockerNG, t('nav.pfblockerng.users'), '/pfblockerng/users'],
   ['pfblockerng/credentials', pfBlockerNG, t('nav.pfblockerng.feeds'), '/pfblockerng/feeds?tab=credentials'],
@@ -80,8 +81,8 @@ export function findingPlace({ code, path }: Finding, declaration: Record<string
   const device = code === 'WOULD_UNCONFIGURE' ? path : code === 'NETDEV_CHANGE_UNSUPPORTED' ? /-andaru-(.+)\.netdev$/.exec(path)?.[1] : undefined;
   if (device) parts = ['links'];
   const place = pages.find(([part]) => `${parts.join('/')}/`.startsWith(`${part}/`));
-  // No page has the hooks of pfBlockerNG, its DNS settings, or the policies.
-  if (!place || (parts[0] === 'pfblockerng' && ['hooks', 'dnsSettings', 'policies'].includes(parts[1]!))) return undefined;
+  // No page has the hooks of pfBlockerNG, or the policies.
+  if (!place || (parts[0] === 'pfblockerng' && ['hooks', 'policies'].includes(parts[1]!))) return undefined;
   const [, group, page, to, need] = place;
   const links = (declaration?.links ?? []) as SavedLink[];
   const names = device ? [links.find((link) => kernelName(link, links) === device)?.name ?? device] : declaration ? objectNames(declaration, parts) : [];

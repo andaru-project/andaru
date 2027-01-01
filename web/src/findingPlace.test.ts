@@ -47,6 +47,7 @@ it.each([
   ['/pfblockerng/ipFeeds/0/credential', 'pfBlockerNG › Feeds › Feed', '/pfblockerng/feeds?family=ipv6'],
   ['/pfblockerng/dnsLists/0/entries', 'pfBlockerNG › DNS › Ads', '/pfblockerng/dns'],
   ['/pfblockerng/dnsFeeds/0/text', 'pfBlockerNG › DNS › Typed', '/pfblockerng/dns'],
+  ['/pfblockerng/dnsSettings/tlds', 'pfBlockerNG › DNS', '/pfblockerng/dns?tab=settings'],
   ['/pfblockerng/scripts/0/content', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=general'],
   ['/pfblockerng/users/0/identifiers/0', 'pfBlockerNG › Users › Emma', '/pfblockerng/users'],
   ['/pfblockerng/userGroups/0/networks/0', 'pfBlockerNG › Users › Children', '/pfblockerng/users'],
@@ -76,7 +77,7 @@ it('says nothing for what no page has, and links to no page that the account can
   expect(at('')).toBeUndefined();
   expect(at('nftables.service')).toBeUndefined();
   expect(at('/constructor/0')).toBeUndefined();
-  for (const path of ['hooks/0/content', 'dnsSettings', 'dnsSettings/tlds', 'policies/0']) expect(at(`/pfblockerng/${path}`)).toBeUndefined();
+  for (const path of ['hooks/0/content', 'hooks', 'policies/0']) expect(at(`/pfblockerng/${path}`)).toBeUndefined();
   for (const [path, text] of [['/links/0', 'Network › Interfaces › WAN'], ['/segments/0', 'Network › Interfaces › WAN'], ['/management/ssh', 'Network › Interfaces'], ['/addons/0', 'System › Add-ons › org.andaru.adguard-home']]) {
     expect(at(path, 'X', saved, ['configuration.read'])).toEqual({ text, to: undefined });
   }

@@ -120,7 +120,7 @@ export interface PfbIPSettings extends PfbIPSettingsBase {
   // haproxy lets the HAProxy add-on ask pfBlockerNG about each client.
   haproxy?: boolean;
 }
-type KeepOrSet = SecretWrite | Record<string, never>;
+export type KeepOrSet = SecretWrite | Record<string, never>;
 export interface PfbIPSettingsWrite extends PfbIPSettingsBase {
   proxy?: { url: string; username?: string; password?: KeepOrSet };
   ipinfoToken?: KeepOrSet;
