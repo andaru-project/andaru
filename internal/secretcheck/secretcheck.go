@@ -70,6 +70,7 @@ var renderWriters = []string{
 	"internal/render.renderer.secret", "internal/render.renderer.secretFile", "internal/render.renderer.ipsecCertificate",
 	"internal/render.keyedCertificateFiles", "internal/render.listCertificateFiles", "internal/render.pskLine",
 	"internal/render.authFile", "internal/render.pppoePasswordWord", "internal/render.passwordDigest",
+	"internal/render.renderer.dnsCertificate",
 	"internal/pfblockerng.values",
 }
 

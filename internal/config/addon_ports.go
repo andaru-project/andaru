@@ -233,6 +233,18 @@ func AddonEndpointPortsTaken(value []byte, catalog *addon.Catalog) (out []FieldE
 	return out
 }
 
+// unboundListeners are Unbound's, behind pfB-DNS.
+func unboundListeners() []hostListener {
+	addrs := []netip.Addr{netip.MustParseAddr(pfblockerng.UnboundAddress)}
+	return []hostListener{{protocol: "tcp", port: pfblockerng.UnboundProxyPort, what: unboundListener, addrs: addrs}, {protocol: "udp", port: pfblockerng.UnboundProxyPort, what: unboundListener, addrs: addrs}}
+}
+
+// meets is whether l and o take a port on the same address.
+func (l hostListener) meets(o hostListener) bool {
+	return l.protocol == o.protocol && l.port == o.port && !l.idle &&
+		(l.addrs == nil || o.addrs == nil || slices.ContainsFunc(l.addrs, func(a netip.Addr) bool { return slices.Contains(o.addrs, a) }))
+}
+
 // onLoopback is whether l takes its port there.
 func (l hostListener) onLoopback() bool {
 	return l.addrs == nil && !l.offLoopback || slices.ContainsFunc(l.addrs, netip.Addr.IsLoopback)
@@ -257,8 +269,7 @@ func hostListeners(d *declaration) []hostListener {
 		at("udp", 323, "chrony", loopback, netip.IPv6Loopback()),
 	}
 	if d.reserveUnbound {
-		unbound := netip.MustParseAddr(pfblockerng.UnboundAddress)
-		out = append(out, at("tcp", pfblockerng.UnboundProxyPort, unboundListener, unbound), at("udp", pfblockerng.UnboundProxyPort, unboundListener, unbound))
+		out = append(out, unboundListeners()...)
 	}
 	if port, ok := d.Management.sshPort(); ok {
 		out = append(out, every("tcp", port, sshListener))
@@ -315,7 +326,7 @@ func hostListeners(d *declaration) []hostListener {
 	if slices.ContainsFunc(d.ACME.Orders, func(o acmeOrder) bool { return o.Enabled && o.Challenge.HTTP01 != nil }) {
 		out = append(out, every("tcp", 8480, acmeListener))
 	}
-	return out
+	return append(out, d.DNS.encryptedListeners(d)...)
 }
 
 // portTaken says which of the firewall's own services takes l's port.

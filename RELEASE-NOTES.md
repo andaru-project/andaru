@@ -52,6 +52,8 @@ Behind another router, UPnP can now find the public address by itself: choose "F
 
 On an uplink with DHCP, UPnP and NAT-PMP map ports again after it lost its address for a moment, for example when the modem restarted. Before, they mapped nothing until the mappings were cleared or the firewall restarted. The mappings made before the loss are dropped, and devices ask for them again. While the uplink has no address, a warning says that UPnP waits for it.
 
+Devices can now ask the firewall's DNS service over an encrypted connection: turn on DNS over TLS, HTTPS or QUIC under Network > DNS. Each is off at first, and they need a certificate that names the firewall. DNS over HTTPS uses port 4443 unless you choose another.
+
 Check a download with a current cosign, at least 3.1.3, or 2.6.5 of version 2. Older ones can accept a `SHA256SUMS` signed with another key, and those before 2.4.2 refuse the signature even when the download is intact.
 
 The firewall's metrics at `/metrics` now include pfBlockerNG's, while pfBlockerNG runs: with one of its lists on, or the DNS service. With node metrics off, `/metrics` now answers with pfBlockerNG's alone, and with an error while pfBlockerNG does not run.

@@ -6499,6 +6499,38 @@
           "items": {
             "$ref": "#/$defs/virtualAddressRef"
           }
+        },
+        "encrypted": {
+          "type": "object",
+          "properties": {
+            "dot": {
+              "type": "boolean"
+            },
+            "doh": {
+              "type": "boolean"
+            },
+            "doq": {
+              "type": "boolean"
+            },
+            "dohPort": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65535
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 253
+            },
+            "certificate": {
+              "$ref": "#/$defs/certificateID"
+            }
+          },
+          "required": [
+            "dot",
+            "doh",
+            "doq"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

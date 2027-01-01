@@ -152,6 +152,9 @@ func checkResolvedReferences(d *declaration, catalog *addon.Catalog) error {
 			}
 		}
 	}
+	if d.DNS != nil && d.DNS.Encrypted.on() {
+		unresolvedCert("/dns/encrypted/certificate", d.DNS.Encrypted.Certificate)
+	}
 	if m := d.Metrics; m != nil && m.Enabled {
 		if m.Certificate != "" {
 			unresolvedCert("/metrics/certificate", m.Certificate)

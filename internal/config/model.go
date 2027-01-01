@@ -405,7 +405,20 @@ type dnsService struct {
 	SearchDomains  []string       `json:"searchDomains,omitempty"`
 	RegisterLeases *bool          `json:"registerLeases,omitempty"`
 	// VirtualAddresses the DNS service also listens on.
-	VirtualAddresses []string `json:"virtualAddresses,omitempty"`
+	VirtualAddresses []string      `json:"virtualAddresses,omitempty"`
+	Encrypted        *encryptedDNS `json:"encrypted,omitempty"`
+}
+
+// encryptedDNS is DNS over TLS, HTTPS and QUIC, on the addresses that the DNS service has and for the same clients.
+type encryptedDNS struct {
+	DoT bool `json:"dot"`
+	DoH bool `json:"doh"`
+	DoQ bool `json:"doq"`
+	// DoHPort is the TCP port of DNS over HTTPS; the others have port 853.
+	DoHPort int `json:"dohPort,omitempty"`
+	// Name is what clients know the service as. The certificate has to name it, and the DNS service answers it with its address.
+	Name        string `json:"name,omitempty"`
+	Certificate string `json:"certificate,omitempty"`
 }
 type upstream struct {
 	Address  string                  `json:"address"`

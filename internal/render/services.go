@@ -66,6 +66,11 @@ type dnsService struct {
 	RegisterLeases *bool         `json:"registerLeases"`
 	// VirtualAddresses the DNS service also listens on, by ID.
 	VirtualAddresses []string `json:"virtualAddresses"`
+	Encrypted        *struct {
+		DoT, DoH, DoQ     bool
+		DoHPort           int
+		Name, Certificate string
+	} `json:"encrypted"`
 }
 
 type dnsUpstream struct {
@@ -140,6 +145,44 @@ func (r *renderer) pfbDNS() pfblockerng.DNS {
 		}
 	}
 	return pfblockerng.DNSForward
+}
+
+// encryptedDNS is what the DNS service answers beside plain DNS.
+func (r *renderer) encryptedDNS() pfblockerng.Encrypted {
+	if r.d.DNS == nil || r.d.DNS.Encrypted == nil {
+		return pfblockerng.Encrypted{}
+	}
+	e := r.d.DNS.Encrypted
+	if !e.DoT && !e.DoH && !e.DoQ {
+		return pfblockerng.Encrypted{}
+	}
+	return pfblockerng.Encrypted{DoT: e.DoT, DoH: e.DoH, DoQ: e.DoQ, DoHPort: e.DoHPort, Name: e.Name}
+}
+
+// dnsCertificate renders the certificate of DNS over TLS, HTTPS and QUIC.
+func (r *renderer) dnsCertificate() {
+	if r.encryptedDNS() == (pfblockerng.Encrypted{}) {
+		return
+	}
+	const path = "/dns/encrypted/certificate"
+	id := r.d.DNS.Encrypted.Certificate
+	i := slices.IndexFunc(r.d.PKI.Certificates, func(c certificate) bool { return c.ID == id })
+	if i < 0 {
+		r.find("error", "CERTIFICATE_UNAVAILABLE", path, msg.New(certificatesNotFound).With(map[string]any{"id": id}))
+		return
+	}
+	key, ok := r.In.CertificateKeys[id]
+	if !ok {
+		r.find("error", "SECRET_UNAVAILABLE", path, msg.New(certificatesKeyUnavailable).With(map[string]any{"id": id}))
+	}
+	c := r.d.PKI.Certificates[i]
+	r.result.Files = append(r.result.Files, File{Path: pfblockerng.DNSCertificateFile, Mode: "0640", Owner: "root:pfb-core", Secret: true,
+		Content: OpenVPNPEM(OpenVPNCertificate(c.CertPEM, c.ChainPEM)) + redacted + "\n", real: DNSCertificate(c.CertPEM, c.ChainPEM, string(key)), Sources: []string{"/dns", "/pki"}})
+}
+
+// DNSCertificate is the content of pfblockerng.DNSCertificateFile: the certificate, its chain, and its key.
+func DNSCertificate(certPEM, chainPEM, key string) string {
+	return OpenVPNPEM(OpenVPNCertificate(certPEM, chainPEM)) + OpenVPNPEM(key)
 }
 
 // UpstreamAddress is where an upstream server is asked: at the port in its address, or else at its protocol's.
@@ -262,19 +305,19 @@ func (r *renderer) services() {
 		return
 	}
 	platform := pfblockerng.Platform{Domain: d.DNS.LocalDomain, Static: names}
-	listen := func(address string) { platform.Listen = append(platform.Listen, address) }
 	allow := func(network string) { platform.Clients = append(platform.Clients, network) }
 	// open is a listener where every source the filter lets through may ask.
 	open := func(address string) { platform.Open = append(platform.Open, address) }
 	allow("127.0.0.0/8")
 	allow("::1/128")
 	for i, id := range d.DNS.Segments {
+		var listen []string
 		if own, ok := r.dnsV4(id); ok {
 			if own.Addr().IsLinkLocalUnicast() {
 				at := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
 				r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/segments/%d", i), msg.New(servicesDnsLinkLocal).With(map[string]any{"segment": d.Segments[at].Name}))
 			}
-			listen(own.Addr().String())
+			listen = append(listen, own.Addr().String())
 			allow(own.Masked().String())
 			// The DHCP server's clients are in the first address's network.
 			if _, first, _ := r.served(id); first != own {
@@ -282,7 +325,7 @@ func (r *renderer) services() {
 			}
 		}
 		if _, own, mode, ok := r.servedV6(id); ok {
-			listen(own.Addr().String())
+			listen = append(listen, own.Addr().String())
 			if mode == IPv6Delegated {
 				// The delegated prefix is unknown when this is written, so every source reaching the listener is
 				// allowed; applying a delegated segment requires the filter, which decides who reaches it.
@@ -301,12 +344,15 @@ func (r *renderer) services() {
 				}
 			}
 		}
+		if listen != nil {
+			platform.Listen = append(platform.Listen, listen)
+		}
 	}
 	// A virtual address is on no segment: every source the filter lets reach it may ask.
 	for _, id := range d.DNS.VirtualAddresses {
 		for _, v := range d.VirtualAddresses {
 			if v.ID == id {
-				listen(v.Address)
+				platform.Listen = append(platform.Listen, []string{v.Address})
 				open(v.Address)
 			}
 		}
@@ -325,7 +371,7 @@ func (r *renderer) services() {
 			}
 			at = netip.AddrPortFrom(at.Addr().Unmap(), at.Port())
 			// A save refuses the segment's first address. The one served instead is refused here, as a saved configuration has to load.
-			if at.Port() == pfblockerng.DNSPort && slices.Contains(platform.Listen, at.Addr().String()) {
+			if at.Port() == pfblockerng.DNSPort && slices.Contains(slices.Concat(platform.Listen...), at.Addr().String()) {
 				r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/upstreams/%d/address", i), msg.New(servicesDnsUpstreamSelf).With(map[string]any{"address": at.Addr().String()}))
 			}
 			upstream := pfblockerng.Upstream{Address: at.String()}
@@ -339,6 +385,8 @@ func (r *renderer) services() {
 	}
 	r.result.Files = append(r.result.Files, File{Path: pfblockerng.PlatformFile, Mode: "0640", Owner: "root:pfb-core",
 		Content: string(platform.Document()), Sources: []string{"/dhcp", "/dhcp6", "/dns"}})
+
+	r.dnsCertificate()
 
 	// The firewall resolves through the DNS service; links stop taking servers from DHCP.
 	resolve := []string{"DNS=127.0.0.1 ::1"}

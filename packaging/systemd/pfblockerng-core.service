@@ -21,8 +21,9 @@ SupplementaryGroups=pfb-api
 # Served: the engine, which is root, and the Outpost by its number in sysusers.d. No --log-dir: the logs go to the
 # journal. --hook-dir: the administrator's Starlark hooks, which andaru realize places, root's and readable by this group.
 # Core runs each as this user, in this sandbox, around an Update. --dns-host: pfB-DNS, by the settings and by the platform
-# document that andaru realize places and keeps current while a DNS service is configured. --firewall-events: the packets
-# that the Outpost reads from the lists' rules (--log-group), with the feed behind each.
+# document that andaru realize places and keeps current while a DNS service is configured. --dns-tls-pem: the certificate of
+# its encrypted listeners, there while one is on. --firewall-events: the packets that the Outpost reads from the lists'
+# rules (--log-group), with the feed behind each.
 ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
     --socket /run/pfblockerng-core/api.sock --socket-group pfb-api --allow-uid 0 --allow-uid 196 \
     --jobs-socket /run/pfblockerng-outpost/jobs.sock \
@@ -31,6 +32,7 @@ ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
     --db-dir /var/lib/andaru/pfblockerng/core/db --geoip-dir /var/lib/andaru/pfblockerng/core/geoip \
     --asn-table /var/lib/andaru/pfblockerng/core/geoip/pfblockerng_asn.txt \
     --dns-host --dns-journal /run/systemd/journal.dns/socket --dns-platform-file /run/pfblockerng/dns_platform.json \
+    --dns-tls-pem /run/pfblockerng/dns_tls.pem \
     --firewall-events --firewall-journal /run/systemd/journal.firewall/socket \
     --rsync-bin /usr/bin/rsync --update-cmd outpost:apply --update-loop --hook-dir /run/pfblockerng/hooks
 # Core makes the socket in it, and opens it to the socket's group itself.
@@ -43,14 +45,15 @@ UMask=0077
 # start.
 Restart=always
 RestartSec=1s
-# The network, with port 53 for pfB-DNS, and nothing else. No PrivateUsers=: the kernel would then give Core another number
+# The network, with the ports of pfB-DNS, and nothing else. No PrivateUsers=: the kernel would then give Core another number
 # for the Outpost.
 NoNewPrivileges=yes
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 AmbientCapabilities=CAP_NET_BIND_SERVICE
-# The capability opens every port below 1024: of those, only DNS's.
+# The capability opens every port below 1024: of those, only DNS's, and those of DNS over TLS and QUIC.
 SocketBindDeny=1-52
-SocketBindDeny=54-1023
+SocketBindDeny=54-852
+SocketBindDeny=854-1023
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 ProtectSystem=strict
 # Core's API takes shell and Python list scripts too, and keeps them here. Andaru allows Starlark only, which Core runs itself.

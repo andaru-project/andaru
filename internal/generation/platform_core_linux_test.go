@@ -1,16 +1,22 @@
 package generation
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -50,6 +56,7 @@ type coreBox struct {
 	t *testing.T
 	// document and settings are what Andaru rendered for Core.
 	document, settings string
+	certificate        string // of encrypted DNS, when it is on
 	each               func() // done before each question
 }
 
@@ -100,7 +107,11 @@ func (b *coreBox) ip(args ...string) {
 func (b *coreBox) start() {
 	b.t.Helper()
 	writeFile(b.t, b.net.root+"/etc/group", "root:x:0:\npfb-core:x:195:\n")
-	b.live(map[string]string{"50-andaru-eth0.network": uplinkDHCP, pfblockerng.PlatformFile: b.document, pfblockerng.SettingsFile: b.settings})
+	files := map[string]string{"50-andaru-eth0.network": uplinkDHCP, pfblockerng.PlatformFile: b.document, pfblockerng.SettingsFile: b.settings}
+	if b.certificate != "" {
+		files[pfblockerng.DNSCertificateFile] = b.certificate
+	}
+	b.live(files)
 	run := b.r.Run
 	b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		if slices.Equal(args, []string{"-d", "-j", "address", "show"}) {
@@ -345,6 +356,159 @@ func TestRealCoreForwardsEncrypted(t *testing.T) {
 	}
 }
 
+// TestRealCoreAnswersEncrypted asks a real Core over TLS, HTTPS and QUIC, and has it serve a renewed certificate without a
+// restart.
+func TestRealCoreAnswersEncrypted(t *testing.T) {
+	const name = "dns.example.com"
+	b := newCoreBox(t, "dhcp6", pfblockerng.DNSRecursive)
+	b.ip("address", "add", coreListener4+"/24", "dev", "lan")
+	b.ip("address", "add", coreListener6+"/64", "dev", "lan", "nodad")
+	b.ip("address", "add", coreClient+"/24", "dev", "lan")
+	s := pfblockerng.ForDNS()
+	s.Encrypted = pfblockerng.Encrypted{DoT: true, DoH: true, DoQ: true, DoHPort: pfblockerng.DoHListenPort, Name: name}
+	b.settings, _ = s.File(nil, pfblockerng.DNSRecursive)
+	first, roots := dnsCertificate(t, name, 1)
+	renewed, renewedRoots := dnsCertificate(t, name, 2)
+	b.certificate = first
+	b.start()
+	b.until("plain DNS", coreClient, coreListener4, "nas.home.arpa.", dns.TypeAAAA, "fd00:1::10")
+	for server, from := range map[string]string{coreListener4: coreClient, coreListener6: coreListener6} {
+		b.until("its own name", from, server, name+".", dns.TypeA, coreListener4)
+		b.until("its own name", from, server, name+".", dns.TypeAAAA, coreListener6)
+	}
+
+	m := new(dns.Msg).SetQuestion("nas.home.arpa.", dns.TypeAAAA)
+	m.Id = 0 // as DNS over QUIC wants it, and HTTPS likes it
+	question, err := m.Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exchange := func(conn io.ReadWriter) ([]byte, error) {
+		if _, err := conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(question))), question...)); err != nil {
+			return nil, err
+		}
+		if s, ok := conn.(*quic.Stream); ok {
+			s.CloseWrite()
+		}
+		var size uint16
+		if err := binary.Read(conn, binary.BigEndian, &size); err != nil {
+			return nil, err
+		}
+		answer := make([]byte, size)
+		_, err := io.ReadFull(conn, answer)
+		return answer, err
+	}
+	// Not by http.Client, which dials on a thread outside this network.
+	dial := func(ctx context.Context, server string, port int, c *tls.Config) (net.Conn, error) {
+		return (&tls.Dialer{Config: c}).DialContext(ctx, "tcp", net.JoinHostPort(server, strconv.Itoa(port)))
+	}
+	asks := map[string]func(ctx context.Context, server string, c *tls.Config) ([]byte, error){
+		"TLS": func(ctx context.Context, server string, c *tls.Config) ([]byte, error) {
+			conn, err := dial(ctx, server, pfblockerng.DNSTLSPort, c)
+			if err != nil {
+				return nil, err
+			}
+			defer conn.Close()
+			return exchange(conn)
+		},
+		"HTTPS": func(ctx context.Context, server string, c *tls.Config) ([]byte, error) {
+			conn, err := dial(ctx, server, pfblockerng.DoHListenPort, c)
+			if err != nil {
+				return nil, err
+			}
+			defer conn.Close()
+			r, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+name+"/dns-query", bytes.NewReader(question))
+			if err != nil {
+				return nil, err
+			}
+			r.Header.Set("Content-Type", "application/dns-message")
+			if err := r.Write(conn); err != nil {
+				return nil, err
+			}
+			answer, err := http.ReadResponse(bufio.NewReader(conn), r)
+			if err != nil {
+				return nil, err
+			}
+			defer answer.Body.Close()
+			return io.ReadAll(answer.Body)
+		},
+		"QUIC": func(ctx context.Context, server string, c *tls.Config) ([]byte, error) {
+			c.NextProtos, c.MinVersion = []string{"doq"}, tls.VersionTLS13
+			network := "udp4"
+			if strings.Contains(server, ":") {
+				network = "udp6"
+			}
+			endpoint, err := quic.Listen(network, net.JoinHostPort(server, "0"), nil)
+			if err != nil {
+				return nil, err
+			}
+			defer endpoint.Close(ctx)
+			conn, err := endpoint.Dial(ctx, network, net.JoinHostPort(server, strconv.Itoa(pfblockerng.DNSTLSPort)), &quic.Config{TLSConfig: c})
+			if err != nil {
+				return nil, err
+			}
+			defer conn.Close()
+			stream, err := conn.NewStream(ctx)
+			if err != nil {
+				return nil, err
+			}
+			stream.SetReadContext(ctx)
+			return exchange(stream)
+		},
+	}
+	answers := func(what string, roots *x509.CertPool) {
+		t.Helper()
+		for protocol, ask := range asks {
+			for _, server := range []string{coreListener4, coreListener6} {
+				var last error
+				for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+					ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+					packet, err := ask(ctx, server, &tls.Config{ServerName: name, RootCAs: roots})
+					cancel()
+					var answer dns.Msg
+					if last = cmp.Or(err, answer.Unpack(packet)); last == nil && (len(answer.Answer) != 1 || dns.Field(answer.Answer[0], 1) != "fd00:1::10") {
+						last = errors.New(answer.String())
+					}
+					if last == nil || time.Now().After(end) {
+						break
+					}
+				}
+				if last != nil {
+					t.Errorf("%s: %s at %s: %v", what, protocol, server, last)
+				}
+			}
+		}
+	}
+	answers("the first certificate", roots)
+	if err := b.r.syncDNSCertificate(t.Context(), renewed); err != nil {
+		t.Fatal(err)
+	}
+	answers("the renewed certificate", renewedRoots)
+}
+
+// dnsCertificate is the content of pfblockerng.DNSCertificateFile for name, and the roots that trust it alone.
+func dnsCertificate(t *testing.T, name string, serial int64) (string, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(serial), DNSNames: []string{name}, NotBefore: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC),
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(cert)
+	return string(cert) + string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})), roots
+}
+
 func mustReverse(t *testing.T, address string) string {
 	t.Helper()
 	name, err := dns.ReverseAddr(address)
@@ -368,7 +532,7 @@ func startCore(t *testing.T, program, root string, log *bytes.Buffer) (stop func
 	}
 	t.Cleanup(func() { journal.Close() })
 	core := exec.Command(program, "--socket", root+pfblockerng.CoreSocket, "--allow-uid", "0", "--state-dir", root+"/state", "--settings-file", root+pfblockerng.SettingsFile,
-		"--dns-host", "--dns-journal", root+"/journal", "--dns-platform-file", root+pfblockerng.PlatformFile)
+		"--dns-host", "--dns-journal", root+"/journal", "--dns-platform-file", root+pfblockerng.PlatformFile, "--dns-tls-pem", root+pfblockerng.DNSCertificateFile)
 	core.Stdout, core.Stderr = log, log
 	core.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} // also when the test ends without its cleanup
 	if err := core.Start(); err != nil {

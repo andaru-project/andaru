@@ -123,6 +123,7 @@ func (r *renderer) pfblockerng() error {
 			r.find("error", "SECRET_UNRESOLVED", path, msg.New(listsSecretUnresolved))
 		}
 	}
+	s.Encrypted = r.encryptedDNS()
 	content, shown := s.File(r.In.Secrets, r.pfbDNS())
 	r.result.Files = append(r.result.Files, File{Path: pfblockerng.SettingsFile, Mode: "0640", Owner: "root:pfb-core", Secret: true,
 		Content: shown, real: content, Sources: sources})

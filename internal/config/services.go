@@ -1,7 +1,10 @@
 package config
 
 import (
+	"cmp"
+	"crypto/x509"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/netip"
@@ -9,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
@@ -79,6 +83,11 @@ const (
 	dnsSegmentInvalid           msg.Key = "config.dns.segmentInvalid"
 	dnsSegmentServersMove       msg.Key = "config.dns.segmentServersMove"
 	dnsTlsNameRequired          msg.Key = "config.dns.tlsNameRequired"
+	dnsEncryptedName            msg.Key = "config.dns.encryptedName"
+	dnsEncryptedNoCertificate   msg.Key = "config.dns.encryptedNoCertificate"
+	dnsCertificateEnded         msg.Key = "config.dns.certificateEnded"
+	dnsCertificateNotServer     msg.Key = "config.dns.certificateNotServer"
+	dnsCertificateOtherName     msg.Key = "config.dns.certificateOtherName"
 	dnsUpstreamAddressInvalid   msg.Key = "config.dns.upstreamAddressInvalid"
 	dnsUpstreamProtocolMixed    msg.Key = "config.dns.upstreamProtocolMixed"
 	dnsUpstreamResolvedLoop     msg.Key = "config.dns.upstreamResolvedLoop"
@@ -315,7 +324,7 @@ func validateServices(d *declaration) []FieldError {
 			bad(up+"/address", msg.New(dnsUpstreamAddressInvalid))
 		} else if port == pfblockerng.DNSPort && resolvedListens(a.Unmap()) {
 			bad(up+"/address", msg.New(dnsUpstreamResolvedLoop))
-		} else if port == pfblockerng.DNSPort && listensOn(d, a.Unmap()) {
+		} else if s.serves(int(port)) && listensOn(d, a.Unmap()) {
 			bad(up+"/address", msg.New(dnsUpstreamSelf))
 		}
 		if u.Protocol.Encrypted() && !searchDomain.MatchString(u.TLSName) {
@@ -344,7 +353,120 @@ func validateServices(d *declaration) []FieldError {
 			bad(fmt.Sprintf("/dns/searchDomains/%d", j), msg.New(dnsSearchDomainInvalid))
 		}
 	}
+	validateEncryptedDNS(d, bad)
 	return out
+}
+
+// port is the one of DNS over HTTPS.
+func (e *encryptedDNS) port() int { return cmp.Or(e.DoHPort, pfblockerng.DoHListenPort) }
+
+// on is whether one of the protocols is.
+func (e *encryptedDNS) on() bool { return e != nil && (e.DoT || e.DoH || e.DoQ) }
+
+func validateEncryptedDNS(d *declaration, bad func(string, *msg.Error)) {
+	e := d.DNS.Encrypted
+	if e == nil {
+		return
+	}
+	if e.Certificate != "" && !slices.ContainsFunc(d.PKI.Certificates, func(c pkiCertificate) bool { return c.ID == e.Certificate }) {
+		bad("/dns/encrypted/certificate", msg.New(objectCertificateUnknown))
+	}
+	if !e.on() {
+		return
+	}
+	if e.Certificate == "" {
+		bad("/dns/encrypted/certificate", msg.New(dnsEncryptedNoCertificate))
+	}
+	if !searchDomain.MatchString(e.Name) {
+		bad("/dns/encrypted/name", msg.New(dnsEncryptedName))
+	}
+	listeners := hostListeners(d)
+	if d.unboundBehindPfB() {
+		listeners = append(listeners, unboundListeners()...)
+	}
+	for _, own := range d.DNS.encryptedListeners(d) {
+		if i := slices.IndexFunc(listeners, func(l hostListener) bool { return l.what != own.what && l.meets(own) }); i >= 0 {
+			bad("/dns/encrypted/"+encryptedFields[own.what], portTaken(listeners[i], own.protocol))
+		}
+	}
+}
+
+// The encrypted listeners' names, as portTaken shows them, and the field that each one's port is a matter of.
+const (
+	dotListener = "DNS over TLS"
+	dohListener = "DNS over HTTPS"
+	doqListener = "DNS over QUIC"
+)
+
+var encryptedFields = map[string]string{dotListener: "dot", dohListener: "dohPort", doqListener: "doq"}
+
+// serves is whether the DNS service answers on port, plain or encrypted.
+func (s *dnsService) serves(port int) bool {
+	e := s.Encrypted
+	return port == pfblockerng.DNSPort || e != nil && ((e.DoT || e.DoQ) && port == pfblockerng.DNSTLSPort || e.DoH && port == e.port())
+}
+
+// encryptedListeners are the ports of DNS over TLS, HTTPS and QUIC, on the addresses that the DNS service has.
+func (s *dnsService) encryptedListeners(d *declaration) []hostListener {
+	if s == nil || !s.Encrypted.on() {
+		return nil
+	}
+	addrs := []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()} // where pfB-DNS always listens
+	for _, seg := range d.Segments {
+		if slices.Contains(s.Segments, seg.ID) {
+			for _, p := range staticPrefixes(seg) {
+				addrs = append(addrs, p.Addr())
+			}
+		}
+	}
+	for _, v := range d.VirtualAddresses {
+		if p, ok := vipPrefix(v); ok && slices.Contains(s.VirtualAddresses, v.ID) {
+			addrs = append(addrs, p.Addr())
+		}
+	}
+	var out []hostListener
+	if s.Encrypted.DoT {
+		out = append(out, hostListener{protocol: "tcp", port: pfblockerng.DNSTLSPort, what: dotListener, addrs: addrs})
+	}
+	if s.Encrypted.DoH {
+		out = append(out, hostListener{protocol: "tcp", port: s.Encrypted.port(), what: dohListener, addrs: addrs})
+	}
+	if s.Encrypted.DoQ {
+		out = append(out, hostListener{protocol: "udp", port: pfblockerng.DNSTLSPort, what: doqListener, addrs: addrs})
+	}
+	return out
+}
+
+// EncryptedDNSUnusable is why the DNS service of value, a saved configuration as RealizationInput has it, cannot serve its
+// certificate at now. An apply is refused for it, not a save: a certificate ends by itself, and may be replaced.
+func EncryptedDNSUnusable(value []byte, now time.Time) []FieldError {
+	var d declaration
+	if json.Unmarshal(value, &d) != nil || d.DNS == nil || !d.DNS.Encrypted.on() {
+		return nil
+	}
+	for _, c := range d.PKI.Certificates {
+		if c.ID != d.DNS.Encrypted.Certificate {
+			continue
+		}
+		if m := DNSCertificateUnusable(c.CertPEM, d.DNS.Encrypted.Name, now); m != nil {
+			return []FieldError{fieldError("/dns/encrypted/certificate", m)}
+		}
+	}
+	return nil // the renderer refuses a certificate that is not there
+}
+
+// DNSCertificateUnusable is why the DNS service cannot serve certPEM as name at now, nil when it can.
+func DNSCertificateUnusable(certPEM, name string, now time.Time) *msg.Error {
+	c := parseCertificatePEM(certPEM)
+	switch {
+	case c == nil || c.VerifyHostname(name) != nil:
+		return msg.New(dnsCertificateOtherName).With(map[string]any{"name": name})
+	case len(c.ExtKeyUsage) > 0 && !slices.Contains(c.ExtKeyUsage, x509.ExtKeyUsageServerAuth) && !slices.Contains(c.ExtKeyUsage, x509.ExtKeyUsageAny):
+		return msg.New(dnsCertificateNotServer)
+	case now.After(c.NotAfter):
+		return msg.New(dnsCertificateEnded).With(map[string]any{"date": c.NotAfter.UTC().Format(time.DateOnly)})
+	}
+	return nil
 }
 
 // servedV6Static is a static IPv6 segment's first /64 that is not link-local: the subnet DHCPv6 serves.

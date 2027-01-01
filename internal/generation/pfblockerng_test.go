@@ -455,7 +455,7 @@ func withDNS() map[string]string {
 	content, _ := pfblockerng.ForDNS().File(nil, pfblockerng.DNSRecursive)
 	files := withSettings(content)
 	files["50-andaru-eth0.network"], files[unboundFile] = uplinkStatic, "server:\n\tinterface: 127.0.0.1@10053\n"
-	files[pfblockerng.PlatformFile] = string(pfblockerng.Platform{Listen: []string{dnsOn, dnsElsewhere}, Domain: "lan"}.Document())
+	files[pfblockerng.PlatformFile] = string(pfblockerng.Platform{Listen: [][]string{{dnsOn, dnsElsewhere}}, Domain: "lan"}.Document())
 	return files
 }
 
@@ -464,7 +464,7 @@ func withForwarding() map[string]string {
 	content, _ := pfblockerng.ForDNS().File(nil, pfblockerng.DNSForward)
 	files := withSettings(content)
 	files["50-andaru-eth0.network"] = uplinkStatic
-	files[pfblockerng.PlatformFile] = string(pfblockerng.Platform{Listen: []string{dnsOn, dnsElsewhere}, Domain: "lan", Upstreams: []pfblockerng.Upstream{{Address: "192.0.2.53:53"}}}.Document())
+	files[pfblockerng.PlatformFile] = string(pfblockerng.Platform{Listen: [][]string{{dnsOn, dnsElsewhere}}, Domain: "lan", Upstreams: []pfblockerng.Upstream{{Address: "192.0.2.53:53"}}}.Document())
 	return files
 }
 
@@ -519,7 +519,7 @@ func TestPfBlockerNGServesDNS(t *testing.T) {
 				return
 			}
 			before := withDNS()
-			before[pfblockerng.PlatformFile] = string(pfblockerng.Platform{Listen: []string{dnsElsewhere}, Domain: "lan"}.Document())
+			before[pfblockerng.PlatformFile] = string(pfblockerng.Platform{Listen: [][]string{{dnsElsewhere}}, Domain: "lan"}.Document())
 			b.live(before)
 			f.mu.Lock()
 			f.start(coreUnit, OutpostUnit)

@@ -25,6 +25,7 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/pki"
 	"github.com/andaru-project/andaru/internal/render"
 	"github.com/andaru-project/andaru/internal/secret"
@@ -376,6 +377,13 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 		case "metrics":
 			if slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.MetricsCertificate }) {
 				payload.Metrics = &generation.CertPair{Cert: render.OpenVPNCertificate(m.CertPEM, m.ChainPEM), Key: render.OpenVPNPEM(m.Key)}
+			}
+		case "dns":
+			// One that DNS cannot serve leaves the certificate before it in place, until an apply, which is refused.
+			if why := config.DNSCertificateUnusable(m.CertPEM, consumer.Name, time.Now()); why != nil {
+				slog.Warn("cert-sync: kept the DNS service's certificate", "certificate", consumer.CertificateID, "reason", why.Error())
+			} else if slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == pfblockerng.DNSCertificateFile }) {
+				payload.DNS = render.DNSCertificate(m.CertPEM, m.ChainPEM, m.Key)
 			}
 		case "ipsec":
 			cert, key := "x509/"+consumer.CertificateID+".pem", "private/"+consumer.CertificateID+".key"

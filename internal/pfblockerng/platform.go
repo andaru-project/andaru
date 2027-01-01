@@ -12,6 +12,10 @@ import (
 // PlatformFile is the platform document: what Core's pfB-DNS has to know of the box to serve DNS on it.
 const PlatformFile = "/run/pfblockerng/dns_platform.json"
 
+// DNSCertificateFile is the certificate of DNS over TLS, HTTPS and QUIC, its chain and its key, which Core reads again when it is
+// told of a change.
+const DNSCertificateFile = "/run/pfblockerng/dns_tls.pem"
+
 const (
 	// DNSPort is the port that clients ask on.
 	DNSPort = 53
@@ -19,6 +23,8 @@ const (
 	DNSTLSPort = 853
 	// DNSHTTPSPort is the port of a server that is asked over HTTPS.
 	DNSHTTPSPort = 443
+	// DoHListenPort is where the box itself answers DNS over HTTPS unless another port is set. Core's unit opens none below 1024 for it.
+	DoHListenPort = 4443
 	// UnboundAddress and UnboundProxyPort are where pfB-DNS asks Unbound in recursive mode, with a PROXYv2 header that names
 	// the client.
 	UnboundAddress   = "127.0.0.1"
@@ -27,8 +33,9 @@ const (
 
 // Platform is what the DNS service is configured with, for Core.
 type Platform struct {
-	// Listen are the addresses it is served on, beside loopback, where Core always serves.
-	Listen []string
+	// Listen are the addresses it is served on, beside loopback, where Core always serves: those of a segment, or a virtual
+	// one, together. Core answers a query for the name of encrypted DNS with the addresses beside the one that it was sent to.
+	Listen [][]string
 	// Clients are the networks that may ask on every address. Core refuses all others, but on the addresses in Open, of Listen,
 	// where everyone may ask whom the filter lets through.
 	Clients, Open []string
@@ -71,6 +78,11 @@ type listenInterface struct {
 	Addresses []string `json:"addresses"`
 }
 
+// carrier is an interface of the box, whose addresses stand for each other.
+type carrier struct {
+	Addresses []string `json:"addresses"`
+}
+
 type aclRow struct {
 	Netblock string `json:"netblock"`
 	Action   string `json:"action"`
@@ -93,6 +105,7 @@ type document struct {
 		Interfaces struct {
 			docSection
 			Interfaces map[string]listenInterface `json:"interfaces"`
+			Carriers   []carrier                  `json:"carriers"`
 		} `json:"interfaces"`
 		Resolver struct {
 			docSection
@@ -142,7 +155,11 @@ func (p Platform) Document() []byte {
 	dns := &d.DNS
 	dns.Interfaces.docSection = loaded
 	// Core's setting for the interfaces to serve on is "all" unless it is given another.
-	dns.Interfaces.Interfaces = map[string]listenInterface{"all": {State: "up", Addresses: append([]string{}, p.Listen...)}}
+	dns.Interfaces.Interfaces = map[string]listenInterface{"all": {State: "up", Addresses: append([]string{}, slices.Concat(p.Listen...)...)}}
+	dns.Interfaces.Carriers = []carrier{}
+	for _, addresses := range p.Listen {
+		dns.Interfaces.Carriers = append(dns.Interfaces.Carriers, carrier{addresses})
+	}
 	dns.Resolver.docSection = loaded
 	dns.Resolver.Enabled = len(p.Upstreams) == 0
 	dns.Resolver.Port, dns.Resolver.BackendPort, dns.Resolver.Loopback = strconv.Itoa(DNSPort), strconv.Itoa(UnboundProxyPort), UnboundAddress

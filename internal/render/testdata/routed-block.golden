@@ -31,7 +31,24 @@ ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
             "fd00:53:53:53:53:53:53:53"
           ]
         }
-      }
+      },
+      "carriers": [
+        {
+          "addresses": [
+            "192.0.2.1"
+          ]
+        },
+        {
+          "addresses": [
+            "172.16.53.53"
+          ]
+        },
+        {
+          "addresses": [
+            "fd00:53:53:53:53:53:53:53"
+          ]
+        }
+      ]
     },
     "resolver": {
       "state": "loaded",
