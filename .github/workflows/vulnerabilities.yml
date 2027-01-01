@@ -95,9 +95,17 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Set up pfBlockerNG workspace
+        run: |
+          set -eu
+          work=$(sh scripts/ci/pfblockerng-work.sh "$RUNNER_TEMP/pfblockerng")
+          echo "GOWORK=$work" >>"$GITHUB_ENV"
+
       # ci.yml runs the same version: bump both together.
       - name: Look for known vulnerabilities that the Go code reaches
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+          GOWORK=off go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./cmd/netplane
 
       - name: Look for known vulnerabilities in the npm packages
         if: always()
