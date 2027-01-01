@@ -1103,6 +1103,7 @@ main h2:focus-visible {
   --line-regex: #1a56b0;
   max-height: 30rem;
   min-height: 9rem;
+  margin-top: 0.3125rem;
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-default);
   background: var(--mantine-color-body);
