@@ -73,6 +73,7 @@ describe('targetErrors', () => {
   it('takes a UniFi API key, or a user name and password', () => {
     const errors = (values: TargetDraft['values']) => targetErrors(draftOf('unifi', 'https://192.0.2.1', values));
     expect(errors({ username: 'reader' })).toHaveProperty('api_key');
+    expect(errors({ username: 'reader', password: ' ' })).toHaveProperty('api_key');
     expect(errors({ username: 'reader', password: 'p' })).toEqual({});
     expect(errors({ api_key: 'k' })).toEqual({});
   });
