@@ -2,8 +2,6 @@ package config
 
 import (
 	"bytes"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -36,12 +34,17 @@ func pkiBody(t *testing.T, name string, issued pki.Issued, extra map[string]any)
 // selfSignedLeaf is a self-signed leaf certificate and its key, which a trust reference may name.
 func selfSignedLeaf(t *testing.T, usage ...x509.ExtKeyUsage) pki.Issued {
 	t.Helper()
+	return selfSignedLeafNamed(t, "client.example.com", usage...)
+}
+
+func selfSignedLeafNamed(t *testing.T, name string, usage ...x509.ExtKeyUsage) pki.Issued {
+	t.Helper()
 	key, err := pki.GenerateKey("ecdsa-p256")
 	if err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "client.example.com"}, DNSNames: []string{"client.example.com"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0), ExtKeyUsage: usage}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0), ExtKeyUsage: usage}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
 	if err != nil {
 		t.Fatal(err)
@@ -287,27 +290,10 @@ func TestPKIReplaceKeepsKey(t *testing.T) {
 
 // Another authority's certificate may hold a space at the end of its subject and of a name, and both stay as it has them.
 func TestPKICertificateWithSpaces(t *testing.T) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "a.example "}, DNSNames: []string{"a.example "},
-		NotBefore: fixedTime, NotAfter: fixedTime.AddDate(1, 0, 0)}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	imported, err := pki.Import(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nil, secret.SecretValue(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})))
-	if err != nil {
-		t.Fatal(err)
-	}
+	leaf := selfSignedLeafNamed(t, "a.example ")
 	s := seededState(t)
-	if _, _, err := pkiCreate(t, &s, "pki.certificates", pkiBody(t, "web", pki.Issued{CertPEM: imported.CertPEM, Info: imported.Info}, map[string]any{
-		"sans": imported.Info.SANs, "keyAlgorithm": imported.Info.KeyAlgorithm, "keyRef": keyWrite("pki_web", imported.KeyPEM),
+	if _, _, err := pkiCreate(t, &s, "pki.certificates", pkiBody(t, "web", leaf, map[string]any{
+		"sans": leaf.Info.SANs, "keyAlgorithm": leaf.Info.KeyAlgorithm, "keyRef": keyWrite("pki_web", leaf.KeyPEM),
 	}), "8"); err != nil {
 		t.Fatal(faultText(err))
 	}

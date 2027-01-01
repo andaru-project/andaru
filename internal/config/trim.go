@@ -50,29 +50,51 @@ const (
 // trimWritten removes the white space around the texts of a written object, before any check: it easily comes along with what is
 // pasted. What was saved earlier stays as it is until it is written again, as a saved configuration has to read back byte for byte.
 func trimWritten(collection Collection, value map[string]any) {
-	trimTexts(textAsTyped[collection], "", value)
+	trimTexts(textAsTyped[collection], value)
 }
 
 // TrimTexts removes the white space around every text in a value, for a check made before the value is written.
-func TrimTexts(value map[string]any) { trimTexts(nil, "", value) }
+func TrimTexts(value map[string]any) { trimTexts(nil, value) }
 
-func trimTexts(asTyped map[string]string, path string, value any) any {
-	if asTyped[path] != "" {
+// trimTexts takes the exceptions by their paths from value on. A path is not built, as its length times the number of values below it
+// is no small work where a name is long.
+func trimTexts(asTyped map[string]string, value any) any {
+	if asTyped[""] != "" {
 		return value
 	}
 	switch v := value.(type) {
 	case string:
 		return strings.TrimSpace(v)
 	case []any:
+		items := asTypedBelow(asTyped, "#")
 		for i := range v {
-			v[i] = trimTexts(asTyped, path+"/#", v[i])
+			v[i] = trimTexts(items, v[i])
 		}
 	case map[string]any:
 		for name := range v {
-			v[name] = trimTexts(asTyped, path+"/"+name, v[name])
+			v[name] = trimTexts(asTypedBelow(asTyped, name), v[name])
 		}
 	}
 	return value
+}
+
+// asTypedBelow are the exceptions in the field name, by their paths from it on.
+func asTypedBelow(asTyped map[string]string, name string) map[string]string {
+	var below map[string]string
+	for path, reason := range asTyped {
+		first, rest, more := strings.Cut(path[1:], "/")
+		if first != name {
+			continue
+		}
+		if below == nil {
+			below = map[string]string{}
+		}
+		if more {
+			rest = "/" + rest
+		}
+		below[rest] = reason
+	}
+	return below
 }
 
 // trimBatch puts the trimmed values in the batch as it was sent, for the check of its shape.

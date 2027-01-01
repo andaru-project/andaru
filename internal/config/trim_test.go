@@ -96,6 +96,10 @@ func TestWrittenTextTrimmedBeforeChecks(t *testing.T) {
 	if _, err := run(t, &s, create(`OFFICE\t`)); !strings.Contains(faultText(err), "/value/name") {
 		t.Fatalf("the same name: %s", faultText(err))
 	}
+	// A secret of blanks alone is an empty one, which none may be.
+	if _, err := run(t, &s, `{"operations":[{"op":"create","collection":"links","value":{"name":"wan","kind":"pppoe","enabled":true,"parent":"lnk_x","username":"u","password":{"secret":"BLANK","set":"  ","expectedVersion":"0"}}}]}`); !strings.Contains(faultText(err), "/value/password") {
+		t.Fatalf("a secret of blanks: %s", faultText(err))
+	}
 	mustRun(t, &s, `{"operations":[{"op":"create","collection":"aliases.addresses","value":{"name":"host","kind":"host","address":" 192.0.2.7 "}}]}`)
 
 	// The limit of a length counts after it, in the check of the batch's shape too.

@@ -48,6 +48,7 @@ describe('targetErrors', () => {
   it('names what is missing', () => {
     expect(Object.keys(targetErrors(targetDraft()))).toEqual(['name', 'driver']);
     expect(Object.keys(targetErrors(draftOf('opnsense', '')))).toEqual(['endpoint', 'api_key', 'api_secret']);
+    expect(Object.keys(targetErrors(draftOf('opnsense', 'https://192.0.2.1', { api_key: ' ', api_secret: 's' })))).toEqual(['api_key']);
     expect(targetErrors(draftOf('opnsense', 'https://192.0.2.1', { api_key: 'k', api_secret: 's' }))).toEqual({});
   });
 

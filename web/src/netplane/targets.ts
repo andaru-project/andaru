@@ -196,7 +196,7 @@ export function targetErrors(draft: TargetDraft, saved?: TargetConfig): Record<s
   if (!(Number.isInteger(seconds) && seconds >= pollSecondsRange.minimum && seconds <= pollSecondsRange.maximum)) errors.pollSeconds = t('netplane.targets.error.pollInterval', pollSecondsRange);
   const fields = visibleFields(draft, saved);
   for (const { key, required } of fields) {
-    if (required && draft.values[key] === '') errors[key] = t('netplane.targets.error.required');
+    if (required && String(draft.values[key]).trim() === '') errors[key] = t('netplane.targets.error.required');
   }
   const { api_key: key, username: user, password: pass } = draft.values;
   if (draft.driver === 'unifi' && fields.some((field) => field.secret) && !key && !(user && pass)) {
