@@ -1308,7 +1308,7 @@ func remediation(t *testing.T, socket, client string) string {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	text := func(s string) string { return string(rune(len(s))) + s } // a string of under 240 bytes: its length, then itself
+	text := func(s string) string { return string(rune(len(s))) + s } // a string of under 128 bytes: its length, then itself
 	exchange := func(kind byte, ids, payload string) string {
 		body := string(kind) + "\x00\x00\x00\x01" + ids + payload // the one frame of its message
 		answer := make([]byte, 4)
