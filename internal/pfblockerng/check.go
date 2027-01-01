@@ -38,6 +38,7 @@ const (
 	characters            msg.Key = "pfblockerng.check.characters"
 	credentialsInMirror   msg.Key = "pfblockerng.check.credentialsInMirror"
 	credentialsInSource   msg.Key = "pfblockerng.check.credentialsInSource"
+	crowdsecURL           msg.Key = "pfblockerng.check.crowdsecURL"
 	fieldInHost           msg.Key = "pfblockerng.check.fieldInHost"
 	headerName            msg.Key = "pfblockerng.check.headerName"
 	headerReserved        msg.Key = "pfblockerng.check.headerReserved"
@@ -76,6 +77,7 @@ var checks = map[string]*msg.Error{
 	"credentials_need_scheme":   msg.New(schemeRequired),
 	"duplicate_key":             msg.New(twice),
 	"invalid_header_name":       msg.New(headerName),
+	"invalid_http_url":          msg.New(crowdsecURL),
 	"invalid_proxy_url":         msg.New(proxyURL),
 	"local_path":                msg.New(localSource),
 	"lookup_frequency":          msg.New(lookupFrequency),

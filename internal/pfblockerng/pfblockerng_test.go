@@ -824,7 +824,7 @@ func TestCheckEveryCode(t *testing.T) {
 		{"credential_field_in_host", "url", "", fieldInHost}, {"credentials_in_url", "url", "", credentialsInSource},
 		{"credentials_need_http", "url", "", headersNeedHTTP}, {"credentials_need_scheme", "url", "", schemeRequired},
 		{"credential_fields_missing", "credential", "", failedCredentials},
-		{"duplicate_key", "url", "", twice}, {"invalid_header_name", "url", "", headerName}, {"invalid_proxy_url", "url", "", proxyURL},
+		{"duplicate_key", "url", "", twice}, {"invalid_header_name", "url", "", headerName}, {"invalid_proxy_url", "url", "", proxyURL}, {"invalid_http_url", "url", "", crowdsecURL},
 		{"local_path", "url", "", localSource}, {"pattern_mismatch", "url", "", characters}, {"reserved_group_name", "url", "", nameReserved},
 		{"url_required", "url", "", sourceRequired}, {"reserved_value", "name", "", nameReserved}, {"lookup_frequency", "updateFrequency", "", lookupFrequency},
 		{"invalid_header_value", "url", "X-A", headerValue}, {"repeated_header", "url", "X-A", headerTwice}, {"reserved_header", "url", "X-A", headerReserved},
@@ -1377,6 +1377,12 @@ func TestRealCoreCrowdSec(t *testing.T) {
 	r, err := c.Check(t.Context(), json.RawMessage(`{"pfblockerng":{"ipSettings":{"place":"listsFirst","updateAt":{"weekday":7,"hour":0,"minute":0},`+crowdsec+`}}}`), keys)
 	if err != nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng/ipSettings/crowdsec/key" || strings.Contains(r.Problems[0].Message.Error(), "a key with spaces") {
 		t.Fatalf("%+v %v", r, err)
+	}
+	// An address that the bouncer does not take is Core's to refuse, at the address and in words of Andaru's.
+	keys["ck"] = "bouncer-key"
+	r, err = c.Check(t.Context(), json.RawMessage(`{"pfblockerng":{"ipSettings":{"place":"listsFirst","updateAt":{"weekday":7,"hour":0,"minute":0},`+strings.Replace(crowdsec, ":8080", ":8080/?x=1", 1)+`}}}`), keys)
+	if err != nil || r == nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng/ipSettings/crowdsec/url" || r.Problems[0].Message.Key != crowdsecURL {
+		t.Fatalf("an address with a query: %+v %v", r, err)
 	}
 }
 
