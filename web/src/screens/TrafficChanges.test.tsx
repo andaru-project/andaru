@@ -48,7 +48,7 @@ describe('the changes that turn a result around', () => {
 
   it.each<[string, TrafficChange, string, string]>([
     ['a policy', { layer: 'dns', code: 'turn_off', feature: 'safeSearch', policy: { collection: 'pfb_policies', id: 'pfp_kids', name: 'Kids rules' }, policies: [{ collection: 'pfb_policies', name: 'Kids rules' }] },
-      'For clients of the policy Kids rules, turn off SafeSearch in the policy Kids rules.', '/pfblockerng/policies'],
+      'For clients of the policy Kids rules, turn off SafeSearch in the policy Kids rules.', '/pfblockerng/policies#pfp_kids'],
     ['the settings', { layer: 'dns', code: 'turn_off', feature: 'safeSearchDoh' }, 'For every client, turn off Block DNS over HTTPS Servers in pfBlockerNG › DNS.', '/pfblockerng/dns?tab=settings'],
     ['an IP group', { layer: 'ip', code: 'add_entry', action: 'deny', entry: '203.0.113.9', group: { collection: 'pfb_ip_groups', id: 'pfi_bad', name: 'Bad', kind: 'ipv4' } },
       'For every client, add 203.0.113.9 to a Custom List in the group Bad.', '/pfblockerng/ip?family=ipv4&list=pfi_bad'],

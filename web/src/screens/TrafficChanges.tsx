@@ -33,7 +33,7 @@ function lineOf(change: TrafficChange): ReactNode {
     if (!Object.hasOwn(features, feature)) return undefined;
     const args = { who, feature: features[feature] };
     return policy
-      ? <Linked text={(place) => t('traffic.change.turnOff.policy', { ...args, place })} to="/pfblockerng/policies" place={policy.name ?? ''} />
+      ? <Linked text={(place) => t('traffic.change.turnOff.policy', { ...args, place })} to={`/pfblockerng/policies#${encodeURIComponent(policy.id ?? '')}`} place={policy.name ?? ''} />
       : <Linked text={(place) => t('traffic.change.turnOff', { ...args, place })} to="/pfblockerng/dns?tab=settings" place={t('page.pfblockerng.dns')} />;
   }
   if (code === 'remove_entry') return feed && <Linked text={(place) => t('traffic.change.remove', { who, entry, place })} to={feedLink(feed)} place={feed.name ?? ''} />;
