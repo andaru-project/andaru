@@ -29,7 +29,7 @@ export function NewerCatalog({ api, waiting, onUsed, onSessionLost }: { api: Api
     <Alert role="status" title={t('pfb.feeds.newer.title')}>
       <Stack gap="xs" align="flex-start">
         <Text size="sm">{t('pfb.feeds.newer.text')}</Text>
-        {failed?.version === waiting && <Text size="sm" c="red" role="alert">{failed.error}</Text>}
+        {failed?.version === waiting && <Text size="sm" c="red.9" role="alert">{failed.error}</Text>}
         <Button size="xs" loading={busy} onClick={() => void use(waiting)}>{t('pfb.feeds.newer.use')}</Button>
       </Stack>
     </Alert>
