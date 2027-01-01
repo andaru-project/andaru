@@ -6545,7 +6545,7 @@
   "pfb.feed.allowOldTls.mark": "TLS 1.0 and 1.1 allowed",
   "pfb.feed.allowOldTls.warning": "TLS 1.0 and 1.1 have known weaknesses that may let someone between this firewall and the server read or change the download.",
   "pfb.feed.alsoIn": "Changes here also act on these groups: {lists}.",
-  "pfb.feed.catalog.text": "Its address, credential set and script follow the feeds catalog. To change them, make a version of your own.",
+  "pfb.feed.catalog.text": "Its address, mirrors, credential set and script follow the feeds catalog. To change them, make a version of your own.",
   "pfb.feed.catalog.title": "A predefined feed",
   "pfb.feed.check.credential": "Choose a credential set, or turn Authentication off.",
   "pfb.feed.check.name": "Enter a name of letters, digits and underscores.",

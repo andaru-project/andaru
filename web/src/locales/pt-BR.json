@@ -5919,7 +5919,6 @@
   "pfb.feed.allowOldTls.mark": "TLS 1.0 e 1.1 permitidos",
   "pfb.feed.allowOldTls.warning": "TLS 1.0 e 1.1 têm falhas conhecidas que podem permitir a alguém entre este firewall e o servidor ler ou alterar o download.",
   "pfb.feed.alsoIn": "Alterações aqui também afetam estes grupos: {lists}.",
-  "pfb.feed.catalog.text": "O endereço, o conjunto de credenciais e o script seguem o catálogo de feeds. Para alterá-los, crie uma versão própria.",
   "pfb.feed.catalog.title": "Feed predefinido",
   "pfb.feed.check.credential": "Escolha um conjunto de credenciais ou desative a Autenticação.",
   "pfb.feed.check.name": "Digite um nome com letras, dígitos e sublinhados.",
