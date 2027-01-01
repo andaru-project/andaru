@@ -90,7 +90,7 @@ describe('the text of a Custom List', () => {
 
   it('marks nothing in a new text from the answer about the text before', async () => {
     vi.useFakeTimers();
-    let answer = (_: object) => {};
+    let answer: (found: object) => void = () => {};
     answers.mockReturnValueOnce(refused(1)).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; })).mockReturnValue(new Promise(() => {}));
     const { container, rerender } = render(<Field start="0.0.0.0/1" />);
     const view = await lineEditorIn(container);
