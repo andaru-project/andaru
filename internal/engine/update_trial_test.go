@@ -38,7 +38,7 @@ func TestATrialRefusesEveryChange(t *testing.T) {
 	onTrial := true
 	h := newHandlerWithDeps(handlerDeps{readLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, nil }, configuration: next, identityAPI: next, auditAPI: next, fleetAPI: next, updateAPI: next, hostnameAPI: next,
 		notificationsAPI: next, aliasesAPI: next, addonsAPI: next, addonCatalogAPI: next, pkiAPI: next, acmeAPI: next, wireguardAPI: next, ipsecAPI: next,
-		upnpAPI: next, ruleCountersAPI: next, openvpnAPI: next, ddnsAPI: next, pfbAPI: next, syncAPI: next, retentionAPI: next,
+		upnpAPI: next, ruleCountersAPI: next, openvpnAPI: next, ddnsAPI: next, pfbAPI: next, trafficAPI: next, syncAPI: next, retentionAPI: next,
 		onTrial: func() bool { return onTrial }})
 	call := func(method, path string) *httptest.ResponseRecorder {
 		reached = false

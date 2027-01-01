@@ -72,7 +72,9 @@ type pfbUpdates struct {
 	// trouble is what there is to tell of the Updates: the notifications must not wait for a look.
 	trouble atomic.Int32
 	// settled is the token that Core was last told of, "" while that is not known: the change it stands for waits until then.
-	settled string
+	// settledToken mirrors settled for lock-free reads by the traffic simulator.
+	settled      string
+	settledToken atomic.Value
 	// refusing is since when Core refuses, or does not answer, zero while it does.
 	refusing time.Time
 	// repaired says that an Update was asked for the damaged file that damaged tells of, and mended is the last generation
@@ -332,6 +334,7 @@ func (u *pfbUpdates) settle(ctx context.Context, seen pfbSeen) error {
 			return err
 		}
 		u.settled = "" // the token may be one that Core was told of before, as after a rollback
+		u.settledToken.Store("")
 		if err := u.follow(ctx, seen.live.id); err != nil {
 			return err
 		}
@@ -348,7 +351,22 @@ func (u *pfbUpdates) settle(ctx context.Context, seen pfbSeen) error {
 		return err
 	}
 	u.settled = token
+	u.settledToken.Store(token)
 	return nil
+}
+
+// waiting says whether the settings file has IP lists whose token Core has not yet been told of.
+// It does not wait for a look.
+func (u *pfbUpdates) waiting() bool {
+	file, err := u.file()
+	if err != nil {
+		return true
+	}
+	if !file.Lists {
+		return false
+	}
+	settled, _ := u.settledToken.Load().(string)
+	return file.Token == "" || file.Token != settled
 }
 
 // ask asks for an Update, of confirmed settings only.
