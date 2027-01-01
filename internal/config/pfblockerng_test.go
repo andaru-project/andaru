@@ -167,6 +167,7 @@ func TestPfBlockerNGTrimmed(t *testing.T) {
 	for path, fields := range map[string]string{
 		"/value/mirrors/0": `"source":"https://x.example/a","mirrors":["https://x.example/a "]`,
 		"/value/mirrors/1": `"source":"https://x.example/a","mirrors":["https://m.example/a"," https://m.example/a"]`,
+		"/value\"":         `"source":"  "`,
 		"/value/mirrors/2": `"source":"https://x.example/a","mirrors":["https://m.example/a","https://n.example/a","  "]`,
 	} {
 		refused := seededState(t)
