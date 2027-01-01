@@ -1,5 +1,5 @@
-# .githooks/pre-push: only the owner pushes to main. Agents use the owner's account, so GitHub cannot tell them apart.
-Describe 'an agent does not push to main'
+# .githooks/pre-push: only the owner pushes to main and the release branches. Agents use the owner's account, so GitHub cannot tell them apart.
+Describe 'an agent does not push to main or a release branch'
   hook=$PWD/.githooks/pre-push rules=$PWD/AGENTS.md
 
   as() { # MARKER COMMAND...: run as the agent that sets MARKER, or as the owner (OWNER=1).
@@ -40,10 +40,17 @@ Describe 'an agent does not push to main'
     End
   End
 
+  It 'refuses a push to a release branch'
+    When call push CLAUDECODE=1 andaru-project release/0.6
+    The status should not equal 0
+    The error should include "agents never push to 'release/0.6'"
+  End
+
   Context 'allowed'
     Parameters
       "the owner's push to main"     OWNER=1      andaru-project main
-      "an agent's own branch"        CLAUDECODE=1 andaru-project fix/main
+      "the owner's push to a branch" OWNER=1      andaru-project release/0.6
+      "an agent's own branch"        CLAUDECODE=1 andaru-project fix/release/main
       "an agent's push to a fork"    CLAUDECODE=1 someone        main
     End
 
