@@ -74,21 +74,21 @@ func (f *filter) establishedLines(name string, tags []string) (lines []string, c
 		return "ct mark & " + ruleSlotMask + " { " + strings.Join(marks, ", ") + " }"
 	}
 	var judge []string
-	// What a rule accepted is held once its Schedule is over.
+	// What a rule accepted is held once its Schedule is over. An ICMP error, here and below, is no packet of the connection
+	// that the rules judge.
 	for _, s := range f.R.d.Schedules {
 		if over := marked(slices.DeleteFunc(slices.Clone(rules), func(r rule) bool { return r.Action != "accept" || r.Schedule != s.ID || !r.cuts() })); over != "" {
-			judge = append(judge, "meta nfproto != @"+setName(s.ID)+" "+over+" "+hold)
+			judge = append(judge, "meta nfproto != @"+setName(s.ID)+" ct state established "+over+" "+hold)
 		}
 	}
-	// A rule that refuses ends what the rules after it accepted, and what it accepted itself before it was changed, unless one
-	// before it accepts that now: from the first such rule's connections on, the rules are gone through again, up to the last
-	// that refuses. They count and log no packet again. An ICMP error is no packet of the connection that the rules judge.
+	// A rule that refuses ends what any rule accepted, unless one before it accepts that now: the rules are gone through again,
+	// up to the last that refuses. They count and log no packet again.
 	refuses := func(r rule) bool { return r.Action != "accept" && r.cuts() }
-	if first := slices.IndexFunc(rules, refuses); first >= 0 {
-		if later := marked(rules[first:]); later != "" {
+	if slices.ContainsFunc(rules, refuses) {
+		if accepted := marked(rules); accepted != "" {
 			for _, sch := range f.R.d.Schedules {
 				if slices.ContainsFunc(rules, func(r rule) bool { return refuses(r) && r.Schedule == sch.ID }) {
-					judge = append(judge, "meta nfproto @"+setName(sch.ID)+" ct state established ct direction original "+later+" jump judge_"+name)
+					judge = append(judge, "meta nfproto @"+setName(sch.ID)+" ct state established ct direction original "+accepted+" jump judge_"+name)
 				}
 			}
 			last := len(rules) - 1
@@ -106,8 +106,7 @@ func (f *filter) establishedLines(name string, tags []string) (lines []string, c
 						again = append(again, own+" return")
 					}
 					fallthrough
-				case r.Action == "accept", r.Schedule != "" && !r.cuts():
-					r.Action = "accept" // also one that refuses new connections only: what it matches stays open
+				case r.Action == "accept":
 					again = append(again, f.ruleLines(r, "return")...)
 				}
 			}

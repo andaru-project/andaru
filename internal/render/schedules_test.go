@@ -73,11 +73,11 @@ func TestScheduledRules(t *testing.T) {
 	}
 	// What a rule accepted is held once its Schedule is over, and what a rule after one that refuses accepted is judged
 	// while that one's Schedule is active: by the rules in order, where one that accepts only ends the judging. So is what
-	// the rule that refuses accepted itself, before it was changed.
+	// the other rules accepted, as they may have been changed since.
 	held := "ct mark set ct mark & 0xf800ffff | 0x80000000"
 	for _, want := range []string{
-		"\t\tmeta nfproto != @" + nightSet + " ct mark & 0x07ff0000 { " + first + " } " + held + "\n",
-		"\t\tmeta nfproto @" + sundaySet + " ct state established ct direction original ct mark & 0x07ff0000 { " + second + ", " + third + " } jump judge_forward\n",
+		"\t\tmeta nfproto != @" + nightSet + " ct state established ct mark & 0x07ff0000 { " + first + " } " + held + "\n",
+		"\t\tmeta nfproto @" + sundaySet + " ct state established ct direction original ct mark & 0x07ff0000 { " + first + ", " + second + ", " + third + " } jump judge_forward\n",
 		"\tchain judge_forward {\n\t\ttcp dport { 443 } meta nfproto @" + nightSet + " return\n\t\ttcp dport { 443 } meta nfproto @" + sundaySet + " counter " + held + " ",
 	} {
 		if !strings.Contains(got, want) {
@@ -91,11 +91,11 @@ func TestScheduledRules(t *testing.T) {
 	if want := "chain judge_forward {\n\t\tct mark & 0x07ff0000 { " + first + " } return\n"; !strings.Contains(kept, want) {
 		t.Errorf("no %q in\n%s", want, kept)
 	}
-	// So does one that refuses.
+	// One that refuses, and keeps connections, keeps none from the next that ends them.
 	kept = scheduledFilter(t, func(_, a, b, _ map[string]any) {
 		a["action"], a["schedule"], b["schedule"], a["cutConnections"] = "drop", nightID, sundayID, false
 	})
-	if want := "chain judge_forward {\n\t\ttcp dport { 443 } meta nfproto @" + nightSet + " return\n"; !strings.Contains(kept, want) {
+	if want := "chain judge_forward {\n\t\ttcp dport { 443 } meta nfproto @" + sundaySet + " counter "; !strings.Contains(kept, want) {
 		t.Errorf("no %q in\n%s", want, kept)
 	}
 	// With UTC, the zone of a firewall that names none, and without cutting, only the rules themselves follow the Schedule.
