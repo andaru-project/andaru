@@ -515,10 +515,12 @@ func TestRealCoreCategories(t *testing.T) {
 	}
 }
 
-// Core gets the token of Cloudflare, which the content that may be shown hides, and refuses one with an invisible character at its field.
+// cloudflareDeclaration has the source of TOP1M that needs a token.
+var cloudflareDeclaration = strings.Replace(settingsDeclaration, `"top1mSource":"majestic"`, `"top1mSource":"cloudflare","cloudflareToken":{"secret":"cf"}`, 1)
+
+// Core gets the token of Cloudflare, which the content that may be shown hides.
 func TestCloudflareToken(t *testing.T) {
-	declaration := json.RawMessage(strings.Replace(settingsDeclaration, `"top1mSource":"majestic"`, `"top1mSource":"cloudflare","cloudflareToken":{"secret":"cf"}`, 1))
-	s, err := Read(declaration)
+	s, err := Read(json.RawMessage(cloudflareDeclaration))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -529,10 +531,15 @@ func TestCloudflareToken(t *testing.T) {
 	if !strings.Contains(content, `"top1mToken": "radar-token"`) || !strings.Contains(content, `"top1mProvider": "cloudflare"`) || strings.Contains(shown, "radar-token") {
 		t.Errorf("%s", shown)
 	}
+}
+
+// The Core named by PFB_CORE takes the token, and refuses one with an invisible character at its field.
+func TestRealCoreCloudflareToken(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
 	if program == "" {
-		return
+		t.Skip("PFB_CORE names no Core")
 	}
+	declaration := json.RawMessage(cloudflareDeclaration)
 	for token, want := range map[secret.SecretValue][]Problem{"radar-token": nil, "a\u200bb": {{"/pfblockerng/dnsSettings/cloudflareToken", msg.New(characters)}}} {
 		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), declaration, map[string]secret.SecretValue{"cf": token})
 		if err != nil || !reflect.DeepEqual(r.Problems, want) {
