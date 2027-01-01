@@ -5,6 +5,7 @@ import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { act, render, screen, waitFor, within } from '../test/render';
 import type { Session } from '../types';
+import * as timezone from '../timezone';
 import { SchedulesScreen } from './SchedulesScreen';
 
 // Friday 22:30 in Amsterdam.
@@ -37,7 +38,7 @@ it('shows each Schedule with its times, whether it is active in the time zone, a
   expect(second).toHaveTextContent('Mon–Fri 09:00–17:00');
   expect(second).toHaveTextContent('Sat, all day');
   expect(within(second).getByText('Not active')).toBeInTheDocument();
-  expect(within(second).getByText('No rule')).toBeInTheDocument();
+  expect(within(second).getByText('no rule')).toBeInTheDocument();
   expect(screen.getByText('Schedules follow Europe/Amsterdam, where it is now Friday 22:30.')).toBeInTheDocument();
 });
 
@@ -68,6 +69,8 @@ it('adds a Schedule past midnight, after it asked for what is missing', async ()
   expect(within(panel).getByText('Sun, Mon 21:00–07:00 the next day')).toBeInTheDocument();
   await user.click(within(panel).getByRole('button', { name: 'Add more times' }));
   const second = within(panel).getByRole('group', { name: 'Times 2' });
+  expect(within(second).getByRole('group', { name: 'Days on which it starts' })).toBeInTheDocument();
+  expect(within(second).getByText('Days on which it starts')).toBeInTheDocument();
   await user.click(within(second).getByRole('checkbox', { name: 'Saturday' }));
   await user.click(within(second).getByRole('switch', { name: 'All day' }));
   await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
@@ -107,14 +110,16 @@ it('deletes a Schedule that no rule uses, and only such a one', async () => {
   expect(sent(fetch, 'DELETE')).toEqual([{ path: '/api/v1/config/schedules/sch_work', match: '"sch_work.5"', body: undefined }]);
 });
 
-it('sets the time zone of a box that has none', async () => {
+it('asks for the time zone of a box that has none, and offers the browser\'s first', async () => {
+  vi.spyOn(timezone, 'browserTimeZone').mockReturnValue('Europe/Lisbon');
   const user = userEvent.setup();
   const { fetch, onSaved } = show({ '/api/v1/config/clock': { value: null, version: '0' }, 'PUT /api/v1/config/clock': { value: { timeZone: 'America/New_York' }, version: '6' } });
   expect(await screen.findByText('Schedules follow UTC, where it is now Friday 21:30.')).toBeInTheDocument();
-  expect(screen.getByText('No time zone is set, so it is UTC.')).toBeInTheDocument();
+  expect(screen.getByText('Set the time zone first. Until then, the times of every Schedule are in UTC.')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Change time zone' }));
   const panel = await screen.findByRole('dialog', { name: 'Time zone' });
   const input = within(panel).getByRole('combobox', { name: 'Time zone' });
+  expect(input).toHaveValue('Europe/Lisbon');
   await user.clear(input);
   await user.type(input, 'New_York');
   await user.click(await screen.findByRole('option', { name: 'America/New_York' }));

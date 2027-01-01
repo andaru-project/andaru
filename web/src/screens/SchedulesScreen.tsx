@@ -1,5 +1,5 @@
 import { Alert, Anchor, Badge, Button, Chip, Drawer, Fieldset, Group, Modal, Paper, ScrollArea, Select, Stack, Switch, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
 import { locale, t } from '../i18n';
@@ -53,10 +53,10 @@ export function SchedulesScreen({ api, session, onSaved, onSessionLost }: Schedu
                   <div>
                     <Title order={3} size="h5" id="schedules-zone">{t('schedules.zone.title')}</Title>
                     <Text size="sm">{t('schedules.zone.now', { zone, day: weekdayName(here.weekday, 'long'), time: here.time })}</Text>
-                    {!clock && <Text size="sm" c="dimmed">{t('schedules.zone.unset')}</Text>}
                   </div>
                   {canWrite && <Button size="xs" variant="default" onClick={() => setZoneOpen(true)}>{t('schedules.zone.change')}</Button>}
                 </Group>
+                {!clock && <Alert color="yellow" role="status" mt="sm">{t('schedules.zone.unset')}</Alert>}
               </Paper>
               {schedules.length === 0 ? (
                 <Alert role="status" title={t('schedules.empty.title')}>{t(canWrite ? 'schedules.empty.add' : 'schedules.empty.readOnly')}</Alert>
@@ -142,6 +142,7 @@ function ScheduleEditor({ api, saved, onClose, onSaved, onSessionLost }: { api: 
   const [description, setDescription] = useState(saved?.value.description ?? '');
   const [ranges, setRanges] = useState<Array<ScheduleRange & { key: number }>>((saved?.value.ranges ?? [{ weekdays: [], start: '', end: '' }]).map((range, key) => ({ ...range, key })));
   const nextKey = useRef(ranges.length);
+  const id = useId();
   const { errors, alert, busy, save, refuse } = useSave(field, t('schedules.noun'), onSessionLost);
   const change = (key: number, next: Partial<ScheduleRange>) => setRanges((all) => all.map((range) => (range.key === key ? { ...range, ...next } : range)));
 
@@ -175,13 +176,17 @@ function ScheduleEditor({ api, saved, onClose, onSaved, onSessionLost }: { api: 
                 return (
                   <Fieldset key={range.key} legend={ranges.length > 1 ? t('schedules.editor.timesNumber', { number: index + 1 }) : t('schedules.column.times')}>
                     <Stack gap="xs">
-                      <div role="group" aria-label={t('schedules.editor.days')}>
+                      <div role="group" aria-labelledby={`${id}-${range.key}`}>
+                        <Text id={`${id}-${range.key}`} size="sm" fw={500} mb={4}>{t('schedules.editor.days')}</Text>
                         <Chip.Group multiple value={range.weekdays.map(String)} onChange={(next) => change(range.key, { weekdays: next.map(Number) })}>
                           <div className="weekdays">{weekdays.map((day) => <Chip key={day} size="xs" radius="sm" value={String(day)} aria-label={weekdayName(day, 'long')}>{weekdayName(day)}</Chip>)}</div>
                         </Chip.Group>
                         {daysError && <Text size="xs" mt={4} className="error-text">{daysError}</Text>}
                       </div>
-                      <Switch label={t('schedules.editor.allDay')} checked={allDay(range)} onChange={(event) => change(range.key, event.currentTarget.checked ? { start: '00:00', end: '00:00' } : { start: '', end: '' })} />
+                      <Group justify="space-between">
+                        <Switch label={t('schedules.editor.allDay')} checked={allDay(range)} onChange={(event) => change(range.key, event.currentTarget.checked ? { start: '00:00', end: '00:00' } : { start: '', end: '' })} />
+                        {ranges.length > 1 && <Button size="compact-xs" variant="subtle" color="red" aria-label={t('schedules.editor.removeNumber', { number: index + 1 })} onClick={() => setRanges((all) => all.filter((other) => other.key !== range.key))}>{t('common.remove')}</Button>}
+                      </Group>
                       {!allDay(range) && (
                         <Group grow align="flex-start">
                           <TextInput type="time" label={t('schedules.editor.start')} required value={range.start} error={errors.get(`ranges/${index}/start`)} onChange={(event) => change(range.key, { start: event.currentTarget.value })} />
@@ -189,7 +194,6 @@ function ScheduleEditor({ api, saved, onClose, onSaved, onSessionLost }: { api: 
                         </Group>
                       )}
                       <Text size="sm" c="dimmed" aria-live="polite">{complete ? rangeText(range) : t('schedules.editor.nightHint')}</Text>
-                      {ranges.length > 1 && <Group justify="flex-end"><Button size="compact-xs" variant="subtle" color="red" aria-label={t('schedules.editor.removeNumber', { number: index + 1 })} onClick={() => setRanges((all) => all.filter((other) => other.key !== range.key))}>{t('common.remove')}</Button></Group>}
                     </Stack>
                   </Fieldset>
                 );
@@ -209,10 +213,11 @@ function ScheduleEditor({ api, saved, onClose, onSaved, onSessionLost }: { api: 
 
 function ZoneEditor({ api, clock, onClose, onSaved, onSessionLost }: { api: ApiClient; clock: SavedObject<Clock> | null; onClose(): void; onSaved(zone: string): void; onSessionLost(): void }) {
   const here = browserTimeZone();
-  const [zone, setZone] = useState(clock?.value.timeZone ?? 'UTC');
-  const { errors, alert, busy, save } = useSave(/^\/(timeZone)$/, t('schedules.zone.noun'), onSessionLost);
   // The engine takes UTC and the names with an area.
-  const zones = timeZoneOptions(zone).filter(({ value }) => value === 'UTC' || value.includes('/'));
+  const named = (name: string) => name === 'UTC' || name.includes('/');
+  const [zone, setZone] = useState(clock?.value.timeZone ?? (named(here) ? here : 'UTC'));
+  const { errors, alert, busy, save } = useSave(/^\/(timeZone)$/, t('schedules.zone.noun'), onSessionLost);
+  const zones = timeZoneOptions(zone).filter(({ value }) => named(value));
   return (
     <Drawer opened onClose={onClose} position="right" size="md" title={t('schedules.zone.title')} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form noValidate onSubmit={(event) => { event.preventDefault(); void save(() => api.saveClock({ timeZone: zone }, clock?.version ?? '0'), () => onSaved(zone)); }}>

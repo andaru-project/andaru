@@ -34,6 +34,7 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
   const [to, setTo] = useState<RuleSide>(rule?.to ?? anySide);
   const [ports, setPorts] = useState(rule?.ports ?? []);
   const [schedule, setSchedule] = useState(rule?.schedule ?? '');
+  const [schedules, setSchedules] = useState(snapshot.value.schedules ?? []);
   const [cut, setCut] = useState(rule?.cutConnections ?? true);
   const [log, setLog] = useState(rule?.log ?? false);
   const [errors, setErrors] = useState(new Map<string, string>());
@@ -53,6 +54,11 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
   const addressById = new Map(addressAliases.map((a) => [a.id, a]));
   const portAliases = (snapshot.value.aliases?.ports ?? []).map(option);
   const toFirewall = to.zones.includes(firewallZone);
+
+  // The link beside the field opens the Schedules in another tab: what was added there is offered here.
+  function readSchedules() {
+    api.schedules().then((list) => setSchedules(list.items.map((item) => item.value)), (error: unknown) => { if (error instanceof ApiError && error.status === 401) onSessionLost(); });
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -130,7 +136,7 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
           <AliasMultiSelect api={api} aliasType="ports" label={t('rules.column.ports')} description={t('rules.editor.ports.description')} placeholder={t('rules.editor.ports.placeholder')} initialOptions={portAliases} value={ports} error={errors.get('ports')} clearable onSessionLost={onSessionLost} onChange={setPorts} />
           <Text size="xs" c="dimmed">{t('rules.editor.aliasesHint.before')} <Anchor href="/firewall/aliases" target="_blank" rel="noopener noreferrer" size="xs">{t('rules.editor.aliasesHint.link')}</Anchor> {t('rules.editor.aliasesHint.after')}</Text>
           <Select label={t('rules.editor.schedule')} description={<>{t('rules.editor.schedule.help')} <Anchor href="/firewall/schedules" target="_blank" rel="noopener noreferrer" inherit>{t('rules.editor.schedule.link')}</Anchor></>} searchable allowDeselect={false} error={errors.get('schedule')}
-            data={[{ value: '', label: t('rules.editor.schedule.always') }, ...(snapshot.value.schedules ?? []).map(option)]} value={schedule} onChange={(next) => setSchedule(next ?? '')} />
+            data={[{ value: '', label: t('rules.editor.schedule.always') }, ...schedules.map(option)]} onDropdownOpen={readSchedules} value={schedule} onChange={(next) => setSchedule(next ?? '')} />
           {schedule && <Switch label={t('rules.editor.cut')} description={t(action === 'accept' ? 'rules.editor.cut.accept' : 'rules.editor.cut.refuse')} checked={cut} onChange={(event) => setCut(event.currentTarget.checked)} />}
           <Switch label={t('rules.editor.log')} checked={log} onChange={(event) => setLog(event.currentTarget.checked)} />
             </Stack>
