@@ -58,7 +58,7 @@ func TestScheduledRules(t *testing.T) {
 		"# schedule " + sundaySet + " Europe/Amsterdam 7@00:00-00:00\n",
 		"\tset " + nightSet + " { type nf_proto; }\n",
 		"ct state established,related jump established_forward\n",
-		"\t\tct mark & 0x80000000 == 0x80000000 ct direction original return\n\t\tct mark & 0x80000000 == 0x80000000 drop\n",
+		"\t\tct mark & 0x80000000 == 0x80000000 ct state established ct direction original return\n\t\tct mark & 0x80000000 == 0x80000000 drop\n",
 		"\t\ttype filter hook forward priority filter + 1; policy accept;\n\t\tct mark & 0x80000000 == 0x80000000 ct mark set ct mark & 0x7fffffff\n",
 	} {
 		if !strings.Contains(got, want) {

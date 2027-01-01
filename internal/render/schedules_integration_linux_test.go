@@ -232,3 +232,35 @@ while True: s.sendto(b"more", peer); time.sleep(0.05)
 		t.Error("the other side's packets still pass")
 	}
 }
+
+// An ICMP error belongs to the connection it is about: a rule that accepts it does not bring back one that is over.
+func TestSchedulesHoldAgainstICMPErrors(t *testing.T) {
+	icmp := lanRule(2, "accept", "1", "", false)
+	icmp["ports"] = []any{"icmp"}
+	l, set := scheduleLab(t, nil, lanRule(1, "accept", "5001", nightID, true), icmp)
+	set(nightSet, true)
+	startReady(t, exec.Command("ip", "netns", "exec", l.wan, "python3", "-c", `
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("", 5001))
+print("ready", flush=True)
+while True: s.sendto(*s.recvfrom(9))
+`))
+	stream := l.client(l.lan, "udp", labServer, 5001)
+	passes(t, "the stream, at first", "ok", stream)
+	set(nightSet, false)
+	l.refuses("the stream, once over", "policy:forward", stream)
+	l.must(l.fw, "nft", "insert", "rule", "inet", "andaru", "forward", "icmp", "type", "destination-unreachable", "counter", "comment", "errors")
+	// The client says that its port is closed, about an answer of the server.
+	l.must(l.lan, "python3", "-c", fmt.Sprintf(`
+import socket, struct
+def sum16(b):
+    n = sum(struct.unpack("!%%dH" %% (len(b) // 2), b)); n = (n >> 16) + (n & 0xffff); return ~(n + (n >> 16)) & 0xffff
+port = next(int(f[1].split(":")[1], 16) for f in map(str.split, open("/proc/net/udp")) if f[2].endswith(":1389"))
+ip = lambda c: struct.pack("!BBHHHBBH4s4s", 69, 0, 29, 1, 0, 64, 17, c, socket.inet_aton(%[1]q), socket.inet_aton("10.2.0.2"))
+quoted = ip(sum16(ip(0))) + struct.pack("!HHHH", 5001, port, 9, 0)
+error = lambda c: struct.pack("!BBHI", 3, 3, c, 0) + quoted
+socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP).sendto(error(sum16(error(0))), (%[1]q, 0))
+`, labServer))
+	l.counts("the ICMP error", "errors", 0)
+	l.refuses("the stream, after an ICMP error about it", "policy:forward", stream)
+}
