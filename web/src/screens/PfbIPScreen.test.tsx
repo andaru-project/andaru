@@ -1428,6 +1428,24 @@ describe('PfbIPScreen', () => {
     expect(bodies).toEqual([]);
   });
 
+  it('takes a stored CrowdSec server away with its switch for the log still on', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const key = { secret: 'pfb_crowdsec_1', isSet: true, updatedAt: '2026-12-21T08:00:00Z', version: '1' };
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, { value: { ...base, crowdsec: { enabled: false, url: 'http://192.0.2.10:8080', key, log: true } }, version: '4' }),
+      '/api/v1/pfblockerng/status': () => jsonResponse(200, status),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => { const body = JSON.parse(String(init.body)); bodies.push(body); return jsonResponse(200, { value: body, version: '5' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'CrowdSec' }));
+    expect(await screen.findByRole('switch', { name: /^Log what CrowdSec blocks/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.change(screen.getByLabelText('Server address'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save CrowdSec' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty('crowdsec');
+  });
+
   it('saves the CrowdSec server and its key on its tab, and says what the connection does', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     let stored: Record<string, unknown> = { value: base, version: '4' };

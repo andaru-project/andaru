@@ -596,8 +596,9 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
     // The field of a removed key is disabled, so the address says it.
     if (url && draft.dropKey) found.set('crowdsec/url', t('pfb.crowdsec.check.dropped'));
     else if (url && !key) found.set('crowdsec/key', t('pfb.crowdsec.check.key'));
-    // The switch for the log is stored with the server, so without one it would be lost.
-    if (!url && (key || draft.enabled || draft.log)) found.set('crowdsec/url', t('pfb.crowdsec.check.url'));
+    // The switch for the log is stored with the server, so with none entered yet it would be lost. Taking a stored
+    // server away takes the switch with it.
+    if (!url && (key || draft.enabled || (draft.log && !saved?.crowdsec))) found.set('crowdsec/url', t('pfb.crowdsec.check.url'));
     return found;
   };
   // What runs follows what is applied, not what is saved: Core's word of it, null when it is saved on and not applied
