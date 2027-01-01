@@ -79,6 +79,7 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	}
 	// The sets of aliases fed from a URL or from host names are filled in the same transaction, never empty between.
 	renamed = append(renamed, aliasFill(r.StateDir, renamed)...)
+	renamed = append(renamed, scheduleFill(renamed, r.Now())...)
 	r.keepCounters(ctx)
 	// So is the recovery set, while every card of the management path is missing.
 	fill, recovery := recoveryFill(renamed)

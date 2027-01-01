@@ -271,7 +271,7 @@ func (r *renderer) filterChains() {
 	}
 	input := []string{
 		connectionCount,
-		"ct state established,related accept",
+		acceptEstablished,
 		"ct state invalid drop",
 		"iif lo accept",
 		"icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert } accept",
@@ -494,7 +494,7 @@ func (r *renderer) filterChains() {
 	// A forward's own rule comes before the rules, so no later rule can shadow it.
 	input = append(input, boundInput...)
 	// The clamp comes first: conntrack counts a SYN-ACK as established, and the accept would skip it.
-	forward := slices.Concat(f.clampMSS(), []string{connectionCount, "ct state established,related accept", "ct state invalid drop"})
+	forward := slices.Concat(f.clampMSS(), []string{connectionCount, acceptEstablished, "ct state invalid drop"})
 	if len(allPolicyReqids) > 0 {
 		reqMatch := formatReqidMatch(allPolicyReqids)
 		forward = append(forward,
@@ -522,6 +522,10 @@ func (r *renderer) filterChains() {
 	logged := d.Logs != nil && d.Logs.Firewall != nil && d.Logs.Firewall.DefaultPolicy
 	input = append(input, f.policyDrop("input", policySlotInput, logged)...)
 	forward = append(forward, f.policyDrop("forward", policySlotForward, logged)...)
+
+	schedules := f.schedules()
+	input, inputEnds := f.endConnections("input", d.Rules, input)
+	forward, forwardEnds := f.endConnections("forward", d.Rules, forward)
 
 	var body strings.Builder
 	for _, s := range f.sets {
@@ -564,6 +568,15 @@ func (r *renderer) filterChains() {
 	for _, b := range []struct{ name, verdict string }{{"block_drop", "drop"}, {"block_reject", "reject"}, {"block_reset", "reject with tcp reset"}} {
 		chain(b.name, "", []string{"jump count_attempt", b.verdict})
 	}
+	if len(inputEnds)+len(forwardEnds) > 0 {
+		chain("ended", "", []string{"ct direction original return", "drop"})
+	}
+	if len(inputEnds) > 0 {
+		chain("established_input", "", inputEnds)
+	}
+	if len(forwardEnds) > 0 {
+		chain("established_forward", "", forwardEnds)
+	}
 	chain("input", "type filter hook input priority filter; policy drop;", input)
 	chain("forward", "type filter hook forward priority filter; policy drop;", forward)
 	// The firewall's own replies are traffic of the connections the input rules allowed.
@@ -596,10 +609,13 @@ func (r *renderer) filterChains() {
 	for _, l := range d.Links {
 		cards.WriteString(r.card(l))
 	}
-	script := cards.String() + recovery + managementZones + acmeHTTP01 + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
+	script := cards.String() + recovery + managementZones + acmeHTTP01 + schedules + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
 	nftSources := []string{"/rules", "/aliases", "/nat", "/management"}
 	if hasAddonZones || len(output) > 0 {
 		nftSources = append(nftSources, "/addons")
+	}
+	if schedules != "" {
+		nftSources = append(nftSources, "/schedules", "/clock")
 	}
 	if len(acmeLines) > 0 {
 		nftSources = append(nftSources, "/acme")
@@ -1032,8 +1048,25 @@ func (f *filter) servicesOf(ports []string) []service {
 // Within a side the zone and the address must both match, so they share a line; the zones are alternatives, and
 // so are the addresses, unless the side says "not": then one line names them all.
 func (f *filter) rule(r rule) []string {
+	lines := f.ruleLines(r, "")
+	if slot := f.slots[r.ID]; len(lines) > 0 && slot > 0 {
+		if r.Action == "accept" {
+			f.namedCounter("connections", slot, r.ID)
+		} else {
+			f.namedCounter("attempts", slot, r.ID)
+		}
+	}
+	return lines
+}
+
+// ruleLines are the rule's lines, each after the match before.
+func (f *filter) ruleLines(r rule, before string) []string {
 	if !r.Enabled {
 		return nil
+	}
+	when := ""
+	if r.Schedule != "" {
+		when = "meta nfproto @" + setName(r.Schedule) // the last match: nft takes no tcp or udp dport after it
 	}
 	from, to := f.side(r.From, "iifname", "saddr"), f.side(r.To, "oifname", "daddr")
 	services := f.servicesOf(r.Ports)
@@ -1050,7 +1083,7 @@ func (f *filter) rule(r rule) []string {
 					continue
 				}
 				// The counter's totals are kept by the rule's ID, its comment, across replacements of the table.
-				parts := append(slices.DeleteFunc([]string{a.expr, b.expr, expr}, func(p string) bool { return p == "" }), "counter")
+				parts := append(slices.DeleteFunc([]string{before, a.expr, b.expr, expr, when}, func(p string) bool { return p == "" }), "counter")
 				if r.Log {
 					parts = append(parts, logPacket(r.Action, r.ID))
 				}
@@ -1068,13 +1101,6 @@ func (f *filter) rule(r rule) []string {
 				parts = append(parts, fmt.Sprintf("comment %q", r.ID))
 				lines = append(lines, strings.Join(parts, " "))
 			}
-		}
-	}
-	if slot := f.slots[r.ID]; len(lines) > 0 && slot > 0 {
-		if r.Action == "accept" {
-			f.namedCounter("connections", slot, r.ID)
-		} else {
-			f.namedCounter("attempts", slot, r.ID)
 		}
 	}
 	return lines

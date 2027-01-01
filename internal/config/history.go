@@ -575,8 +575,7 @@ func realized(value json.RawMessage) []byte {
 	delete(d, "notifications")
 	delete(d, "ddns") // the engine runs the entries as saved
 	delete(d, "oidc") // the engine reads it as saved
-	delete(d, "schedules")
-	delete(d, "clock")    // no part of a generation reads either yet
+	realizeSchedules(d)
 	delete(d, "netplane") // the engine polls the devices as saved
 	delete(d, "pki")      // its certificates are served where they are named, by cert-sync
 	// Of the ACME orders, only an enabled HTTP-01 order's segments are realized: the packet filter redirects port 80

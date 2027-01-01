@@ -1,10 +1,11 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
-	_ "time/tzdata" // the zones, where the image has none
 
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -59,4 +60,32 @@ func validateSchedules(d *declaration) []FieldError {
 		}
 	}
 	return out
+}
+
+// realizeSchedules leaves in d, a declaration, the Schedules that an enabled rule names, without their names and
+// descriptions, and the time zone beside them: nothing else of them is rendered.
+func realizeSchedules(d map[string]json.RawMessage) {
+	var rules []struct {
+		Enabled  bool   `json:"enabled"`
+		Schedule string `json:"schedule"`
+	}
+	var schedules []map[string]json.RawMessage
+	if json.Unmarshal(d["schedules"], &schedules) != nil || json.Unmarshal(d["rules"], &rules) != nil {
+		schedules = nil
+	}
+	used := map[string]bool{}
+	for _, r := range rules {
+		used[`"`+r.Schedule+`"`] = r.Enabled || used[`"`+r.Schedule+`"`]
+	}
+	schedules = slices.DeleteFunc(schedules, func(s map[string]json.RawMessage) bool { return !used[string(s["id"])] })
+	for _, s := range schedules {
+		delete(s, "name")
+		delete(s, "description")
+	}
+	if raw, err := json.Marshal(schedules); err == nil && len(schedules) > 0 {
+		d["schedules"] = raw
+	} else {
+		delete(d, "schedules")
+		delete(d, "clock")
+	}
 }
