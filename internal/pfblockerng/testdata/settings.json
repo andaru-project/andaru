@@ -55,7 +55,8 @@
         "maxmindAccount": "123456",
         "maxmindKey": "maxmind_key",
         "maxmindLocale": "en",
-        "top1mProvider": "tranco"
+        "top1mProvider": "tranco",
+        "top1mToken": ""
       }
     },
     "feeds/dnsbl": {
@@ -506,5 +507,5 @@
       }
     }
   },
-  "revision": 1869456879306663
+  "revision": 2990102348885197
 }

@@ -279,6 +279,9 @@ func heldSecrets(d *declaration) []heldSecret {
 	for _, s := range d.PfBlockerNG.IPSettings.secrets() {
 		out = append(out, heldSecret{key: listKey(CollectionPfBlockerNGIPSettings), scope: "core", path: "/pfblockerng/ipSettings" + s.path, ref: s.ref})
 	}
+	for _, s := range d.PfBlockerNG.DNSSettings.secrets() {
+		out = append(out, heldSecret{key: listKey(CollectionPfBlockerNGDNSSettings), scope: "core", path: "/pfblockerng/dnsSettings" + s.path, ref: s.ref})
+	}
 	for i := range d.Netplane.Devices {
 		n := &d.Netplane.Devices[i]
 		for _, s := range n.secrets() {
@@ -339,7 +342,7 @@ func secretKind(collection Collection) string {
 		return "oidc"
 	case CollectionNetplaneDevices:
 		return netplaneSecretKind
-	case CollectionPfBlockerNGCredentials, CollectionPfBlockerNGIPSettings:
+	case CollectionPfBlockerNGCredentials, CollectionPfBlockerNGIPSettings, CollectionPfBlockerNGDNSSettings:
 		return "pfblockerng"
 	default:
 		return "password"
@@ -381,6 +384,8 @@ func secretFields(collection Collection, value map[string]any) []secretField {
 			fields = append(fields, secretField{crowdSecKeyPath, crowdsec, "key"})
 		}
 		return fields
+	case CollectionPfBlockerNGDNSSettings:
+		return []secretField{{"/cloudflareToken", value, "cloudflareToken"}}
 	case CollectionMetrics:
 		return metricsSecretFields(value)
 	case CollectionOIDC:

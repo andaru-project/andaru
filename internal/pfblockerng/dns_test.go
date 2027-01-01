@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func dnsEntry(n int, action DNSAction) string {
@@ -270,10 +271,18 @@ func TestTop1MFailures(t *testing.T) {
 	s := read(t)
 	s.DNSLists = []DNSList{{Enabled: true}}
 	failures := []Failure{{"dnsbl/top1m", 1, msg.New(failedTop1M)}, {"extra/top1m", 1, msg.New(failedTop1MStatus)}}
-	for on, want := range map[bool]int{true: 1, false: 0} {
-		s.DNSSettings.Top1M = on
-		if failed := s.Failed(failures); len(failed) != want || want == 1 && failed[0].Reason.Key != failedTop1MStatus {
-			t.Errorf("%v: %+v", on, failed)
+	yes, no := true, false
+	for name, c := range map[string]struct {
+		settings bool
+		policies []Policy
+		want     int
+	}{
+		"on": {true, nil, 1}, "off": {false, nil, 0}, "on in a policy": {false, []Policy{{Enabled: true, Top1M: &yes}}, 1},
+		"in no policy that is on": {false, []Policy{{Top1M: &yes}, {Enabled: true, Top1M: &no}, {Enabled: true}}, 0},
+	} {
+		s.DNSSettings.Top1M, s.Policies = c.settings, c.policies
+		if failed := s.Failed(failures); len(failed) != c.want || c.want == 1 && failed[0].Reason.Key != failedTop1MStatus {
+			t.Errorf("%s: %+v", name, failed)
 		}
 	}
 }
@@ -511,5 +520,38 @@ func TestRealCoreCategories(t *testing.T) {
 	}
 	if names, err := os.ReadFile(made[0]); err != nil || !strings.Contains(string(names), "adult.example") {
 		t.Errorf("%s %v", names, err)
+	}
+}
+
+// cloudflareDeclaration has the source of TOP1M that needs a token.
+var cloudflareDeclaration = strings.Replace(settingsDeclaration, `"top1mSource":"majestic"`, `"top1mSource":"cloudflare","cloudflareToken":{"secret":"cf"}`, 1)
+
+// Core gets the token of Cloudflare, which the content that may be shown hides.
+func TestCloudflareToken(t *testing.T) {
+	s, err := Read(json.RawMessage(cloudflareDeclaration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref := s.Refs()["/pfblockerng/dnsSettings/cloudflareToken"]; ref.Secret != "cf" {
+		t.Errorf("%+v", s.Refs())
+	}
+	content, shown := s.File(map[string]secret.SecretValue{"cf": "radar-token"}, DNSForward)
+	if !strings.Contains(content, `"top1mToken": "radar-token"`) || !strings.Contains(content, `"top1mProvider": "cloudflare"`) || strings.Contains(shown, "radar-token") {
+		t.Errorf("%s", shown)
+	}
+}
+
+// The Core named by PFB_CORE takes the token, and refuses one with an invisible character at its field.
+func TestRealCoreCloudflareToken(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	declaration := json.RawMessage(cloudflareDeclaration)
+	for token, want := range map[secret.SecretValue][]Problem{"radar-token": nil, "a\u200bb": {{"/pfblockerng/dnsSettings/cloudflareToken", msg.New(characters)}}} {
+		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), declaration, map[string]secret.SecretValue{"cf": token})
+		if err != nil || !reflect.DeepEqual(r.Problems, want) {
+			t.Errorf("%q: %+v %v", string(token), r, err)
+		}
 	}
 }

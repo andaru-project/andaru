@@ -355,7 +355,7 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 		archive := strings.HasPrefix(f.resource, categoriesDownload)
 		names := strings.HasPrefix(f.resource, "dnsbl/") || f.resource == top1mDownload || archive
 		top1m := f.resource == top1mDownload || f.resource == top1mList
-		if names && !s.blocksNames() || top1m && !s.DNSSettings.Top1M || archive && len(categories) == 0 {
+		if names && !s.blocksNames() || top1m && !s.top1M() || archive && len(categories) == 0 {
 			continue // of what was on before
 		}
 		if f.resource == top1mList && slices.ContainsFunc(failures, func(o Failure) bool { return o.resource == top1mDownload }) {

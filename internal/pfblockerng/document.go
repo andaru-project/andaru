@@ -275,6 +275,7 @@ type DNSSettings struct {
 	Top1MSource           string   `json:"top1mSource"`
 	Top1MCount            int      `json:"top1mCount"`
 	Top1MTLDs             []string `json:"top1mTlds"`
+	CloudflareToken       *Secret  `json:"cloudflareToken"`
 	IDN                   string   `json:"idn"`
 	IDNMalicious          bool     `json:"idnMalicious"`
 	IDNSuspicious         bool     `json:"idnSuspicious"`
@@ -375,6 +376,11 @@ func (s *Settings) CrowdSec() bool {
 // blocksNames says that a DNS list is on, or a setting or policy that blocks by itself. All work only while pfB-DNS answers DNS.
 func (s *Settings) blocksNames() bool {
 	return s.BlocksByItself() || slices.ContainsFunc(s.DNSLists, func(l DNSList) bool { return l.Enabled })
+}
+
+// top1M says that TOP1M is on, in the DNS settings or in a policy that is on: Core downloads it for either.
+func (s *Settings) top1M() bool {
+	return s.DNSSettings.Top1M || slices.ContainsFunc(s.Policies, func(p Policy) bool { return p.Enabled && p.Top1M != nil && *p.Top1M })
 }
 
 // ut1 is the archive of the category blacklists of the university Toulouse Capitole, the one provider of categories.
@@ -502,6 +508,9 @@ func (s *Settings) Refs() map[string]Secret {
 	}
 	if s.CrowdSec() { // one that is off gives Core no key
 		out["/pfblockerng/ipSettings/crowdsec/key"] = s.IPSettings.CrowdSec.Key
+	}
+	if t := s.DNSSettings.CloudflareToken; t != nil {
+		out["/pfblockerng/dnsSettings/cloudflareToken"] = *t
 	}
 	return out
 }
@@ -786,7 +795,7 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		"maintenance": {"enabled": true, "scheduledWorkDisabled": false, "metricsExport": false, "clearIpCounters": "never", "clearDnsblCounters": "never"},
 		// The locale names countries in Core's own texts, which Andaru does not show.
 		"extras": {"countryProvider": ip.countries(), "asnProvider": ip.asns(), "ipinfoToken": token(ip.IPinfoToken), "ip2locationToken": token(ip.IP2LocationToken),
-			"maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en", "top1mProvider": names.Top1MSource},
+			"maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en", "top1mProvider": names.Top1MSource, "top1mToken": token(names.CloudflareToken)},
 		"hooks": {"rows": hooks},
 		// Core's default is to log each answer, which writes far too much to the disk (#841).
 		"dns": {"pfbDnsEnabled": dns != DNSOff, "replyLogging": false, "control": false, "tldWildcard": names.Wildcard,

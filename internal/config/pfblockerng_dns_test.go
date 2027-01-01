@@ -192,14 +192,15 @@ func TestPfBlockerNGDNSSettings(t *testing.T) {
 		path   string
 		key    msg.Key
 	}{
-		"TLD Allow without a TLD": {map[string]any{"tldAllow": true}, "/tlds", pfblockerngTLDsEmpty},
-		"TOP1M without a TLD":     {map[string]any{"top1m": true}, "/top1mTlds", pfblockerngTop1MTLDsEmpty},
-		"a TLD with its dot":      {map[string]any{"tlds": []any{".com"}}, "/tlds/0", ""},
-		"a suffix for TOP1M":      {map[string]any{"top1mTlds": []any{"co.uk"}}, "/top1mTlds/0", ""},
-		"Core's word for a mode":  {map[string]any{"youtube": "Strict"}, "/youtube", ""},
-		"a source with a token":   {map[string]any{"top1mSource": "cloudflare"}, "/top1mSource", ""},
-		"Core's word for a time":  {map[string]any{"categories": "EveryDay"}, "/categories", ""},
-		"no domain":               {map[string]any{"top1mCount": 0}, "/top1mCount", ""},
+		"TLD Allow without a TLD":    {map[string]any{"tldAllow": true}, "/tlds", pfblockerngTLDsEmpty},
+		"TOP1M without a TLD":        {map[string]any{"top1m": true}, "/top1mTlds", pfblockerngTop1MTLDsEmpty},
+		"a TLD with its dot":         {map[string]any{"tlds": []any{".com"}}, "/tlds/0", ""},
+		"a suffix for TOP1M":         {map[string]any{"top1mTlds": []any{"co.uk"}}, "/top1mTlds/0", ""},
+		"Core's word for a mode":     {map[string]any{"youtube": "Strict"}, "/youtube", ""},
+		"a source without its token": {map[string]any{"top1mSource": "cloudflare"}, "", ""},
+		"a token for another source": {map[string]any{"cloudflareToken": map[string]any{"secret": "cf"}}, "/cloudflareToken", ""},
+		"Core's word for a time":     {map[string]any{"categories": "EveryDay"}, "/categories", ""},
+		"no domain":                  {map[string]any{"top1mCount": 0}, "/top1mCount", ""},
 	} {
 		t.Run(name, func(t *testing.T) { refusedKey(t, fixture(c.fields), settings+c.path, c.key) })
 	}
@@ -243,7 +244,7 @@ func TestPfBlockerNGDNSSettings(t *testing.T) {
 	}
 	mustRun(t, &s, replace(CollectionPfBlockerNGIPSettings, pfbSettingsMap(nil)))
 	mustRun(t, &s, replace(CollectionPfBlockerNGDNSSettings, pfbDNSSettingsMap(map[string]any{"safeSearch": true})))
-	if snap, err := publicSnapshot(s); err != nil || !bytes.Contains(snap.Value, []byte(`"dnsSettings":{"response":"null"`)) {
+	if snap, err := publicSnapshot(s); err != nil || !bytes.Contains(snap.Value, []byte(`"dnsSettings":{"allowSharedSuffixes":false`)) {
 		t.Errorf("%s %v", snap.Value, err)
 	}
 	mustRun(t, &s, `{"operations":[{"op":"delete","collection":"pfblockerng.dnsSettings","expectedVersion":"`+string(versionOf(&s, listKey(CollectionPfBlockerNGDNSSettings)).Version)+`"}]}`)
@@ -271,5 +272,55 @@ func TestPfBlockerNGDNSRealized(t *testing.T) {
 	}
 	if !bytes.Equal(view(false, "", ""), realized(json.RawMessage(`{}`))) {
 		t.Error("a list that is off is realized")
+	}
+}
+
+// The token of Cloudflare is stored and shown as a secret, stays with {}, and goes with its source. Core gets it once something is on.
+func TestPfBlockerNGCloudflareToken(t *testing.T) {
+	s := seededState(t)
+	version := "0"
+	save := func(fields map[string]any) error {
+		raw, err := json.Marshal(pfbDNSSettingsMap(fields))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = run(t, &s, `{"operations":[{"op":"replace","collection":"pfblockerng.dnsSettings","expectedVersion":"`+version+`","value":`+string(raw)+`}]}`)
+		if err == nil {
+			version = string(versionOf(&s, listKey(CollectionPfBlockerNGDNSSettings)).Version)
+		}
+		return err
+	}
+	token := func(ref map[string]any, safeSearch bool) map[string]any {
+		return map[string]any{"top1mSource": "cloudflare", "cloudflareToken": ref, "safeSearch": safeSearch}
+	}
+	set := func(value string) map[string]any {
+		return map[string]any{"secret": "cf", "set": value, "expectedVersion": "0"}
+	}
+	// Only a restore leaves a secret unresolved.
+	if err := save(token(map[string]any{"secret": "cf", "unresolved": true}, false)); !strings.Contains(faultText(err), string(changesPfBlockerNGSecretUnresolved)) {
+		t.Fatalf("an unresolved token: %s", faultText(err))
+	}
+	if err := save(token(set("hunter2"), false)); err != nil {
+		t.Fatal(faultText(err))
+	}
+	snap, err := publicSnapshot(s)
+	if err != nil || bytes.Contains(snap.Value, []byte("hunter")) || !bytes.Contains(snap.Value, []byte(`"cloudflareToken":{"secret":"cf","isSet":true`)) || len(snap.UnusedSecrets) != 0 {
+		t.Fatalf("%s %v", snap.Value, err)
+	}
+	p := &s.Config.PfBlockerNG
+	if len(p.realizedSecrets()) != 0 || len(p.coreSecrets()) != 1 {
+		t.Errorf("while nothing is on: %+v %+v", p.realizedSecrets(), p.coreSecrets())
+	}
+	if err := save(token(map[string]any{}, true)); err != nil {
+		t.Fatal(faultText(err))
+	}
+	if refs := p.realizedSecrets(); len(refs) != 1 || refs[0].path != "/pfblockerng/dnsSettings/cloudflareToken" || s.Secrets.Scopes["core"]["cf"].Value != "hunter2" || s.Secrets.Scopes["core"]["cf"].Kind != "pfblockerng" {
+		t.Errorf("%+v", refs)
+	}
+	if err := save(nil); err != nil || s.Secrets.Scopes["core"]["cf"].Value != "" {
+		t.Errorf("the token outlives its source: %s", faultText(err))
+	}
+	if err := save(token(set("a\nb"), false)); !strings.Contains(faultText(err), "/cloudflareToken") {
+		t.Fatalf("control character: %s", faultText(err))
 	}
 }

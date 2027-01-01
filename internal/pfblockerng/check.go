@@ -617,6 +617,9 @@ func (s *Settings) path(field string) string {
 		}
 		return section
 	}
+	if field == "extras.top1mToken" {
+		return section + "/dnsSettings/cloudflareToken"
+	}
 	if m := coreSetting.FindStringSubmatch(field); m != nil && settingsFields[m[1]] != "" {
 		out := section + "/ipSettings" + settingsFields[m[1]]
 		if m[2] != "" {

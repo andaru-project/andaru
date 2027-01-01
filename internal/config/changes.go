@@ -956,7 +956,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			}
 		}
-		if op.Collection == CollectionMetrics || op.Collection == CollectionOIDC || op.Collection == CollectionPfBlockerNGIPSettings {
+		if op.Collection == CollectionMetrics || op.Collection == CollectionOIDC || op.Collection == CollectionPfBlockerNGIPSettings || op.Collection == CollectionPfBlockerNGDNSSettings {
 			if path, e := prepareKept(secretFields(op.Collection, value), before[key]); path != "" {
 				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			}
@@ -997,9 +997,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				if old, ok := before[key].(*link); ok && old.Password != nil {
 					value["password"] = old.Password
 				}
-			} else if ref := acmeRefAt(before[key], f.path); ref != nil && op.Op == OpReplace && op.Collection != CollectionMetrics && op.Collection != CollectionPfBlockerNGIPSettings {
+			} else if ref := acmeRefAt(before[key], f.path); ref != nil && op.Op == OpReplace && op.Collection != CollectionMetrics && op.Collection != CollectionPfBlockerNGIPSettings && op.Collection != CollectionPfBlockerNGDNSSettings {
 				// Keep omitted ACME secrets on replace, except eabHmacRef when EAB is cleared. The metrics listener's
-				// method decides its secrets: one left out goes with the method that held it, and pfBlockerNG's proxy with its password.
+				// method decides its secrets: one left out goes with the method that held it, pfBlockerNG's proxy with its password, and its source of TOP1M with its token.
 				if f.path != "/eabHmacRef" || value["eabKeyId"] != nil && value["eabKeyId"] != "" {
 					f.parent[f.name] = ref
 				}
@@ -2048,7 +2048,7 @@ func unresolvedSecret(collection Collection, path string) *Fault {
 		return fault("VALIDATION_FAILED", path, msg.New(changesMetricsSecretUnresolved))
 	case collection == CollectionOIDC:
 		return fault("VALIDATION_FAILED", path, msg.New(changesOidcSecretUnresolved))
-	case collection == CollectionPfBlockerNGCredentials, collection == CollectionPfBlockerNGIPSettings:
+	case collection == CollectionPfBlockerNGCredentials, collection == CollectionPfBlockerNGIPSettings, collection == CollectionPfBlockerNGDNSSettings:
 		return fault("VALIDATION_FAILED", path, msg.New(changesPfBlockerNGSecretUnresolved))
 	case collection == CollectionNetplaneDevices:
 		return fault("VALIDATION_FAILED", path, msg.New(changesNetplaneSecretUnresolved))

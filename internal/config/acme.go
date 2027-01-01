@@ -184,6 +184,8 @@ func acmeSecrets(v any) []channelSecret {
 		return x.secrets()
 	case *pfbIPSettings:
 		return x.secrets()
+	case *pfbDNSSettings:
+		return x.secrets()
 	case *netplaneDevice:
 		return x.secrets()
 	}
