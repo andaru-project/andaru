@@ -555,7 +555,7 @@ describe('PfbFeedsScreen', () => {
     expect(notice).not.toHaveTextContent('Check the action');
     fireEvent.click(drawer.getByRole('switch', { name: 'isc enabled' }));
     expect(notice).not.toHaveTextContent('already has its entries');
-    await choose('Somebody');
+    await choose('Somebody (Some)');
     const allows = 'Check the action: this feed lists addresses to allow';
     expect(within(drawer.getByRole('status', { name: 'Choose a feed' })).getByRole('group', { name: 'Somebody' })).toHaveTextContent(allows);
     // One that is off in the group does nothing there.

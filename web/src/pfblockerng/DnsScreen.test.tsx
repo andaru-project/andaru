@@ -107,15 +107,18 @@ describe('the DNS page of pfBlockerNG', () => {
     renderDns();
     const editor = await editorOf('Add DNS group');
     fireEvent.change(editor.getByLabelText(/^Name/), { target: { value: 'New' } });
-    for (const feed of ['Good Names', 'Bad Names']) {
+    for (const feed of ['Good Names (Good)', 'Bad Names (Bad)']) {
       fireEvent.click(editor.getByRole('combobox', { name: 'Choose a feed' }));
       fireEvent.click(await screen.findByRole('option', { name: feed }));
     }
     const search = editor.getByRole('combobox', { name: 'Choose a feed' });
     // Enter with nothing highlighted does not save the group.
     expect(fireEvent.keyDown(search, { key: 'Enter', code: 'Enter' })).toBe(false);
+    // The short name, which the logs have, finds a feed too.
     fireEvent.click(search);
+    fireEvent.change(search, { target: { value: 'twin_b' } });
     expect(await screen.findByRole('option', { name: 'Twin (Twin_B)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Twin (Twin_A)' })).toBeNull();
     expect(editor.getByRole('combobox', { name: 'Action of Good Names' })).toHaveValue('permit');
     expect(actions(editor, 'Bad Names')).toEqual(['Deny', 'Permit']);
     fireEvent.click(editor.getByRole('button', { name: 'Add group' }));
@@ -199,7 +202,7 @@ describe('the DNS page of pfBlockerNG', () => {
     renderDns();
     const editor = await editorOf('Edit group 1, Ads');
     fireEvent.click(editor.getByRole('combobox', { name: 'Choose a feed' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Bad Names' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Bad Names (Bad)' }));
     fireEvent.click(editor.getByRole('button', { name: 'Remove Bad Names' }));
     fireEvent.click(editor.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(operations(mock)).toHaveLength(1));

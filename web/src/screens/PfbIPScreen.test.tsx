@@ -382,8 +382,8 @@ describe('PfbIPScreen', () => {
     await pick(/^drop/);
     // One that signs in with credentials that are not saved cannot be chosen.
     fireEvent.click(within(drawer).getByRole('combobox', { name: 'Choose a feed' }));
-    expect(await screen.findByRole('option', { name: 'Q-Feeds (needs a credential set: add it on pfBlockerNG › Feeds › Credentials)' })).toHaveAttribute('data-combobox-disabled', 'true');
-    fireEvent.click(await screen.findByRole('option', { name: 'Internet Storm Center' }));
+    expect(await screen.findByRole('option', { name: 'Q-Feeds (QFeeds) (needs a credential set: add it on pfBlockerNG › Feeds › Credentials)' })).toHaveAttribute('data-combobox-disabled', 'true');
+    fireEvent.click(await screen.findByRole('option', { name: 'Internet Storm Center (ISC_Block)' }));
     fireEvent.click(within(drawer).getByRole('switch', { name: 'drop enabled' }));
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add group' }));
     expect(await within(drawer).findByText('Not this one.')).toBeInTheDocument();
@@ -474,7 +474,7 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(drawer.queryByText('The feeds catalog is unavailable')).toBeNull());
     await waitFor(() => expect(drawer.getByRole('heading', { level: 2 })).toHaveFocus());
     fireEvent.click(drawer.getByRole('combobox', { name: 'Choose a feed' }));
-    expect(await screen.findByRole('option', { name: 'Internet Storm Center' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Internet Storm Center (ISC_Block)' })).toBeInTheDocument();
   });
 
   it('edits a feed from a list, and names the other groups that the change acts on', async () => {
@@ -538,7 +538,7 @@ describe('PfbIPScreen', () => {
     renderIP();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit group 1, Drop' }));
     const drawer = within(await screen.findByRole('dialog', { name: 'Edit Drop' }));
-    const pick = async () => { fireEvent.click(drawer.getByRole('combobox', { name: 'Choose a feed' })); fireEvent.click(await screen.findByRole('option', { name: 'Internet Storm Center' })); };
+    const pick = async () => { fireEvent.click(drawer.getByRole('combobox', { name: 'Choose a feed' })); fireEvent.click(await screen.findByRole('option', { name: 'Internet Storm Center (ISC_Block)' })); };
     // Taken out and chosen again, its name is still the catalog's.
     await pick();
     fireEvent.click(drawer.getByRole('button', { name: 'Remove Internet Storm Center' }));
