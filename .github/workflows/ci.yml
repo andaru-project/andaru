@@ -179,7 +179,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          work=$(sh scripts/ci/pfblockerng-work.sh /tmp/pfblockerng)
+          work=$(sh scripts/ci/pfblockerng-work.sh "$RUNNER_TEMP/pfblockerng")
           echo "GOWORK=$work" >>"$GITHUB_ENV"
 
       - name: Verify native architecture

@@ -87,12 +87,10 @@ jobs:
 
       - name: Choose pfBlockerNG's commit
         id: pfblockerng
-        # bash -e -o pipefail: a failed lookup must not give an empty commit.
-        shell: bash
         run: |
           set -eu
           # One commit for both architectures and for both Core and Andaru's Go engine: read from image/Containerfile's
-          # PFBLOCKERNG_COMMIT (refs/heads/devel on main, pinned 40-hex commit on release branches).
+          # PFBLOCKERNG_COMMIT (refs/heads/devel on main; a pinned 40-hex commit for a release).
           commit=$(sh scripts/ci/pfblockerng-work.sh --commit)
           echo "pfBlockerNG $commit" >>"$GITHUB_STEP_SUMMARY"
           echo "commit=$commit" >>"$GITHUB_OUTPUT"
