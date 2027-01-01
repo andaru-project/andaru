@@ -349,6 +349,39 @@ func secretKind(collection Collection) string {
 	}
 }
 
+// trimWritten removes the white space around the texts of a written object that are trimmed, before any check. What was saved
+// earlier stays as it is until it is written again: a saved configuration has to read back byte for byte.
+func trimWritten(collection Collection, value map[string]any) {
+	if pfbFeeds(collection) {
+		trimFeed(value)
+	}
+	if secretAsTyped(collection) {
+		return
+	}
+	for _, f := range secretFields(collection, value) {
+		if write, ok := f.parent[f.name].(map[string]any); ok {
+			trimText(write, "set")
+		}
+	}
+}
+
+func trimText(object map[string]any, name string) {
+	if text, ok := object[name].(string); ok {
+		object[name] = strings.TrimSpace(text)
+	}
+}
+
+// secretAsTyped reports whether a collection's secrets keep the white space around them. All others are mostly pasted from a
+// provider's page or mail, where it easily comes along, and are trimmed.
+func secretAsTyped(collection Collection) bool {
+	switch collection {
+	case CollectionWireGuard, CollectionIPsec, CollectionOpenVPN, CollectionCAs, CollectionCertificates, CollectionTLSCryptKeys,
+		CollectionMetrics, CollectionNetplaneDevices, CollectionAddons:
+		return true
+	}
+	return false
+}
+
 func secretScopeForOp(collection Collection, id string) string {
 	if collection == CollectionAddons {
 		return addonSecretScope(id)

@@ -18,7 +18,6 @@ import (
 
 // Message keys of pfBlockerNG's section.
 const (
-	pfblockerngAddressSpaces      msg.Key = "config.pfblockerng.addressSpaces"
 	pfblockerngAliasRule          msg.Key = "config.pfblockerng.aliasRule"
 	pfblockerngContentsAliasOnly  msg.Key = "config.pfblockerng.contentsAliasOnly"
 	pfblockerngCredentialField    msg.Key = "config.pfblockerng.credentialField"
@@ -640,16 +639,8 @@ func validatePfbFeed(p string, f *pfbFeed, prefix string, scripts map[string]str
 	if len(f.Mirrors) > 0 && f.Credential != "" {
 		bad(p+"/mirrors", msg.New(pfblockerngMirrorSignIn))
 	}
-	// The download trims an address, and Core's check does not: it would miss a login behind a space (pfBlockerNG#6809).
-	spaces := func(address, path string) {
-		if strings.TrimSpace(address) != address {
-			bad(path, msg.New(pfblockerngAddressSpaces))
-		}
-	}
-	spaces(f.Source, p+"/source")
 	for i, mirror := range f.Mirrors {
 		path := fmt.Sprintf("%s/mirrors/%d", p, i)
-		spaces(mirror, path)
 		if mirror == f.Source || slices.Contains(f.Mirrors[:i], mirror) {
 			bad(path, msg.New(pfblockerngMirrorTwice))
 		}
@@ -746,6 +737,24 @@ func pfBlockerNGChanged(before, after *pfbSettings, changed map[string]bool) boo
 	b, errB := canonical(*after)
 	return errA != nil || errB != nil || !bytes.Equal(a, b) ||
 		slices.ContainsFunc(after.coreSecrets(), func(h heldSecret) bool { return changed["core\x00"+h.ref.Secret] })
+}
+
+// trimFeed removes the white space around a written feed's addresses and header values: Core's check would miss a login behind
+// it, which the download would send (pfBlockerNG#6809).
+func trimFeed(value map[string]any) {
+	trimText(value, "source")
+	mirrors, _ := value["mirrors"].([]any)
+	for i, mirror := range mirrors {
+		if text, ok := mirror.(string); ok {
+			mirrors[i] = strings.TrimSpace(text)
+		}
+	}
+	headers, _ := value["headers"].([]any)
+	for _, header := range headers {
+		if h, ok := header.(map[string]any); ok {
+			trimText(h, "value")
+		}
+	}
 }
 
 func normalizePfBlockerNG(s *pfbSettings) {

@@ -1454,13 +1454,19 @@ describe('PfbIPScreen', () => {
     crowdsec = undefined;
     refresh();
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'State' })).toBeNull());
+    // Blanks typed over it are sent, for the engine to refuse, and not taken as no change.
+    fireEvent.change(screen.getByLabelText('Bouncer key'), { target: { value: '  ' } });
+    save();
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]).toMatchObject({ crowdsec: { key: { secret: 'pfb_crowdsec_1', set: '', expectedVersion: '1' } } });
+    await waitFor(() => expect(screen.getByLabelText('Bouncer key')).toHaveValue(''));
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     save();
     await waitFor(() => expect(url()).toHaveAccessibleDescription(expect.stringContaining('Clear the server\'s address too, or keep the bouncer key.')));
     fireEvent.change(url(), { target: { value: '' } });
     save();
-    await waitFor(() => expect(bodies).toHaveLength(3));
-    expect(bodies[2]).not.toHaveProperty('crowdsec');
+    await waitFor(() => expect(bodies).toHaveLength(4));
+    expect(bodies[3]).not.toHaveProperty('crowdsec');
   });
 
   it('saves dMax and the countries that Max and dMax leave alone, and says what they lack without access', async () => {

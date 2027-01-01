@@ -511,10 +511,10 @@ export const feedErrors = (error: unknown, shown: (field: string) => boolean) =>
 
 // --- Secrets that are written only: a value typed sets one, a blank one keeps what is stored.
 
-// secretPayload is how a secret field is written: set to what was typed, kept as it is ({}), or left out (undefined).
+// secretPayload is how a secret field is written: set to what was typed without the white space around it, kept as it is ({}), or left out (undefined).
 export function secretPayload(typed: string, stored: SecretView | undefined, prefix: string): KeepOrSet | undefined {
-  // Typed exactly: a secret may start or end with a space.
-  if (typed) return { secret: stored?.secret || newSecretName(prefix), set: typed, expectedVersion: stored?.version || '0' };
+  // Trimmed as the engine does. Blanks alone are sent as an empty value, which the engine refuses, rather than taken as no change.
+  if (typed) return { secret: stored?.secret || newSecretName(prefix), set: typed.trim(), expectedVersion: stored?.version || '0' };
   // Any stored reference is kept, also one whose value was not restored.
   return stored ? {} : undefined;
 }

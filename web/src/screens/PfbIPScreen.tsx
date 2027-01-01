@@ -588,8 +588,7 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
   const { draft, patch, err, saved } = form;
   const stored = saved?.crowdsec?.key;
   const url = draft.url.trim();
-  // A bouncer key has no spaces, and one pasted with some would be refused.
-  const key = draft.dropKey ? undefined : secretPayload(draft.key.trim(), stored, 'pfb_crowdsec');
+  const key = draft.dropKey ? undefined : secretPayload(draft.key, stored, 'pfb_crowdsec');
   // The address and the key, or neither: one is of no use without the other.
   const check = () => {
     const found = new Map<string, string>();

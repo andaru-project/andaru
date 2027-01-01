@@ -224,10 +224,10 @@ func ipsecReplace(s savedState, id, value string) string {
 
 func TestIPsecSecrets(t *testing.T) {
 	s := seededState(t)
-	auth := `,"auth":{"localType":"psk","remoteType":"psk","localId":"gw","pskRef":{"secret":"IPSEC_A","set":"s3cret psk","expectedVersion":"0"}}`
+	auth := `,"auth":{"localType":"psk","remoteType":"psk","localId":"gw","pskRef":{"secret":"IPSEC_A","set":" s3cret psk ","expectedVersion":"0"}}`
 	p := mustRun(t, &s, `{"operations":[`+ipsecCreate("a", auth)+`]}`)
 	id := p.Created["a"]
-	if !strings.HasPrefix(id, "ips_") || s.Secrets.Scopes["core"]["IPSEC_A"].Kind != "ipsec" || s.Secrets.Scopes["core"]["IPSEC_A"].Value != "s3cret psk" {
+	if !strings.HasPrefix(id, "ips_") || s.Secrets.Scopes["core"]["IPSEC_A"].Kind != "ipsec" || s.Secrets.Scopes["core"]["IPSEC_A"].Value != " s3cret psk " {
 		t.Fatalf("created %q: %+v", id, s.Secrets.Scopes["core"])
 	}
 	if bytes.Contains(p.ConfigBody, []byte("s3cret")) {

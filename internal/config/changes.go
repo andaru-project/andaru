@@ -742,6 +742,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			pick(fault("VALIDATION_FAILED", input.path(i, "", true), msg.New(changesObjectExpected)), i)
 			continue
 		}
+		trimWritten(op.Collection, value)
 		values[i] = value
 		scopeID := op.ID
 		if op.Collection == CollectionAddons && op.Op == OpCreate {

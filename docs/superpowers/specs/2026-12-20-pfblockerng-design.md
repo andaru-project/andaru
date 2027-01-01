@@ -206,7 +206,7 @@ feed by its name or its address:
 | `skipCertificateCheck`, `allowOldTls` | the same | For a server without a valid certificate, and for one without TLS 1.2. Each works alone. Refused with a `credential` |
 | `update` | `updateFrequency`, `ownTime` and its slot | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
 | `downloadFrom` | `bindAddress` | An IP address of the box, IPv4 or IPv6. `0.0.0.0` and `::` are refused. Core uses it for every download, of `rsync` too. `bindAddressV6`, a second one for the other family, is left out |
-| `source`, `format` | `url`, `format` | `auto`, `regex` or `rsync` |
+| `source`, `format` | `url`, `format` | `auto`, `regex` or `rsync`. White space around an address (each mirror's too) or a header's value is removed when the feed is written, before any check |
 | `mirrors` | `mirrors` | Up to 16 addresses that Core tries in order when `source` fails, each checked as `source` is, but for `_API_KEY_`, which Core does not refuse in one. None may be there twice, `source` included. Refused with a `credential` ([pfBlockerNG#6713](https://github.com/pfBlockerNG/pfBlockerNG/issues/6713)) |
 | `script` | `preScript` | What changes the download before it is read: the ID of a script of the administrator's own, whose file name is refused, or the file name of one that pfBlockerNG ships |
 | `credential`, `userField`, `passwordField`, `headers` | `credential`, `basicUser`, `basicPassword`, `headers` | How it uses a set of credentials. `{field}` in the source or in a header's value stands for one of the set's values. Core knows a set by its name, as the catalog's feeds ask for theirs by the name that the catalog has for it |

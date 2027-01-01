@@ -425,7 +425,7 @@ describe('PfbGeneralScreen', () => {
     fireEvent.change(screen.getByRole('combobox', { name: /Failed downloads per day/ }), { target: { value: '3' } });
     fireEvent.change(screen.getByRole('textbox', { name: /Allowed private hosts/ }), { target: { value: '192.0.2.9\n10.0.0.0/8' } });
     fireEvent.click(screen.getByRole('switch', { name: /Check each download/ }));
-    // A secret is sent as typed, spaces included.
+    // A secret is sent without the spaces around it.
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: ' pass ' } });
     fireEvent.change(screen.getByRole('textbox', { name: /^User name/ }), { target: { value: ' u ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -433,7 +433,7 @@ describe('PfbGeneralScreen', () => {
     expect(body).toEqual({
       place: 'ownFirst', combined: ['deny'], scheduledUpdates: true, updateAt: { weekday: 7, hour: 5, minute: 0 }, maxFailures: 3,
       checkText: true, blockPrivateHosts: true, allowedHosts: ['192.0.2.9', '10.0.0.0/8'],
-      proxy: { url: 'http://proxy:3128', username: ' u ', password: { secret: 'pfb_proxy_1', set: ' pass ', expectedVersion: '1' } },
+      proxy: { url: 'http://proxy:3128', username: ' u ', password: { secret: 'pfb_proxy_1', set: 'pass', expectedVersion: '1' } },
     });
   });
 

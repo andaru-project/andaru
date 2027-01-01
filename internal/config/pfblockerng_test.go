@@ -154,6 +154,44 @@ func fixtureZone(t *testing.T) string {
 	return fixtureMap(t)["zones"].([]any)[0].(map[string]any)["id"].(string)
 }
 
+// White space around what is written goes before any check: a login or a repeated mirror behind it is found.
+func TestPfBlockerNGTrimmed(t *testing.T) {
+	s := seededState(t)
+	feed := func(fields string) string {
+		return `{"operations":[{"op":"create","collection":"pfblockerng.ipFeeds","value":{"name":"a","family":"ipv4","kind":"download","format":"auto","state":"enabled","update":{"every":"daily"},` + fields + `}}]}`
+	}
+	mustRun(t, &s, feed(`"source":" https://u:p@x.example/a\n","mirrors":["\u00a0https://m.example/a","https://n.example/a\t"]`))
+	if f := s.Config.PfBlockerNG.IPFeeds[0]; f.Source != "https://u:p@x.example/a" || !slices.Equal(f.Mirrors, []string{"https://m.example/a", "https://n.example/a"}) {
+		t.Errorf("%+v", f)
+	}
+	for path, fields := range map[string]string{
+		"/value/mirrors/0": `"source":"https://x.example/a","mirrors":["https://x.example/a "]`,
+		"/value/mirrors/1": `"source":"https://x.example/a","mirrors":["https://m.example/a"," https://m.example/a"]`,
+		"/value\"":         `"source":"  "`,
+		"/value/mirrors/2": `"source":"https://x.example/a","mirrors":["https://m.example/a","https://n.example/a","  "]`,
+	} {
+		refused := seededState(t)
+		if _, err := run(t, &refused, feed(fields)); !strings.Contains(faultText(err), path) {
+			t.Errorf("%s: %s", path, faultText(err))
+		}
+	}
+	mustRun(t, &s, `{"operations":[
+		{"op":"create","collection":"pfblockerng.credentials","localId":"c","value":{"name":"acct","secrets":{"token":{"secret":"ft","set":" hunter2\r\n","expectedVersion":"0"}}}},
+		{"op":"create","collection":"pfblockerng.dnsFeeds","value":{"name":"b","kind":"download","format":"auto","state":"enabled","update":{"every":"daily"},"source":"https://y.example/a ","credential":"@c","headers":[{"name":"X-Key","value":" k {token}\n"}]}}]}`)
+	if f, secret := s.Config.PfBlockerNG.DNSFeeds[0], s.Secrets.Scopes["core"]["ft"].Value; f.Source != "https://y.example/a" || f.Headers[0].Value != "k {token}" || secret != "hunter2" {
+		t.Errorf("%+v %q", f, secret)
+	}
+	if _, err := run(t, &s, `{"operations":[{"op":"replace","collection":"oidc","expectedVersion":"0","value":{"issuer":"https://id.example","clientId":"a","clientSecret":{"secret":"oc","set":"  ","expectedVersion":"0"},"roles":[]}}]}`); !strings.Contains(faultText(err), "/clientSecret") {
+		t.Errorf("a secret of spaces: %s", faultText(err))
+	}
+	// What was saved with white space, before it was trimmed, reads back as it was: the store compares the bytes.
+	d := pfbFixture(t)
+	d["pfblockerng"].(map[string]any)["ipFeeds"] = []any{pfbFeedMap(map[string]any{"source": " https://x.example/a", "mirrors": []any{"https://x.example/a"}})}
+	if f := accepted(t, d).PfBlockerNG.IPFeeds[0]; f.Source != " https://x.example/a" {
+		t.Errorf("%q", f.Source)
+	}
+}
+
 func TestPfBlockerNGRefused(t *testing.T) {
 	const p = "/pfblockerng/ipLists/0"
 	entries := func(e ...any) map[string]any { return map[string]any{"entries": append([]any{}, e...)} }
@@ -218,10 +256,6 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"the source as a mirror":  {map[string]any{"source": "https://x.example/a", "mirrors": []any{"https://m.example/a", "https://x.example/a"}}, "/mirrors/1"},
 		"a mirror twice":          {map[string]any{"mirrors": []any{"https://m.example/a", "https://n.example/a", "https://m.example/a"}}, "/mirrors/2"},
 		"too many mirrors":        {map[string]any{"mirrors": slices.Repeat([]any{"https://m.example/a"}, 17)}, "/mirrors"},
-		"a space in front":        {map[string]any{"source": " https://u:p@x.example/a"}, "/source"},
-		"a space behind":          {map[string]any{"source": "https://x.example/a "}, "/source"},
-		"a mirror with a space":   {map[string]any{"mirrors": []any{"https://m.example/a", "\u00a0https://u:p@n.example/a"}}, "/mirrors/1"},
-		"a mirror with a tab":     {map[string]any{"mirrors": []any{"\thttps://u:p@m.example/a"}}, "/mirrors/0"},
 		"an empty mirror":         {map[string]any{"mirrors": []any{""}}, "/mirrors/0"},
 		"feed name with a hyphen": {map[string]any{"name": "a-b"}, "/name"},
 		"a prefixed ID":           {map[string]any{"id": pfbList1}, "/id"},
