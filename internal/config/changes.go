@@ -967,6 +967,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				set, setting := pw["set"].(string)
 				setterKey := scope + "\x00" + name
 				if setting {
+					if !secretAsTyped(op.Collection) {
+						set = strings.TrimSpace(set)
+					}
 					if _, dup := setters[setterKey]; dup {
 						return empty, fault("VALIDATION_FAILED", input.path(i, f.path, true), msg.New(changesSecretSetDuplicate))
 					}

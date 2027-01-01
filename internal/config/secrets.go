@@ -346,6 +346,17 @@ func secretKind(collection Collection) string {
 	}
 }
 
+// secretAsTyped reports whether a collection's secrets keep the white space around them: a VPN's keys and passphrases, and what
+// people choose themselves. All others come from a provider's page, where white space easily comes along, and are trimmed.
+func secretAsTyped(collection Collection) bool {
+	switch collection {
+	case CollectionWireGuard, CollectionIPsec, CollectionOpenVPN, CollectionCAs, CollectionCertificates, CollectionTLSCryptKeys,
+		CollectionMetrics, CollectionNetplaneDevices, CollectionAddons:
+		return true
+	}
+	return false
+}
+
 func secretScopeForOp(collection Collection, id string) string {
 	if collection == CollectionAddons {
 		return addonSecretScope(id)
