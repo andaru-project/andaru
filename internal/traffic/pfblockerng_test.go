@@ -884,6 +884,10 @@ func TestCrowdSec(t *testing.T) {
 		{"own rules first", withCrowdSec(url, "ownFirst"), nil, out, held("1.1.1.1", "crowdsec_v4"), traffic.VerdictAccept, "filter.rule", "rul_lan_out"},
 		{"Core cannot tell", withCrowdSec(url, "listsFirst"), nil, out, &fakeCore{listed: map[netip.Addr]pfblockerng.ListedAddress{netip.MustParseAddr("1.1.1.1"): {
 			Sets: []pfblockerng.ListedSet{{Table: "crowdsec_v4", State: pfblockerng.SetUnknown, Reason: pfblockerng.SetReasonNotLoaded}}}}}, traffic.VerdictUnknown, "unknown.setsUnknown", "crowdsec"},
+		// Without a group no Update runs, so Core has no sets of groups and its settings file waits for one. CrowdSec needs none.
+		{"no Update yet", withCrowdSec(url, "listsFirst"), nil, out, &fakeCore{updateState: pfblockerng.UpdateState{PendingApply: true}, listed: map[netip.Addr]pfblockerng.ListedAddress{netip.MustParseAddr("1.1.1.1"): {
+			SetsUnknown: true, Sets: []pfblockerng.ListedSet{{Table: "crowdsec_v4", State: pfblockerng.SetHeld, Entry: "1.1.1.1"}}}}}, traffic.VerdictReject, "filter.crowdsecOutboundRst", "crowdsec"},
+		{"IPv6", cfg, nil, request(traffic.ModeLive, "seg_lan", "tcp", "2001:db8:1::50", "2606:4700:4700::1111", 443), held("2606:4700:4700::1111", "crowdsec_v6"), traffic.VerdictReject, "filter.crowdsecOutboundRst", "crowdsec"},
 		{"Core does not answer", withCrowdSec(url, "listsFirst"), nil, out, &fakeCore{updateErr: errors.New("refused")}, traffic.VerdictUnknown, "unknown.coreUnavailable", "crowdsec"},
 		{"saved as it runs", cfg, cfg, saved, held("1.1.1.1", "crowdsec_v4"), traffic.VerdictReject, "filter.crowdsecOutboundRst", "crowdsec"},
 		{"saved with another server", withCrowdSec(url, "listsFirst"), withCrowdSec("http://192.0.2.11:8080", "listsFirst"), saved, held("1.1.1.1"), traffic.VerdictUnknown, "unknown.savedDiffers", "crowdsec"},
