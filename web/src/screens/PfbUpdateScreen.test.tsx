@@ -425,7 +425,7 @@ describe('PfbGeneralScreen', () => {
     fireEvent.change(screen.getByRole('combobox', { name: /Failed downloads per day/ }), { target: { value: '3' } });
     fireEvent.change(screen.getByRole('textbox', { name: /Allowed private hosts/ }), { target: { value: '192.0.2.9\n10.0.0.0/8' } });
     fireEvent.click(screen.getByRole('switch', { name: /Check each download/ }));
-    // A secret is sent as typed, spaces included.
+    // A secret is sent without the spaces around it.
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: ' pass ' } });
     fireEvent.change(screen.getByRole('textbox', { name: /^User name/ }), { target: { value: ' u ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

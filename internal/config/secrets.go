@@ -368,8 +368,8 @@ func trimText(object map[string]any, name string) {
 	}
 }
 
-// secretAsTyped reports whether a collection's secrets keep the white space around them: a VPN's keys and passphrases, and what
-// people choose themselves. All others come from a provider's page, where white space easily comes along, and are trimmed.
+// secretAsTyped reports whether a collection's secrets keep the white space around them. All others are mostly pasted from a
+// provider's page or mail, where it easily comes along, and are trimmed.
 func secretAsTyped(collection Collection) bool {
 	switch collection {
 	case CollectionWireGuard, CollectionIPsec, CollectionOpenVPN, CollectionCAs, CollectionCertificates, CollectionTLSCryptKeys,

@@ -203,10 +203,11 @@ describe('pfblockerng', () => {
     expect(settingsPayload(null, {})).toEqual({ place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, reservedFilter: true, cidrLimitV4: 8, cidrLimitV6: 32 });
   });
 
-  it('sets a secret as typed, keeps one stored, and leaves out one never stored', () => {
+  it('sets a secret without the white space around it, keeps one stored, and leaves out one never stored', () => {
     expect(secretPayload(' s3cret ', stored, 'pfb_proxy')).toEqual({ secret: 'pfb_proxy_0a1b', set: 's3cret', expectedVersion: '3' });
     // A reference whose value was not restored is kept too: leaving it out would remove it.
     const lost = { ...stored, isSet: false, unresolved: true };
+    expect(secretPayload('  ', stored, 'pfb_proxy')).toMatchObject({ set: '' });
     expect(secretPayload('', lost, 'pfb_proxy')).toEqual({});
     expect(secretPayload('', stored, 'pfb_proxy')).toEqual({});
     expect(secretPayload('', undefined, 'pfb_proxy')).toBeUndefined();
