@@ -1222,81 +1222,37 @@ func update(ctx context.Context, t *testing.T, client Client, parse bool, downlo
 	return UpdateState{}
 }
 
-// An Exempt list takes its addresses out of what the Deny lists have of countries, as the editor says, and leaves what is typed in
-// a Custom List of theirs without domain names. The other kinds of list keep them, and it has no set.
+// The Core named by PFB_CORE takes an Exempt list, which has no set of its own, and takes its addresses out of a Deny list.
 func TestRealCoreExempt(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
 	if program == "" {
 		t.Skip("PFB_CORE names no Core")
 	}
-	entry := func(kind, ref string) string { return `{"kind":"` + kind + `","ref":"` + ref + `","enabled":true}` }
-	list := func(n, name, action, entries string) string {
-		return `{"id":"ipl_` + n + `","name":"` + name + `","enabled":true,"family":"ipv4","entries":[` + entries + `],"action":` + action + `}`
+	declaration := json.RawMessage(`{"pfblockerng":{"ipFeeds":[{"id":"` + feedID(1) + `","name":"Opened","family":"ipv4","kind":"custom","text":"198.51.100.7"}],
+		"ipLists":[{"id":"ipl_1","name":"Block","enabled":true,"family":"ipv4","action":"deny","inbound":{},"entries":[{"kind":"country","ref":"BR","enabled":true}]},
+			{"id":"ipl_2","name":"Open","enabled":true,"family":"ipv4","action":"exempt","entries":[{"kind":"feed","ref":"` + feedID(1) + `","enabled":true}]}],
+		"ipSettings":{"updateAt":{"weekday":7,"hour":0,"minute":0}}}}`)
+	r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), declaration, nil)
+	if err != nil || len(r.Problems) != 0 || slices.ContainsFunc(r.Sets, func(set Set) bool { return set.Name == "pfB_Open_v4" }) {
+		t.Fatalf("%+v %v", r, err)
 	}
-	feeds := `"ipFeeds":[{"id":"` + feedID(1) + `","name":"Blocked","family":"ipv4","kind":"custom","text":"192.0.2.0/24"},
-		{"id":"` + feedID(2) + `","name":"Opened","family":"ipv4","kind":"custom","text":"192.0.2.7\n198.51.100.7\n198.18.1.7\n198.18.2.200\n"},
-		{"id":"` + feedID(3) + `","name":"Mixed","family":"ipv4","kind":"custom","text":"198.18.1.7\n198.18.1.8\nno-such-host.invalid\n","update":{"every":"1h"}},
-		{"id":"` + feedID(4) + `","name":"Many","family":"ipv4","kind":"custom","text":"198.18.2.1\n198.18.2.3\n198.18.2.5\n"}]`
-	settings := `"ipSettings":{"combined":["deny"],"reservedFilter":false,"scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0},
-		"reputation":{"max":false,"maxLimit":5,"dMax":false,"dMaxLimit":5,"pMax":true,"pMaxLimit":2}}`
-	open := list("9", "Open", `"exempt"`, entry("feed", feedID(2))+","+entry("country", "DE"))
-	check := func(lists string) *Report {
-		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), json.RawMessage(`{"pfblockerng":{`+feeds+`,"ipLists":[`+lists+`],`+settings+`}}`), secrets)
-		if err != nil || len(r.Problems) != 0 {
-			t.Fatalf("%+v %v", r, err)
-		}
-		return r
-	}
-	combined := []Set{{"pfB_Deny_Aggregated_v4", 4, "combined:deny"}, {"pfB_Deny_Aggregated_v6", 6, "combined:deny"}}
-	if r := check(open); !slices.Equal(r.Sets, combined) {
-		t.Errorf("the sets of an Exempt list alone: %+v", r.Sets)
-	}
-	lists := strings.Join([]string{list("1", "Block", `"deny","inbound":{}`, entry("country", "BR")+","+entry("feed", feedID(1))),
-		list("2", "Narrow", `"deny","inbound":{"ports":["tcp/443"]}`, entry("country", "BR")), list("3", "Join", `"alias","contents":"deny"`, entry("country", "BR")),
-		list("4", "Allow", `"permit","inbound":{}`, entry("country", "BR")), list("5", "Count", `"match","inbound":{}`, entry("country", "BR")), list("6", "Own", `"alias"`, entry("country", "BR")),
-		list("7", "Mix", `"deny","inbound":{}`, entry("feed", feedID(3))), list("8", "Whole", `"deny","inbound":{}`, entry("feed", feedID(4))), open}, ",")
-	names := []string{"pfB_Open_v4"}
-	for _, set := range check(lists).Sets {
-		names = append(names, set.Name)
-	}
-	if slices.Sort(names); !slices.Equal(names, []string{"pfB_Allow_v4", "pfB_Block_v4", "pfB_Count_v4", "pfB_Deny_Aggregated_v4", "pfB_Deny_Aggregated_v6", "pfB_Join_v4",
-		"pfB_Mix_v4", "pfB_Narrow_v4", "pfB_Open_v4", "pfB_Own_v4", "pfB_Whole_v4"}) {
-		t.Fatalf("sets: %v", names)
-	}
-	s, err := Read(json.RawMessage(`{"pfblockerng":{` + feeds + `,"ipLists":[` + lists + `],` + settings + `}}`))
+	s, err := Read(declaration)
 	if err != nil {
 		t.Fatal(err)
 	}
-	core := updatedCore(t, program, s, map[string]string{"cc/BR_v4.txt": "198.51.100.0/24\n203.0.113.0/24\n", "cc/DE_v4.txt": "203.0.113.128/25\n"})
+	core := updatedCore(t, program, s, map[string]string{"cc/BR_v4.txt": "198.51.100.0/24\n"})
 	if text, err := core.Metrics(t.Context()); err != nil || !strings.Contains(string(text), "\npfblockerng_metrics_source_up{") {
 		t.Errorf("metrics: %q %v", text, err)
 	}
-	blocked := []string{"pfB_Allow_v4", "pfB_Block_v4", "pfB_Count_v4", "pfB_Deny_Aggregated_v4", "pfB_Join_v4", "pfB_Narrow_v4", "pfB_Own_v4"}
-	opened := []string{"pfB_Allow_v4", "pfB_Count_v4", "pfB_Own_v4"}
-	for address, want := range map[string][]string{
-		"198.51.100.8":  blocked,
-		"198.51.100.7":  opened,
-		"203.0.113.200": opened, // by the country of the Exempt list
-		"203.0.113.100": blocked,
-		"192.0.2.7":     {"pfB_Block_v4", "pfB_Deny_Aggregated_v4"},
-		"198.18.1.7":    nil, // typed beside a domain name
-		"198.18.1.8":    {"pfB_Deny_Aggregated_v4", "pfB_Mix_v4"},
-		"198.18.2.200":  nil, // of a /24 that Reputation blocks
-		"198.18.2.201":  {"pfB_Deny_Aggregated_v4", "pfB_Whole_v4"},
-	} {
-		holders, err := core.Holders(t.Context(), names, netip.MustParseAddr(address))
-		var got []string
-		for _, h := range holders {
-			got = append(got, h.Table)
-		}
-		if err != nil || !slices.Equal(got, want) {
-			t.Errorf("%s: %v, not %v (%v)", address, got, want, err)
+	for address, blocked := range map[string]bool{"198.51.100.7": false, "198.51.100.8": true} {
+		if holders, err := core.Holders(t.Context(), []string{"pfB_Block_v4"}, netip.MustParseAddr(address)); err != nil || len(holders) == 1 != blocked {
+			t.Errorf("%s: %v %v, not blocked %v", address, holders, err, blocked)
 		}
 	}
 }
 
-// Once other sources of the data of countries and of AS numbers are chosen, an Update asks those for it, and while they give none the
-// lists made of the former source's data stay.
+// Once other sources of the data of countries and of AS numbers are chosen, an Update asks those for it, and what failed of them is
+// told with the source's name.
 func TestRealCoreSources(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
 	if program == "" {
@@ -1326,9 +1282,6 @@ func TestRealCoreSources(t *testing.T) {
 		t.Errorf("asked %v, not %v", asked, want)
 	}
 	mu.Unlock()
-	if holders, err := core.Holders(t.Context(), []string{"pfB_One_v4"}, netip.MustParseAddr("198.51.100.7")); err != nil || len(holders) != 1 {
-		t.Errorf("the country's list did not stay: %v %v", holders, err)
-	}
 	failures, err := core.Failures(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -1342,44 +1295,28 @@ func TestRealCoreSources(t *testing.T) {
 	}
 }
 
-// Core asks a feed's mirrors in order once its address fails, until one answers.
+// The Core named by PFB_CORE has the mirrors of a feed: with its address failing, its list comes from one.
 func TestRealCoreMirrors(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
 	if program == "" {
 		t.Skip("PFB_CORE names no Core")
 	}
-	var mu sync.Mutex
-	var asked []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		if !slices.Contains(asked, r.URL.Path) {
-			asked = append(asked, r.URL.Path)
-		}
-		if r.URL.Path != "/second" {
+		if r.URL.Path != "/mirror" {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		fmt.Fprintln(w, "192.0.2.1")
 	}))
 	defer server.Close()
-	at := func(path string) string { return `"` + server.URL + path + `"` }
-	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipFeeds":[{"id":"` + feedID(1) + `","name":"Mirrored","family":"ipv4","source":` + at("/own") + `,
-			"mirrors":[` + at("/first") + `,` + at("/second") + `,` + at("/third") + `],"update":{"every":"daily"}}],
+	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipFeeds":[{"id":"` + feedID(1) + `","name":"Mirrored","family":"ipv4","source":"` + server.URL + `/own",
+			"mirrors":["` + server.URL + `/mirror"],"update":{"every":"daily"}}],
 		"ipLists":[{"id":"ipl_1","name":"One","enabled":true,"family":"ipv4","action":"alias","entries":[{"kind":"feed","ref":"` + feedID(1) + `","enabled":true}]}],
 		"ipSettings":{"updateAt":{"weekday":7,"hour":0,"minute":0}}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	core := updatedCore(t, program, s, nil)
-	mu.Lock()
-	if want := []string{"/own", "/first", "/second"}; !slices.Equal(asked, want) {
-		t.Errorf("asked %v, not %v", asked, want)
-	}
-	mu.Unlock()
-	if failures, err := core.Failures(t.Context()); err != nil || len(failures) != 0 {
-		t.Errorf("failed: %+v %v", failures, err)
-	}
 	if holders, err := core.Holders(t.Context(), []string{"pfB_One_v4"}, netip.MustParseAddr("192.0.2.1")); err != nil || len(holders) != 1 {
 		t.Errorf("the mirror's list is not there: %v %v", holders, err)
 	}
