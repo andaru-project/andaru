@@ -1,4 +1,4 @@
-import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, Input, MultiSelect, NativeSelect, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, Input, List, MultiSelect, NativeSelect, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
@@ -22,8 +22,13 @@ const maxHeaders = 16;
 const examples = {
   script: 'ip_pre_example.star', rsync: 'rsync://example.com/list.txt', ipv4: 'https://example.com/list.txt', ipv6: 'https://example.com/list6.txt', dns: 'https://example.com/domains.txt', header: '{key}', field: '{field}',
   textIPv4: '192.0.2.1\n192.0.2.0/24\n192.0.2.1-192.0.2.9\nexample.com', textIPv6: '2001:db8::1\n2001:db8::/32\nexample.com',
-  domains: 'ads.example.com\n.example.net', regex: '^ads?[0-9]*\\.', tlds: 'zip\nco.uk', dnsScript: 'dnsbl_pre_example.star',
+  domains: 'ads.example.com\n.example.net\n||example.org^', regex: '^ads?[0-9]*\\.', tlds: 'zip\nco.uk', dnsScript: 'dnsbl_pre_example.star',
 };
+
+// contentNotes are what else there is to know of the lines of a Custom List of names, as pfBlockerNG's own page says it.
+const contentNotes = (content: PfbContent) => (content === 'domains'
+  ? [t('pfb.dns.feed.content.domains.adblock'), t('pfb.dns.feed.content.domains.regex'), t('pfb.dns.feed.content.domains.psl'), t('pfb.dns.feed.content.domains.tlds'), t('pfb.dns.feed.content.domains.wildcard'), t('pfb.dns.feed.content.domains.header')]
+  : content === 'regex' ? [t('pfb.dns.feed.content.regex.lookaround'), t('pfb.dns.feed.content.regex.name'), t('pfb.dns.feed.content.regex.limits')] : []);
 
 interface PfbFeedEditorProps {
   api: ApiClient;
@@ -186,8 +191,16 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
                   onChange={(e) => change({ content: e.currentTarget.value as PfbContent })} />
               )}
               {custom ? (
-                <Textarea label={t('pfb.feed.text')} description={dns ? t(`pfb.dns.feed.content.${draft.content}.help`) : t('pfb.feed.textHelp', { family: familyName[draft.family] })} required classNames={mono} autosize minRows={6} maxRows={20} spellCheck={false}
-                  placeholder={dns ? examples[draft.content] : draft.family === 'ipv4' ? examples.textIPv4 : examples.textIPv6} value={draft.text} error={err('text')} onChange={(e) => change({ text: e.currentTarget.value })} />
+                <>
+                  <Textarea label={t('pfb.feed.text')} description={dns ? t(`pfb.dns.feed.content.${draft.content}.help`) : t('pfb.feed.textHelp', { family: familyName[draft.family] })} required classNames={mono} autosize minRows={6} maxRows={20} spellCheck={false}
+                    placeholder={dns ? examples[draft.content] : draft.family === 'ipv4' ? examples.textIPv4 : examples.textIPv6} value={draft.text} error={err('text')} onChange={(e) => change({ text: e.currentTarget.value })} />
+                  {dns && contentNotes(draft.content).length > 0 && (
+                    <Text component="details" size="sm" c="dimmed">
+                      <summary>{t('pfb.dns.feed.content.more')}</summary>
+                      <List size="sm" mt={4} spacing={2}>{contentNotes(draft.content).map((note) => <List.Item key={note}>{note}</List.Item>)}</List>
+                    </Text>
+                  )}
+                </>
               ) : (
                 <SourceFields readOnly={readOnly} locked={locked} unsure={unsure} feed={draft} errors={errors} credentials={ownCredentials} onChange={change} onNewCredentials={() => setAdding('credentials')} />
               )}

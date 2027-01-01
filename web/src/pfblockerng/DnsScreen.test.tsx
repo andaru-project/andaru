@@ -110,7 +110,7 @@ describe('the DNS page of pfBlockerNG', () => {
     fireEvent.click(editor.getByRole('combobox', { name: 'Choose a feed' }));
     expect(await screen.findByRole('option', { name: 'Twin (Twin_B)' })).toBeInTheDocument();
     expect(editor.getByRole('combobox', { name: 'Action of Good Names' })).toHaveValue('permit');
-    expect(actions(editor, 'Bad Names')).toEqual(['Block', 'Allow']);
+    expect(actions(editor, 'Bad Names')).toEqual(['Deny', 'Permit']);
     fireEvent.click(editor.getByRole('button', { name: 'Add group' }));
     await waitFor(() => expect(operations(mock)).toHaveLength(1));
     const written = operations(mock)[0]!;
@@ -125,9 +125,9 @@ describe('the DNS page of pfBlockerNG', () => {
     routes({ '/api/v1/config/pfblockerng/dnsLists': ordered({ ...mine, entries: [entry('f-typed', 'noAaaa'), entry('f-regex'), entry('f-ads')] }) });
     renderDns();
     const editor = await editorOf('Edit group 1, Mine');
-    expect(actions(editor, 'Own')).toEqual(['Block', 'Allow', 'No AAAA']);
-    expect(actions(editor, 'Patterns')).toEqual(['Block', 'Allow']);
-    expect(actions(editor, 'AdList')).toEqual(['Block', 'Allow']);
+    expect(actions(editor, 'Own')).toEqual(['Deny', 'Permit', 'No AAAA']);
+    expect(actions(editor, 'Patterns')).toEqual(['Deny', 'Permit']);
+    expect(actions(editor, 'AdList')).toEqual(['Deny', 'Permit']);
   });
 
   it('refuses an enabled group with nothing on, and a name that Core does not take', async () => {
@@ -158,8 +158,8 @@ describe('the DNS page of pfBlockerNG', () => {
     fireEvent.click(editor.getByRole('button', { name: 'Add Custom List' }));
     const feed = within(await screen.findByRole('dialog', { name: /Custom List/ }));
     fireEvent.change(feed.getByLabelText(/^Name/), { target: { value: 'Zones' } });
-    fireEvent.change(feed.getByLabelText('What the lines are'), { target: { value: 'tlds' } });
-    fireEvent.change(feed.getByLabelText(/^Content/), { target: { value: 'zip' } });
+    fireEvent.change(feed.getByLabelText('Content type'), { target: { value: 'tlds' } });
+    fireEvent.change(feed.getByLabelText(/^Content(?! type)/), { target: { value: 'zip' } });
     fireEvent.click(feed.getByRole('button', { name: 'Save feed' }));
     await waitFor(() => expect(operations(mock)).toHaveLength(1));
     const { id, ...value } = operations(mock)[0]![0]!.value as { id: string };

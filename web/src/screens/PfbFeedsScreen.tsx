@@ -271,7 +271,6 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                       <Group gap="xs" wrap="wrap">
                         {known ? <FeedName feed={known} title={title} shortName={f.name} feeds={catalog?.[family] ?? []}>{title}</FeedName> : <Text size="sm" fw={600} ff="monospace">{title}</Text>}
                         {known?.discontinued && <Badge size="xs" variant="light" color="orange">{t('pfb.feeds.discontinued')}</Badge>}
-                        {failed && <Badge className="narrow-only" size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>}
                         <Badge size="xs" variant="light" color="gray">{t(`pfb.feeds.kind.${k}`)}</Badge>
                       </Group>
                       {f.description && <Text size="xs" c="dimmed">{f.description}</Text>}

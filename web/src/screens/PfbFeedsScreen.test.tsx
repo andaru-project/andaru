@@ -350,12 +350,10 @@ describe('PfbFeedsScreen', () => {
     expect(within(table).getAllByRole('row').slice(1).map((row) => row.querySelector('.mantine-Text-root')!.textContent.trim())).toEqual(['isc', 'names', 'own', 'typed', 'version']);
     await waitFor(() => expect(rowOf(table, 'isc').textContent).toContain('DailyLast checked 2026-12-21 08:00'));
     expect(rowOf(table, 'isc').textContent).toContain('MineOffGroup offWithoutFeed off');
-    // The state stands beside the name on a phone too, where the styles show it.
-    expect(within(rowOf(table, 'own')).getAllByText('Failed').map((b) => b.closest('.narrow-only') !== null)).toEqual([true, false]);
     // A list has any name, so it stands on a line of its own.
     expect(within(rowOf(table, 'isc')).getByRole('button', { name: 'Open group Mine' }).closest('td')).not.toHaveClass('beside');
     expect(within(rowOf(table, 'own')).getByText('In no group')).toBeInTheDocument();
-    expect(rowOf(table, 'own').textContent).toMatch(/ownFailedOwn feedDownload onceNo certificate checkFailed.*2026-12-20.*The name of the server did not resolve\.In no group/);
+    expect(rowOf(table, 'own').textContent).toMatch(/ownOwn feedDownload onceNo certificate checkFailed.*2026-12-20.*The name of the server did not resolve\.In no group/);
     expect(within(rowOf(table, 'own')).getByRole('link', { name: 'pfBlockerNG › Update' })).toHaveAttribute('href', '/pfblockerng/update');
     expect(rowOf(table, 'version').textContent).toContain('Own versionDailyNo certificate checkTLS 1.0 and 1.1 allowed');
     // What it says of the feed has the width of a phone, so its lists are not beside it.

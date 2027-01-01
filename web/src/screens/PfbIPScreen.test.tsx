@@ -85,8 +85,7 @@ describe('PfbIPScreen', () => {
     await screen.findByText('Drop', { selector: 'p' });
     const actions = [['Drop', 'Deny'], ['Fresh', 'Permit'], ['Later', 'Match'], ['Spare', 'Exempt'], ['Mine', 'Alias']];
     expect(actions.map(([name, action]) => badgeColor(within(cell(rowOf(name), 'Action')).getByText(action)))).toEqual(actions.map(() => 'gray'));
-    // Once in the state, and once beside the name, where the styles show it on a phone only.
-    expect((await within(rowOf('Drop')).findAllByText('Failed')).map((b) => [b.closest('td')!.dataset.label, badgeColor(b), b.closest('.narrow-only') !== null])).toEqual([['Name', 'red', true], ['State', 'red', false]]);
+    expect((await within(rowOf('Drop')).findAllByText('Failed')).map((b) => [b.closest('td')!.dataset.label, badgeColor(b)])).toEqual([['State', 'red']]);
     expect(within(rowOf('Fresh')).queryByText('Failed')).toBeNull();
     // A list that is off shares the feed that failed, and its state says only that it is off.
     expect(within(rowOf('Resting')).queryByText('Failed')).toBeNull();

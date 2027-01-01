@@ -1,11 +1,11 @@
 import { DndContext } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { ActionIcon, Alert, Badge, Button, Group, ScrollArea, Stack, Switch, Table, Text, Title } from '@mantine/core';
+import { ActionIcon, Alert, Button, Group, ScrollArea, Stack, Switch, Table, Text, Title } from '@mantine/core';
 import { useCallback, useState } from 'react';
 import type { ApiClient } from '../api';
 import { t } from '../i18n';
-import { listFailures, type PfbCredentials, type PfbFeed, type PfbScript, type PfbStatus } from '../pfblockerng';
+import { type PfbCredentials, type PfbFeed, type PfbScript, type PfbStatus } from '../pfblockerng';
 import { Loaded } from '../screens/Loaded';
 import { EditMark, Grip } from '../screens/Marks';
 import { DeleteModal } from '../screens/PfbScriptsCredentials';
@@ -46,7 +46,6 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
       <Table.Td data-label={t('common.name')} data-column="name">
         <Group gap="xs">
           <Text size="sm" fw={600} ff="monospace">{list.name}</Text>
-          {list.enabled && listFailures(status, list).length > 0 && <Badge className="narrow-only" size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>}
         </Group>
         {list.description && <Text size="xs" c="dimmed">{list.description}</Text>}
       </Table.Td>

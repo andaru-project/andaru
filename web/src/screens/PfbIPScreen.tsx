@@ -10,9 +10,9 @@ import { ApiClient } from '../api';
 import { newer } from '../changes';
 import { engineText, locale, t } from '../i18n';
 import {
-  countryDataFailure, listFailures, limitOptions, combinedEntries, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings,
-  pfbPlaces, secretPayload, type PfbClass, type PfbCredentials, type PfbReputation, type PfbFamily, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus, missingCountryAccess,
-  pfbASNSources, pfbCountrySources, sourceName, type PfbASNSource, type PfbSource,
+  countryDataFailure, limitOptions, combinedEntries, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbPlaces,
+  secretPayload, type PfbClass, type PfbCredentials, type PfbReputation, type PfbFamily, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus, missingCountryAccess, pfbASNSources,
+  pfbCountrySources, sourceName, type PfbASNSource, type PfbSource,
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { FirewallCounters, OrderedList, SavedObject, SecretView, Session, Snapshot } from '../types';
@@ -88,7 +88,6 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
       <Table.Td data-label={t('common.name')} data-column="name">
         <Group gap="xs">
           <Text size="sm" fw={600} ff="monospace">{list.name}</Text>
-          {list.enabled && listFailures(status, list).length > 0 && <Badge className="narrow-only" size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>}
         </Group>
         {list.description && <Text size="xs" c="dimmed">{list.description}</Text>}
       </Table.Td>

@@ -599,12 +599,6 @@ path.traffic-sent {
   }
 }
 
-@media not all and (max-width: 37.4375em) {
-  .narrow-only {
-    display: none;
-  }
-}
-
 /* Below 600px a table row becomes a block, one labelled field per line, or a few lines with `compact`. The header row stays for assistive
    technology, out of sight. Dialogs take the whole screen. */
 @media (max-width: 37.4375em) {
