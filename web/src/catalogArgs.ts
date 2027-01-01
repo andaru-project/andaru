@@ -4945,6 +4945,7 @@ export interface CatalogArgs {
   "schedules.editor.start": Record<never, never>;
   "schedules.editor.timeRequired": Record<never, never>;
   "schedules.editor.timesNumber": { number: string | number };
+  "schedules.editor.zone": { zone: string | number };
   "schedules.empty.add": Record<never, never>;
   "schedules.empty.readOnly": Record<never, never>;
   "schedules.empty.title": Record<never, never>;
