@@ -327,7 +327,7 @@ describe('the DNS settings', () => {
     fireEvent.change(screen.getByLabelText('Allowed TLDs'), { target: { value: 'com\n.Org # ours\nco.uk\ncom\n' } });
     save();
     await waitFor(() => expect(written(mock)).toHaveLength(1));
-    expect(written(mock)[0]).toEqual({ ...dnsDefaults, tldAllow: true, tlds: ['com', 'org', 'co.uk'] });
+    expect(written(mock)[0]).toEqual({ ...dnsDefaults, wildcardExclusions: [], tldAllow: true, tlds: ['com', 'org', 'co.uk'] });
     expect(new Headers(mock.mock.calls.find(([, init]) => init?.method === 'PUT')![1]!.headers).get('If-Match')).toBe('"pfblockerng.dnsSettings.0"');
     expect(await screen.findByText('Saved')).toBeInTheDocument();
   });
@@ -346,6 +346,19 @@ describe('the DNS settings', () => {
     save();
     await waitFor(() => expect(written(mock)).toHaveLength(1));
     expect(written(mock)[0]).toEqual({ ...dnsDefaults, safeSearch: true, wildcardExclusions: ['a.example'], tlds: ['zip'], top1mTlds: ['com'], dohServers: ['dns.example'], top1mSource: 'cloudflare', cloudflareToken: {} });
+  });
+
+  it('takes exclusions with Wildcard Blocking off, as they narrow Adblock rules too', async () => {
+    const mock = routes(stored({ wildcard: false }));
+    await openSettings();
+    const field = screen.getByLabelText('Wildcard Blocking Exclusions');
+    fireEvent.change(field, { target: { value: 'not a name' } });
+    save();
+    expect(await screen.findByText(/^not a name /)).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: 'example.com\ncom' } });
+    save();
+    await waitFor(() => expect(written(mock)).toHaveLength(1));
+    expect(written(mock)[0]).toMatchObject({ wildcard: false, wildcardExclusions: ['example.com', 'com'] });
   });
 
   it('says why it has no list of servers', async () => {

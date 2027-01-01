@@ -63,7 +63,7 @@ export function DnsSettingsForm({ api, loaded, readSeq, canWrite, shown, onRefus
       if (wrong) found.set(key, t(pattern === oneLabel ? 'pfb.dns.settings.check.tld' : 'pfb.dns.settings.check.name', { name: wrong }));
       else if (on && empty && all.length === 0) found.set(key, empty);
     };
-    names('wildcardExclusions', draft.wildcard, domainName);
+    names('wildcardExclusions', true, domainName);
     names('top1mTlds', draft.top1m, oneLabel, t('pfb.dns.settings.check.tlds'));
     names('tlds', draft.tldAllow, domainName, t('pfb.dns.settings.check.tlds'));
     const count = Number(draft.top1mCount);
@@ -76,7 +76,7 @@ export function DnsSettingsForm({ api, loaded, readSeq, canWrite, shown, onRefus
     // What is hidden is no change: it stays as it was saved, and the form says itself what the engine has against it.
     return {
       ...rest,
-      ...(draft.wildcard ? { wildcardExclusions: namesIn(wildcardExclusions) } : {}),
+      wildcardExclusions: namesIn(wildcardExclusions),
       ...(draft.tldAllow ? { tlds: namesIn(tlds) } : {}),
       ...(draft.idn === 'confusable' ? { idnMalicious, idnSuspicious } : {}),
       ...(draft.blockDoh ? { dohServers } : {}),
@@ -99,7 +99,8 @@ export function DnsSettingsForm({ api, loaded, readSeq, canWrite, shown, onRefus
         <Section title={t('pfb.dns.settings.groups')}>
           <NativeSelect label={t('pfb.dns.response')} w="fit-content" maw="100%" data={responses.map((v) => ({ value: v, label: t(`pfb.dns.response.${v}`) }))} value={draft.response} error={err('response')} onChange={(e) => patch({ response: e.currentTarget.value as PfbResponse })} />
           <Toggle readOnly={readOnly} label={t('pfb.dns.settings.wildcard')} description={t('pfb.dns.settings.wildcard.help')} checked={draft.wildcard} error={err('wildcard')} onChange={(wildcard) => patch({ wildcard })} />
-          {draft.wildcard && area('wildcardExclusions', t('pfb.dns.settings.wildcardExclusions'), t('pfb.dns.settings.wildcardExclusions.help'))}
+          {/* Not hidden with the switch off: these narrow Adblock rules either way. */}
+          {area('wildcardExclusions', t('pfb.dns.settings.wildcardExclusions'), t('pfb.dns.settings.wildcardExclusions.help'))}
           <Toggle readOnly={readOnly} label={t('pfb.dns.settings.cname')} description={t('pfb.dns.settings.cname.help')} checked={draft.cnameValidation} error={err('cnameValidation')} onChange={(cnameValidation) => patch({ cnameValidation })} />
           <NativeSelect label={t('pfb.dns.settings.categories')} description={t('pfb.dns.settings.categories.help')} w="fit-content" maw="100%" data={pfbEvery.map((v) => ({ value: v, label: t(`pfb.every.${v}`) }))} value={draft.categories} error={err('categories')}
             onChange={(e) => patch({ categories: e.currentTarget.value as PfbEvery })} />
