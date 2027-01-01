@@ -286,6 +286,11 @@ func (f *fakeVerbs) FillAliases(context.Context) error {
 	return f.err
 }
 
+func (f *fakeVerbs) FillSchedules(context.Context) error {
+	f.calls = append(f.calls, "schedules")
+	return f.err
+}
+
 func (f *fakeVerbs) FillLists(context.Context) error {
 	f.calls = append(f.calls, "lists")
 	return f.err
@@ -347,7 +352,7 @@ func TestRealizeVerbsDuringATrial(t *testing.T) {
 		"update-check": refuses, "update-stage": refuses, "update-rollback": refuses, "update-reboot": refuses, "factory-reset": refuses, "factory-reset-cleanup": refuses,
 		"wg-status": reads, "ipsec-status": reads, "openvpn-status": reads, "upnp-status": reads, "rule-counters": reads, "addon-log": reads, "upnp-ready": reads,
 		"activate": asked, "confirm": asked, "set-hostname": asked, "addon-stage": asked, "addon-ctl": asked, "ipsec-ctl": asked, "upnp-ctl": asked, "openvpn-ctl": asked,
-		"rollback": goesOn, "boot": goesOn, "leases": goesOn, "prefixes": goesOn, "aliases": goesOn, "lists": goesOn, "lists-follow": goesOn, "addons-release-hold": goesOn,
+		"rollback": goesOn, "boot": goesOn, "leases": goesOn, "prefixes": goesOn, "aliases": goesOn, "schedules": goesOn, "lists": goesOn, "lists-follow": goesOn, "addons-release-hold": goesOn,
 		"addon-unstage": goesOn, "addon-bus-tokens": goesOn, "addon-event": goesOn, "addon-catalog-fetch": goesOn, "cert-sync": goesOn, "rule-counters-save": goesOn,
 		"acme-http01-open": goesOn, "acme-http01-close": goesOn, "console-password": goesOn,
 		"update-trial": trial, "update-baseline": trial,
@@ -381,6 +386,7 @@ func TestRealizeExitCodes(t *testing.T) {
 		// A failed lease sync shows on its unit; the path unit runs it again at the next lease event.
 		{[]string{"leases"}, errors.New("Kea not answering"), "leases", 1},
 		{[]string{"aliases"}, nil, "aliases", 0},
+		{[]string{"schedules"}, nil, "schedules", 0},
 		{[]string{"lists"}, nil, "lists", 0},
 		{[]string{"lists-follow", "7"}, nil, "lists-follow 7", 0},
 		{[]string{"addons-release-hold"}, nil, "addons-release-hold", 0},

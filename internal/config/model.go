@@ -222,6 +222,10 @@ type rule struct {
 	To      ruleSide `json:"to"`
 	Ports   []string `json:"ports"`
 	Log     bool     `json:"log"`
+	// Schedule is the Schedule the rule follows, always on without one. CutConnections says whether its connections end
+	// when it starts to refuse or stops to accept; they do when it is left out.
+	Schedule       string `json:"schedule,omitempty"`
+	CutConnections *bool  `json:"cutConnections,omitempty"`
 }
 
 // toFirewall reports that the rule's destination is the box, so it belongs to the input chain.

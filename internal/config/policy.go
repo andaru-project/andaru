@@ -60,6 +60,7 @@ const (
 	policyRefreshInvalid                msg.Key = "config.policy.refreshInvalid"
 	policyRuleLeftOutLimit              msg.Key = "config.policy.ruleLeftOutLimit"
 	policyRuleTooLarge                  msg.Key = "config.policy.ruleTooLarge"
+	policyScheduleMissing               msg.Key = "config.policy.scheduleMissing"
 	policySegmentMissing                msg.Key = "config.policy.segmentMissing"
 	policySegmentInManagementZone       msg.Key = "config.policy.segmentInManagementZone"
 	policyUplinkInManagementZone        msg.Key = "config.policy.uplinkInManagementZone"
@@ -399,6 +400,9 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 		}
 		ruleIDs[r.ID] = true
 		checkRule(p, r, bad)
+		if r.Schedule != "" && !slices.ContainsFunc(d.Schedules, func(s schedule) bool { return s.ID == r.Schedule }) {
+			bad(p+"/schedule", msg.New(policyScheduleMissing))
+		}
 	}
 	validatePfBlockerNG(d, checkRule, bad)
 
