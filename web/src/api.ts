@@ -1052,7 +1052,11 @@ export class ApiClient {
 
   // Evaluates a hypothetical packet or domain in the engine using fwsim and pfBlockerNG Core. Saves nothing.
   simulateTraffic(req: TrafficSimulateRequest) {
-    return this.request<TrafficSimulateResponse>('/api/v1/traffic/simulate', { method: 'POST', body: JSON.stringify(req) }, true);
+    return this.request<TrafficSimulateResponse>('/api/v1/traffic/simulate', {
+      method: 'POST',
+      body: JSON.stringify(req),
+      signal: AbortSignal.timeout(readTimeoutMilliseconds),
+    }, true);
   }
 
   // Answers every question of the head the questions came from and saves the result.

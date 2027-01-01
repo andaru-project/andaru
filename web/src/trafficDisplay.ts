@@ -132,8 +132,13 @@ export function refDisplay(ref: TrafficObjectRef, chain: TrafficChain, isFirewal
       return { label: t('traffic.ref.outbound'), to: '/firewall/nat' };
     case 'nat.reflection':
       return { label: t('traffic.ref.reflection'), to: '/firewall/nat' };
-    case 'pfblockerng.ipLists':
-      return { label: t('traffic.ref.pfbIpList', { name }), to: '/pfblockerng/ip' };
+    case 'pfblockerng.ipLists': {
+      const fam = ref.kind === 'ipv4' || ref.kind === 'ipv6' ? ref.kind : '';
+      const query = fam && ref.id && !ref.id.startsWith('combined:')
+        ? `?family=${fam}&list=${encodeURIComponent(ref.id)}`
+        : (fam ? `?family=${fam}` : '');
+      return { label: t('traffic.ref.pfbIpList', { name }), to: `/pfblockerng/ip${query}` };
+    }
     case 'pfblockerng.crowdsec':
       return { label: t('traffic.ref.crowdsec'), to: '/pfblockerng/ip?tab=crowdsec' };
     case 'routes':

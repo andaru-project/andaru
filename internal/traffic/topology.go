@@ -66,14 +66,18 @@ type ruleMeta struct {
 	afterUserRules bool
 }
 
+type scheduleEval struct {
+	active bool
+	name   string
+	tzErr  bool
+}
+
 type skippedScheduledRule struct {
 	index    int
-	number   int
-	name     string
+	fam      uint8
 	schedule string
 	tzErr    bool
 	isInput  bool
-	rules    []fwsim.Rule
 }
 
 type localOwner struct {
@@ -130,6 +134,7 @@ type simContext struct {
 	pfbByID    map[string]map[uint8]string // listID or combined:<class> -> family -> tableName
 	pfbByTable map[string]pfbSetSpec
 
+	scheduleCache    map[string]scheduleEval
 	skippedScheduled []skippedScheduledRule
 
 	linksByID    map[string]savedLink

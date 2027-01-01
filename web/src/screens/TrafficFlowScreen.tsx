@@ -29,7 +29,9 @@ const mono = { input: 'mono-input' };
 
 const protocols: TrafficProtocol[] = ['tcp', 'udp', 'icmp', 'icmpv6'];
 
-const domainOverrideVerdictCodes = new Set(['verdict.dnsBlocked']);
+function hasSelectableTargets(simulation: TrafficSimulateResponse): boolean {
+  return simulation.verdictCode !== 'label.dnsBlocked' && Boolean(simulation.targets && simulation.targets.length > 1);
+}
 
 interface LoadedContext {
   saved: Snapshot;
@@ -133,7 +135,7 @@ function FlowStepCard({ item, index }: { item: RenderedStep; index: number }) {
 function VerdictSummaryCard({ completed, isMultiTarget }: { completed: CompletedSimulation; isMultiTarget: boolean }) {
   const { response: simulation, versionLabel } = completed;
   const lastOverallStep = simulation.steps.at(-1);
-  const overallDecided = simulation.decidedBy
+  const overallDecided = simulation.decidedBy && (!isMultiTarget || simulation.verdict === 'unknown' || simulation.decidedBy.collection === 'dns')
     ? refDisplay(simulation.decidedBy, simulation.chain, simulation.chain === 'input')
     : undefined;
   const overallUnknownReason = simulation.verdict === 'unknown' && lastOverallStep?.stage === 'verdict'
@@ -186,29 +188,14 @@ function SimulationDetails({
   selectedTarget: string;
   onSelectTarget(address: string): void;
 }) {
-  const targets = simulation.targets && simulation.targets.length > 1 ? simulation.targets : null;
+  const targets = hasSelectableTargets(simulation) ? simulation.targets! : null;
   const activeTarget = targets
     ? targets.find((item) => item.address === selectedTarget) ?? targets[0]
     : null;
 
-  const lastOverallStep = simulation.steps.at(-1);
-  const domainOverrideVerdict = lastOverallStep?.stage === 'verdict' && domainOverrideVerdictCodes.has(lastOverallStep.code)
-    ? lastOverallStep
-    : null;
-
-  let displayedSteps: TrafficStep[];
-  if (activeTarget) {
-    const dnsSteps = simulation.steps.filter((s) => s.stage === 'dns');
-    const targetSteps = domainOverrideVerdict
-      ? [
-          ...(activeTarget.steps.at(-1)?.stage === 'verdict' ? activeTarget.steps.slice(0, -1) : activeTarget.steps),
-          domainOverrideVerdict,
-        ]
-      : activeTarget.steps;
-    displayedSteps = [...dnsSteps, ...targetSteps];
-  } else {
-    displayedSteps = simulation.steps;
-  }
+  const displayedSteps: TrafficStep[] = activeTarget
+    ? [...simulation.steps.filter((s) => s.stage === 'dns'), ...activeTarget.steps]
+    : simulation.steps;
 
   const displayedChain: TrafficChain = activeTarget ? activeTarget.chain : simulation.chain;
 
@@ -384,6 +371,11 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
     : null;
   const activeVersionLabel = data ? versionLabelFor(data, effectiveSource) : '';
 
+  const invalidateInFlight = useCallback(() => {
+    requestSeq.current += 1;
+    setSubmitting(false);
+  }, []);
+
   const clearResult = useCallback(() => {
     requestSeq.current += 1;
     setSubmitting(false);
@@ -395,7 +387,7 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
     setErrors(new Map());
   }, []);
 
-  const runSimulation = useCallback(async (mode: TrafficMode, body: Omit<TrafficSimulateRequest, 'mode'>, label: string) => {
+  const runSimulation = useCallback(async (mode: TrafficMode, body: Omit<TrafficSimulateRequest, 'mode'>) => {
     const seq = ++requestSeq.current;
     setSubmitting(true);
     setCompleted(null);
@@ -406,10 +398,12 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
       if (requestSeq.current !== seq) return;
       const evaluatedLabel = result.version
         ? t(result.mode === 'live' ? 'traffic.source.live' : 'traffic.source.saved', { version: result.version })
-        : label;
+        : t(result.mode === 'live' ? 'traffic.source.liveCurrent' : 'traffic.source.savedCurrent');
       setErrors(new Map());
       setCompleted({ response: result, versionLabel: evaluatedLabel });
-      const primaryTarget = result.targets?.find((item) => item.originalTuple === result.originalTuple) ?? result.targets?.[0];
+      const primaryTarget = hasSelectableTargets(result)
+        ? (result.targets?.find((item) => item.originalTuple === result.originalTuple) ?? result.targets?.[0])
+        : undefined;
       setSelectedTarget(primaryTarget ? primaryTarget.address : '');
     } catch (error) {
       if (requestSeq.current !== seq) return;
@@ -458,7 +452,7 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
       setProbeStaleInSource(true);
       return;
     }
-    void runSimulation(next, submittedRequest, versionLabelFor(data, next));
+    void runSimulation(next, submittedRequest);
   }
 
   const isPortProtocol = protocol === 'tcp' || protocol === 'udp';
@@ -507,7 +501,7 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
               resolveUpstream: true,
             };
             setSubmittedRequest(body);
-            void runSimulation(effectiveSource, body, activeVersionLabel);
+            void runSimulation(effectiveSource, body);
           }
 
           let sourceLabel = activeVersionLabel;
@@ -572,7 +566,10 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
                             </Group>
                           );
                         }}
-                        onChange={(value) => setIngressSegmentId(value ?? '')}
+                        onChange={(value) => {
+                          invalidateInFlight();
+                          setIngressSegmentId(value ?? '');
+                        }}
                       />
                       <NativeSelect
                         label={t('traffic.form.protocol')}
@@ -580,6 +577,7 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
                         value={protocol}
                         error={errors.get('protocol')}
                         onChange={(event) => {
+                          invalidateInFlight();
                           const next = event.currentTarget.value as TrafficProtocol;
                           protocolRef.current = next;
                           setProtocol(next);
@@ -596,7 +594,10 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
                         required
                         value={srcIp}
                         error={errors.get('srcIp')}
-                        onChange={(event) => setSrcIp(event.currentTarget.value)}
+                        onChange={(event) => {
+                          invalidateInFlight();
+                          setSrcIp(event.currentTarget.value);
+                        }}
                       />
                       {isPortProtocol ? (
                         <TextInput
@@ -607,7 +608,10 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
                           inputMode="numeric"
                           value={srcPort}
                           error={errors.get('srcPort')}
-                          onChange={(event) => setSrcPort(event.currentTarget.value)}
+                          onChange={(event) => {
+                            invalidateInFlight();
+                            setSrcPort(event.currentTarget.value);
+                          }}
                         />
                       ) : (
                         <TextInput
@@ -617,7 +621,10 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
                           placeholder={t('traffic.form.icmpType.placeholder')}
                           value={icmpType}
                           error={errors.get('icmpType')}
-                          onChange={(event) => setIcmpType(event.currentTarget.value)}
+                          onChange={(event) => {
+                            invalidateInFlight();
+                            setIcmpType(event.currentTarget.value);
+                          }}
                         />
                       )}
                     </div>
@@ -631,7 +638,10 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
                         required
                         value={destination}
                         error={errors.get('destination')}
-                        onChange={(event) => setDestination(event.currentTarget.value)}
+                        onChange={(event) => {
+                          invalidateInFlight();
+                          setDestination(event.currentTarget.value);
+                        }}
                       />
                       {isPortProtocol && (
                         <TextInput
@@ -642,7 +652,10 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
                           required
                           value={dstPort}
                           error={errors.get('dstPort')}
-                          onChange={(event) => setDstPort(event.currentTarget.value)}
+                          onChange={(event) => {
+                            invalidateInFlight();
+                            setDstPort(event.currentTarget.value);
+                          }}
                         />
                       )}
                     </div>
@@ -675,7 +688,7 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
                 {completed && (
                   <VerdictSummaryCard
                     completed={completed}
-                    isMultiTarget={Boolean(completed.response.targets && completed.response.targets.length > 1)}
+                    isMultiTarget={hasSelectableTargets(completed.response)}
                   />
                 )}
               </div>

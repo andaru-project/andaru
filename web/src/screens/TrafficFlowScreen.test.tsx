@@ -455,11 +455,13 @@ describe('TrafficFlowScreen', () => {
     expect(screen.getByText(/Cannot confirm verdict because only the first 16 resolved addresses were traced/i)).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Flow diagram' })).toHaveTextContent('Traffic is forwarded out WAN.');
 
-    // Multi-target domain with verdict.dnsBlocked overrides the verdict step so the diagram never claims traffic is forwarded.
+    // Multi-target domain with verdict.dnsBlocked hides withheld targets so the UI never shows them as Resolved/Allowed.
     await user.clear(dstInput);
     await user.type(dstInput, 'ads.example');
     await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
     expect(await screen.findByText('Blocked by DNS')).toBeInTheDocument();
+    expect(screen.queryByText(/Resolved addresses/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Allowed')).not.toBeInTheDocument();
     const blockedDiagram = screen.getByRole('region', { name: 'Flow diagram' });
     expect(blockedDiagram).toHaveTextContent('pfB-DNS would block ads.example.');
     expect(blockedDiagram).not.toHaveTextContent('Traffic is forwarded out WAN.');
@@ -540,6 +542,52 @@ describe('TrafficFlowScreen', () => {
     expect(screen.getByText('Allowed')).toBeInTheDocument();
     expect(screen.queryByText('Dropped')).not.toBeInTheDocument();
     expect(screen.getByText('Evaluated against Saved (v6)')).toBeInTheDocument();
+
+    // Live response without version (standby) uses unversioned label rather than cached Live (v4).
+    await user.click(screen.getByRole('radio', { name: 'Live (v4)' }));
+    await waitFor(() => expect(pending).toHaveLength(4));
+    pending[3](jsonResponse(200, { ...droppedLiveResponse, version: undefined }));
+    expect(await screen.findByText('Dropped')).toBeInTheDocument();
+    expect(screen.getByText('Evaluated against Live configuration')).toBeInTheDocument();
+
+    // Editing a field while a request is pending invalidates a delayed 422 for the previous draft.
+    const srcInput = screen.getByLabelText(/^Source address/);
+    await user.clear(srcInput);
+    await user.type(srcInput, 'bad');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    await waitFor(() => expect(pending).toHaveLength(5));
+    await user.clear(srcInput);
+    await user.type(srcInput, '192.168.1.50');
+
+    let mark422Read!: () => void;
+    const err422Read = new Promise<void>((resolve) => {
+      mark422Read = resolve;
+    });
+    const stale422 = jsonResponse(422, {
+      error: {
+        code: 'VALIDATION_FAILED',
+        message: 'Traffic simulation request is not valid.',
+        details: [{ path: '/srcIp', message: 'Enter a valid IPv4 or IPv6 source address.', key: 'api.traffic.field.srcIp' }],
+      },
+    });
+    const origErrText = stale422.text.bind(stale422);
+    stale422.text = async () => {
+      const text = await origErrText();
+      mark422Read();
+      return text;
+    };
+    const origErrJson = stale422.json.bind(stale422);
+    stale422.json = async () => {
+      const value: unknown = await origErrJson();
+      mark422Read();
+      return value;
+    };
+    pending[4](stale422);
+    await act(async () => {
+      await err422Read;
+      await Promise.resolve();
+    });
+    expect(screen.queryByText('Enter a valid IPv4 or IPv6 source address.')).not.toBeInTheDocument();
   });
 
   it('shows empty-config prompt, hidden-field 422 alert, API errors, and propagates 401 session loss on load and submit', async () => {

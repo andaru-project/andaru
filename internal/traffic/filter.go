@@ -458,11 +458,16 @@ func (sc *simContext) buildPfbRules(fam uint8, inbound, outbound, allowPermit bo
 
 			id := "pfb:" + s.ID + ":" + side.direction
 			collection := "pfblockerng.ipLists"
+			kind := ""
 			if s.ID == pfblockerng.CrowdSecID {
 				collection = "pfblockerng.crowdsec"
+			} else if s.Family == 6 {
+				kind = "ipv6"
+			} else {
+				kind = "ipv4"
 			}
 			sc.meta[id] = ruleMeta{
-				ref:          &ObjectRef{Collection: collection, ID: s.ID, Name: s.Name},
+				ref:          &ObjectRef{Collection: collection, ID: s.ID, Name: s.Name, Kind: kind},
 				pfbTable:     s.Table,
 				pfbListName:  s.Name,
 				pfbDirection: side.direction,
@@ -500,11 +505,18 @@ func (sc *simContext) buildPfbRules(fam uint8, inbound, outbound, allowPermit bo
 }
 
 // scheduleState reports whether a rule's Schedule ("" for none) applies now, its display name,
-// and whether the configured time zone failed to load.
-func (sc *simContext) scheduleState(id string) (active bool, name string, tzErr bool) {
+// and whether the configured time zone failed to load. Results are cached per schedule ID.
+func (sc *simContext) scheduleState(id string) scheduleEval {
 	if id == "" {
-		return true, "", false
+		return scheduleEval{active: true}
 	}
+	if sc.scheduleCache == nil {
+		sc.scheduleCache = make(map[string]scheduleEval)
+	}
+	if cached, ok := sc.scheduleCache[id]; ok {
+		return cached
+	}
+	res := scheduleEval{active: false, name: id}
 	for _, s := range sc.d.Schedules {
 		if s.ID != id {
 			continue
@@ -519,9 +531,34 @@ func (sc *simContext) scheduleState(id string) (active bool, name string, tzErr 
 		}
 		// Without a time zone that reads, the filter does not apply the rule either.
 		ok, err := generation.ScheduleActive(strings.Join(ranges, " "), cmp.Or(sc.d.Clock.TimeZone, "UTC"), sc.in.Now)
-		return ok, cmp.Or(s.Name, s.ID), err != nil
+		res = scheduleEval{active: ok, name: cmp.Or(s.Name, s.ID), tzErr: err != nil}
+		break
 	}
-	return false, id, false
+	sc.scheduleCache[id] = res
+	return res
+}
+
+func (sc *simContext) userRuleMatch(r firewallRule, fam uint8, isInput bool) (fwsim.Match, bool) {
+	srcConds, srcOK := sc.addrConds(r.From.Addresses, r.From.Not, fam)
+	if !srcOK {
+		return fwsim.Match{}, false
+	}
+	dstConds, dstOK := sc.addrConds(r.To.Addresses, r.To.Not, fam)
+	if !dstOK {
+		return fwsim.Match{}, false
+	}
+	baseMatch := fwsim.Match{
+		Family: fam,
+		Src:    srcConds,
+		Dst:    dstConds,
+	}
+	if len(r.From.Zones) > 0 {
+		baseMatch.In = []fwsim.Names{{Any: sc.zoneSegmentIDs(r.From.Zones)}}
+	}
+	if !isInput && len(r.To.Zones) > 0 {
+		baseMatch.Out = []fwsim.Names{{Any: sc.zoneSegmentIDs(r.To.Zones)}}
+	}
+	return baseMatch, true
 }
 
 func (sc *simContext) buildUserRules(fam uint8, isInput bool) []fwsim.Rule {
@@ -545,41 +582,20 @@ func (sc *simContext) buildUserRules(fam uint8, isInput bool) []fwsim.Rule {
 			continue
 		}
 
-		srcConds, srcOK := sc.addrConds(r.From.Addresses, r.From.Not, fam)
-		if !srcOK {
-			continue
-		}
-		dstConds, dstOK := sc.addrConds(r.To.Addresses, r.To.Not, fam)
-		if !dstOK {
+		sched := sc.scheduleState(r.Schedule)
+		if !sched.active {
+			sc.skippedScheduled = append(sc.skippedScheduled, skippedScheduledRule{
+				index:    i,
+				fam:      fam,
+				schedule: sched.name,
+				tzErr:    sched.tzErr,
+				isInput:  isInput,
+			})
 			continue
 		}
 
-		baseMatch := fwsim.Match{
-			Family: fam,
-			Src:    srcConds,
-			Dst:    dstConds,
-		}
-		if len(r.From.Zones) > 0 {
-			baseMatch.In = []fwsim.Names{{Any: sc.zoneSegmentIDs(r.From.Zones)}}
-		}
-		if !isInput && len(r.To.Zones) > 0 {
-			baseMatch.Out = []fwsim.Names{{Any: sc.zoneSegmentIDs(r.To.Zones)}}
-		}
-
-		active, schedName, tzErr := sc.scheduleState(r.Schedule)
-		if !active {
-			probeRules := sc.expandMatchByPorts("sched-probe:"+r.ID, fam, baseMatch, fwsim.Pass, r.Ports, false, false)
-			if len(probeRules) > 0 {
-				sc.skippedScheduled = append(sc.skippedScheduled, skippedScheduledRule{
-					index:    i,
-					number:   i + 1,
-					name:     r.Name,
-					schedule: schedName,
-					tzErr:    tzErr,
-					isInput:  isInput,
-					rules:    probeRules,
-				})
-			}
+		baseMatch, ok := sc.userRuleMatch(r, fam, isInput)
+		if !ok {
 			continue
 		}
 
@@ -589,7 +605,7 @@ func (sc *simContext) buildUserRules(fam uint8, isInput bool) []fwsim.Rule {
 			ref:          &ObjectRef{Collection: "rules", ID: r.ID, Name: r.Name, Number: i + 1},
 			logged:       r.Log,
 			ruleIndex:    i,
-			scheduleName: schedName,
+			scheduleName: sched.name,
 		}
 
 		// nft.go:383 emits `reject with tcp reset` ONLY when a TCP port alias matched, never when ports is empty.

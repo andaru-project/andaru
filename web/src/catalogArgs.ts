@@ -5547,7 +5547,9 @@ export interface CatalogArgs {
   "traffic.source.both": { version: string | number };
   "traffic.source.label": Record<never, never>;
   "traffic.source.live": { version: string | number };
+  "traffic.source.liveCurrent": Record<never, never>;
   "traffic.source.saved": { version: string | number };
+  "traffic.source.savedCurrent": Record<never, never>;
   "traffic.source.standby": { version: string | number };
   "traffic.stale.text": { version: string | number };
   "traffic.stale.title": Record<never, never>;

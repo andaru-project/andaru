@@ -17,6 +17,10 @@ describe('trafficDisplay', () => {
   });
 
   it('routes object references to their settings screens and returns undefined for unrecognized collections', () => {
+    expect(refDisplay({ collection: 'pfblockerng.ipLists', id: 'ipl_1', name: 'Blocklist', kind: 'ipv6' }, 'forward'))
+      .toEqual({ label: 'pfBlockerNG IP list (Blocklist)', to: '/pfblockerng/ip?family=ipv6&list=ipl_1' });
+    expect(refDisplay({ collection: 'pfblockerng.ipLists', id: 'combined:deny', name: 'Deny', kind: 'ipv6' }, 'forward'))
+      .toEqual({ label: 'pfBlockerNG IP list (Deny)', to: '/pfblockerng/ip?family=ipv6' });
     expect(refDisplay({ collection: 'pfblockerng.ipLists', id: 'ipl_1', name: 'Blocklist' }, 'forward'))
       .toEqual({ label: 'pfBlockerNG IP list (Blocklist)', to: '/pfblockerng/ip' });
     expect(refDisplay({ collection: 'pfblockerng.crowdsec', id: 'crowdsec', name: 'CrowdSec' }, 'forward'))

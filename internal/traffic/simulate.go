@@ -725,8 +725,17 @@ func (tb *traceBuilder) noteSkippedSchedules(s fwsim.Step, meta ruleMeta) {
 		if sk.isInput != isInput || sk.index >= limit {
 			continue
 		}
+		r := tb.sc.d.Rules[sk.index]
+		baseMatch, ok := tb.sc.userRuleMatch(r, sk.fam, isInput)
+		if !ok {
+			continue
+		}
+		probeRules := tb.sc.expandMatchByPorts("sched-probe:"+r.ID, sk.fam, baseMatch, fwsim.Pass, r.Ports, false, false)
+		if len(probeRules) == 0 {
+			continue
+		}
 		probeRS := &fwsim.Ruleset{Ingress: tb.rs.Ingress}
-		list := []fwsim.List{{Kind: fwsim.Filter, Rules: sk.rules, Default: fwsim.Drop, DefaultID: "sched-miss"}}
+		list := []fwsim.List{{Kind: fwsim.Filter, Rules: probeRules, Default: fwsim.Drop, DefaultID: "sched-miss"}}
 		if isInput {
 			probeRS.Local = list
 		} else {
@@ -740,8 +749,8 @@ func (tb *traceBuilder) noteSkippedSchedules(s fwsim.Step, meta ruleMeta) {
 			tb.sc.warnings = append(tb.sc.warnings, Note{
 				Code: "warning.scheduleUnknown",
 				Params: map[string]any{
-					"number":   sk.number,
-					"name":     sk.name,
+					"number":   sk.index + 1,
+					"name":     r.Name,
 					"schedule": sk.schedule,
 					"zone":     zone,
 				},
@@ -750,8 +759,8 @@ func (tb *traceBuilder) noteSkippedSchedules(s fwsim.Step, meta ruleMeta) {
 			tb.sc.warnings = append(tb.sc.warnings, Note{
 				Code: "warning.scheduleOver",
 				Params: map[string]any{
-					"number":   sk.number,
-					"name":     sk.name,
+					"number":   sk.index + 1,
+					"name":     r.Name,
 					"schedule": sk.schedule,
 				},
 			})
