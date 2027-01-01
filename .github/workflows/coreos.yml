@@ -1,9 +1,9 @@
 name: Fedora CoreOS
 
-# Once a day, looks at what Fedora CoreOS has published. For a new stable version, it opens a pull request that moves the
-# base in image/Containerfile. For a new version of testing or next, which become stable weeks later, it runs the install
-# gate on main built on it, again each day until it passes, and keeps one issue while it does not. Nothing is published
-# or signed, and nothing else waits for it.
+# Once a day, looks at what Fedora CoreOS has published. For a new stable version, it opens a pull request that moves
+# the base in image/Containerfile, to main and to the newest release branch. For a new version of testing or next,
+# which become stable weeks later, it runs the install gate on main built on it, again each day until it passes, and
+# keeps one issue while it does not. Nothing is published or signed, and nothing else waits for it.
 on:
   schedule:
     - cron: '7 1 * * *'
@@ -29,13 +29,19 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the release branches too
 
       # It needs the setting "Allow GitHub Actions to create and approve pull requests".
-      - name: Open a pull request for a new stable version
+      - name: Open the pull requests for a new stable version
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: sh scripts/ci/coreos-pin.sh
+        run: |
+          set -eu
+          release=$(sh scripts/ci/release-branch.sh)
+          for base in main $release; do
+            sh scripts/ci/coreos-pin.sh "$base"
+          done
 
   plan:
     runs-on: ubuntu-24.04

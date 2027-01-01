@@ -11,9 +11,9 @@ body=$(mktemp)
 trap 'rm -f "$body"' EXIT
 [ ! -s "$list" ] || {
 	echo 'The newest released images have these known vulnerabilities, for which a fix exists. Only high and critical'
-	echo 'ones are listed, and those without a rating. This check releases nothing: a new release fixes them. It takes the'
-	echo 'newest Fedora CoreOS by itself, whose stable stream may still lack a fix. Go, its modules and the base of the'
-	echo 'Netplane images are pinned, so they need an update in the repository first.'
+	echo 'ones are listed, and those without a rating. This check releases nothing: a new release fixes them.'
+	echo 'Fedora CoreOS, pfBlockerNG, Go, its modules and the base of the Netplane images are pinned, so they need an update'
+	echo 'in the repository first.'
 	echo
 	cat "$list"
 	echo "Updated daily by \`.github/workflows/vulnerabilities.yml\`, last by [this run]($RUN_URL). Edits here are overwritten."

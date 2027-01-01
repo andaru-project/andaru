@@ -29,7 +29,7 @@ EOF
     cat >"$bin/gh" <<'EOF'
 #!/bin/sh
 case "$*" in
-'pr list --head ci/coreos-45.1.2.3 --state all '*) for last; do :; done; printf '%s' "$PULLS" | jq "$last"; exit ;;
+"pr list --head $PULLS_OF --state all "*) for last; do :; done; printf '%s' "$PULLS" | jq "$last"; exit ;;
 'api repos/a/b/actions/artifacts?name='*)
 	[ -z "$API_DOWN" ] || exit 1
 	for last; do :; done
@@ -47,8 +47,8 @@ EOF
     chmod +x "$bin/skopeo" "$bin/gh"
     mkdir -p "$bin/repo/image"
     git -C "$bin/repo" init -q
-    LOG=$bin/log GH_REPO=a/b PULLS='[]' ARTIFACTS='[]' API_DOWN='' BRANCH_EXISTS=''
-    export LOG GH_REPO PULLS ARTIFACTS API_DOWN BRANCH_EXISTS
+    LOG=$bin/log GH_REPO=a/b PULLS='[]' PULLS_OF=ci/coreos-45.1.2.3 ARTIFACTS='[]' API_DOWN='' BRANCH_EXISTS=''
+    export LOG GH_REPO PULLS PULLS_OF ARTIFACTS API_DOWN BRANCH_EXISTS
     : >"$LOG"
   }
   cleanup() { rm -rf "$bin"; }
@@ -99,11 +99,15 @@ EOF
   End
 
   Describe 'the pull request for a new stable one'
-    pin() { # $1=the base the file names now
+    pin() { # $1=the base the file names now $2=branch
       printf 'FROM x\nARG BASE_IMAGE=%s\nFROM y\n' "$1" >"$bin/repo/image/Containerfile"
       git -C "$bin/repo" add -A
       git -C "$bin/repo" -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false commit -qm t
-      (cd "$bin/repo" && run_script coreos-pin.sh)
+      git -C "$bin/repo" update-ref "refs/remotes/origin/${2:-main}" HEAD
+      # The branch counts, whatever is checked out.
+      echo 'ARG BASE_IMAGE=other' >"$bin/repo/image/Containerfile"
+      git -C "$bin/repo" -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false commit -qam other
+      (cd "$bin/repo" && run_script coreos-pin.sh "${2:-main}")
     }
 
     It 'moves the base and nothing else'
@@ -111,7 +115,7 @@ EOF
       The status should be success
       The contents of file "$LOG" should include 'gh pr create --head ci/coreos-45.1.2.3 --base main --title Fedora CoreOS 45.1.2.3'
       The contents of file "$LOG" should not include 'PATCH'
-      The contents of file "$LOG" should include "gh api -X PUT repos/a/b/contents/image/Containerfile -f branch=ci/coreos-45.1.2.3 -f message=Fedora CoreOS 45.1.2.3 -f sha=$(git -C "$bin/repo" rev-parse HEAD:image/Containerfile) "
+      The contents of file "$LOG" should include "gh api -X PUT repos/a/b/contents/image/Containerfile -f branch=ci/coreos-45.1.2.3 -f message=Fedora CoreOS 45.1.2.3 -f sha=$(git -C "$bin/repo" rev-parse origin/main:image/Containerfile) "
       The contents of file "$LOG.file" should equal "FROM x
 ARG BASE_IMAGE=$repo:45.1.2.3@sha256:$(digest stable)
 FROM y"
@@ -142,6 +146,14 @@ FROM y"
       When call pin "$repo:46.1.2.3@sha256:newer"
       The status should be success
       The contents of file "$LOG" should include 'gh pr create'
+    End
+
+    It 'goes to a release branch too'
+      PULLS_OF=ci/coreos-45.1.2.3-release/0.6
+      When call pin "$repo:44.1.2.3@sha256:old" release/0.6
+      The status should be success
+      The contents of file "$LOG" should include "gh api repos/a/b/git/refs -f ref=refs/heads/ci/coreos-45.1.2.3-release/0.6 -f sha=$(git -C "$bin/repo" rev-parse origin/release/0.6)"
+      The contents of file "$LOG" should include 'gh pr create --head ci/coreos-45.1.2.3-release/0.6 --base release/0.6 '
     End
 
     It 'takes over the branch of a run that did not finish'

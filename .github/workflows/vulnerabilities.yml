@@ -1,8 +1,9 @@
 name: Vulnerabilities
 
-# Looks once a day for known vulnerabilities: in the newest released images, listed in one issue, and in main's Go code
-# and npm packages, which the images hold only as a bundle. A failed images job means that it could not check, not that
-# it found something. It releases nothing: a new release on a newer base is what fixes an image.
+# Looks once a day for known vulnerabilities: in the newest released images, listed in one issue, and in the Go code
+# and npm packages of main and of the newest release branch, which the images hold only as a bundle. A failed images
+# job means that it could not check, not that it found something. It releases nothing: a new release with newer pins
+# is what fixes an image.
 on:
   schedule:
     - cron: '41 5 * * *'
@@ -33,17 +34,19 @@ jobs:
           sudo tar -xzf grype.tar.gz -C /usr/local/bin grype
 
       # The amd64 images alone: arm64's are built from the same commit and the same base.
-      - name: Check the newest release's images
+      - name: Check the images of the newest releases
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=$(gh release list --exclude-drafts --limit 1 --json tagName -q '.[0].tagName')
-          version=$(sh scripts/ci/version.sh "$tag" | cut -d' ' -f1)
-          sh scripts/ci/image-holes.sh "ghcr.io/andaru-project/andaru:$version" "ghcr.io/andaru-project/netplane:$version" \
-            "ghcr.io/andaru-project/netplane-ha:$version" | tee holes.md
+          versions=$(sh scripts/ci/newest-releases.sh)
+          images=()
+          for version in $versions; do
+            images+=("ghcr.io/andaru-project/"{andaru,netplane,netplane-ha}":$version")
+          done
+          sh scripts/ci/image-holes.sh "${images[@]}" | tee holes.md
           cat holes.md >>"$GITHUB_STEP_SUMMARY"
 
       - name: Keep the list
@@ -80,13 +83,37 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: sh scripts/ci/holes-issue.sh "$RUNNER_TEMP/holes/holes.md"
 
-  code:
+  branches:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
+    outputs:
+      branches: ${{ steps.branches.outputs.branches }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+
+      - name: Name the branches to check
+        id: branches
+        run: |
+          set -eu
+          release=$(sh scripts/ci/release-branch.sh)
+          echo "branches=$(jq -cn '$ARGS.positional | unique' --args "$GITHUB_REF_NAME" $release)" >>"$GITHUB_OUTPUT"
+
+  code:
+    needs: branches
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: ${{ fromJSON(needs.branches.outputs.branches) }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.branch }}
           persist-credentials: false
 
       - name: Set up Go
