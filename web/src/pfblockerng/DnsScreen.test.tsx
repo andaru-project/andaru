@@ -114,11 +114,6 @@ describe('the DNS page of pfBlockerNG', () => {
     const search = editor.getByRole('combobox', { name: 'Choose a feed' });
     // Enter with nothing highlighted does not save the group.
     expect(fireEvent.keyDown(search, { key: 'Enter', code: 'Enter' })).toBe(false);
-    // The short name, which the logs have, finds a feed too.
-    fireEvent.click(search);
-    fireEvent.change(search, { target: { value: 'twin_b' } });
-    expect(await screen.findByRole('option', { name: 'Twin (Twin_B)' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Twin (Twin_A)' })).toBeNull();
     expect(editor.getByRole('combobox', { name: 'Action of Good Names' })).toHaveValue('permit');
     expect(actions(editor, 'Bad Names')).toEqual(['Deny', 'Permit']);
     fireEvent.click(editor.getByRole('button', { name: 'Add group' }));
@@ -195,6 +190,23 @@ describe('the DNS page of pfBlockerNG', () => {
     await waitFor(() => expect(operations(mock)).toHaveLength(2));
     // With all that the group had.
     expect(operations(mock)[1]).toEqual([{ op: 'replace', collection: 'pfblockerng.dnsLists', id: 'dnl_1', expectedVersion: '2', value: { name: 'Ads', enabled: true, top1m: true, response: 'nxdomain', entries: [...ads.entries, entry(id)] } }]);
+  });
+
+  it('finds a feed by its short name, which the logs have', async () => {
+    routes();
+    renderDns();
+    const editor = await editorOf('Add DNS group');
+    const search = editor.getByRole('combobox', { name: 'Choose a feed' });
+    fireEvent.click(search);
+    expect(await screen.findByRole('option', { name: 'Twin (Twin_A)' })).toBeInTheDocument();
+    // Without the focus, the field takes a change for a browser's autofill.
+    search.focus();
+    fireEvent.change(search, { target: { value: 'twin_b' } });
+    await waitFor(() => expect(screen.queryByRole('option', { name: 'Twin (Twin_A)' })).toBeNull());
+    fireEvent.click(screen.getByRole('option', { name: 'Twin (Twin_B)' }));
+    // The next search starts afresh.
+    expect(editor.getByRole('button', { name: 'Remove Twin_B' })).toBeInTheDocument();
+    expect(search).toHaveValue('');
   });
 
   it('adds no feed of the catalog that was taken out of the group again', async () => {
