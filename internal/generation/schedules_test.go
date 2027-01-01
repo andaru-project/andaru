@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,4 +49,40 @@ func TestScheduleFill(t *testing.T) {
 	if got := scheduleFill([]byte("table inet andaru {\n}\n"), now); got != nil {
 		t.Fatalf("no Schedule: %s", got)
 	}
+}
+
+// Every load of the filter sets the Schedules in the same transaction, and realize schedules sets them again as time passes.
+func TestFilterLoadFillsSchedules(t *testing.T) {
+	b := newBench(t)
+	now := time.Date(2026, 12, 18, 21, 0, 0, 0, time.UTC) // Friday 22:00 in Amsterdam
+	b.r.Now = func() time.Time { return now }
+	state := func(want string) {
+		t.Helper()
+		if got, err := ScheduleState(b.r.StateDir, now); err != nil || got != want {
+			t.Errorf("state %q, want %q: %v", got, want, err)
+		}
+	}
+	state("") // nothing is live
+	night := "# schedule sch_night Europe/Amsterdam 57@22:00-06:00\n"
+	g := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, filterEntry: night + strings.Replace(script("bb"), "\tcomment", "\tset sch_night { type nf_proto; }\n\tcomment", 1)})
+	if err := b.r.Activate(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(b.net.script, "}\nflush set inet andaru sch_night\nadd element inet andaru sch_night { ipv4, ipv6 }\n") {
+		t.Fatalf("loaded %q", b.net.script)
+	}
+	state(strconv.Itoa(g) + " sch_night")
+	now = now.Add(8 * time.Hour)
+	state(strconv.Itoa(g))
+	if err := b.r.FillSchedules(t.Context()); err != nil || b.net.script != "flush set inet andaru sch_night\n" {
+		t.Fatalf("set %q: %v", b.net.script, err)
+	}
+	if err := b.r.Confirm(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	g = b.gen(filtered(map[string]string{"50-andaru-eth0.network": uplinkDHCP}, "cc"))
+	if err := b.r.Activate(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	state("") // no Schedule
 }
