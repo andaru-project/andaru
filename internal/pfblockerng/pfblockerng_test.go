@@ -83,7 +83,7 @@ func TestFileGolden(t *testing.T) {
 			t.Errorf("the shown content holds a secret:\n%s", shown)
 		}
 	}
-	if strings.Count(shown, "<redacted>") != 6 { // the two fields, the proxy's password, the two tokens and the license key; ftp's two are escaped
+	if strings.Count(shown, "<redacted>") != 5 { // the two fields, the proxy's password and the two tokens; ftp's two are escaped
 		t.Errorf("%d redacted:\n%s", strings.Count(shown, "<redacted>"), shown)
 	}
 }
