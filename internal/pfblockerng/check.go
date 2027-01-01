@@ -127,7 +127,7 @@ type Problem struct {
 }
 
 // Check has Core judge a declaration's document and the administrator's scripts, and looks the codes of countries up; nil
-// when the declaration has no list that is on and nothing is wrong with what it has. An error is a check that could not be made, as a *msg.Error.
+// when the declaration has no list, no DNS setting that blocks by itself, and nothing is wrong with what it has. An error is a check that could not be made, as a *msg.Error.
 func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*Report, error) {
 	s, err := section(declaration)
 	if err != nil {

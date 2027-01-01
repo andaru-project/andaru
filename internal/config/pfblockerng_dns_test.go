@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -209,13 +210,22 @@ func TestPfBlockerNGDNSSettings(t *testing.T) {
 			t.Errorf("%s: a change waits for an apply is %v", name, waits)
 		}
 	}
-	// A single object: saved, in the public snapshot, and gone again.
+	// A single object: saved, in the public snapshot beside the settings of the IP lists, and gone again.
 	s := seededState(t)
-	raw, err := json.Marshal(pfbDNSSettingsMap(map[string]any{"safeSearch": true}))
-	if err != nil {
-		t.Fatal(err)
+	replace := func(collection Collection, value map[string]any) string {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return `{"operations":[{"op":"replace","collection":"` + string(collection) + `","expectedVersion":"0","value":` + string(raw) + `}]}`
 	}
-	mustRun(t, &s, `{"operations":[{"op":"replace","collection":"pfblockerng.dnsSettings","expectedVersion":"0","value":`+string(raw)+`}]}`)
+	_, err := run(t, &s, replace(CollectionPfBlockerNGDNSSettings, pfbDNSSettingsMap(map[string]any{"tldAllow": true})))
+	var refused *Fault
+	if !errors.As(err, &refused) || len(refused.Details) != 1 || !strings.HasSuffix(refused.Details[0].Path, "/value/tlds") {
+		t.Errorf("a refusal is not at the operation's value: %+v", err)
+	}
+	mustRun(t, &s, replace(CollectionPfBlockerNGIPSettings, pfbSettingsMap(nil)))
+	mustRun(t, &s, replace(CollectionPfBlockerNGDNSSettings, pfbDNSSettingsMap(map[string]any{"safeSearch": true})))
 	if snap, err := publicSnapshot(s); err != nil || !bytes.Contains(snap.Value, []byte(`"dnsSettings":{"response":"null"`)) {
 		t.Errorf("%s %v", snap.Value, err)
 	}
