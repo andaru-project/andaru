@@ -59,7 +59,7 @@ var logSources = map[string][]string{
 }
 
 // dnsMatches are journalctl's matches for the DNS source: Unbound's entries in the main journal, by the filter that
-// --unit stands for in systemd 262, and what pfB-DNS answered, in the journal dns ("+" reads both). Core's own messages are in the main one, for the
+// --unit stands for in systemd 262, and what pfB-DNS answered and blocked, in the journal dns ("+" reads both). Core's own messages are in the main one, for the
 // Andaru source, so its unit alone does not tell. A crash report names the unit in a field any program can send, so its
 // writer must be one of coredumpUIDs.
 func dnsMatches(coredumpUIDs ...string) []string {

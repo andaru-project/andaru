@@ -97,7 +97,7 @@ func TestUnlogged(t *testing.T) {
 		declaration string
 		dns         DNS
 		follows     bool
-	}{"with DNS lists": {namesDeclaration, DNSForward, true}, "for DNS alone": {"{}", DNSForward, false}, "with the DNS service off": {namesDeclaration, DNSOff, false}} {
+	}{"with DNS lists": {namesDeclaration, DNSForward, true}, "for DNS alone": {"{}", DNSForward, false}, "with a policy": {policiesDeclaration, DNSForward, true}, "with the DNS service off": {namesDeclaration, DNSOff, false}} {
 		s, err := section(json.RawMessage(c.declaration))
 		if err != nil {
 			t.Fatal(err)

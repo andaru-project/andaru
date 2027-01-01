@@ -506,12 +506,14 @@ it('asks to sign in again when a save of the firewall log settings finds the ses
 
 it('has the DNS log on until it is turned off, which is a change to apply that keeps the other settings', async () => {
   const bodies: unknown[] = [];
+  const versions: unknown[] = [];
   fetchRoutes({
     '/api/v1/config/logs': { value: { retentionDays: 14 }, version: '2' },
     'PUT /api/v1/config/logs': (init) => {
       const value = JSON.parse(String(init?.body));
       bodies.push(value);
-      return jsonResponse(200, { value, version: '3' });
+      versions.push(new Headers(init?.headers).get('If-Match'));
+      return jsonResponse(200, { value, version: String(bodies.length + 2) });
     },
   });
   page();
@@ -532,6 +534,10 @@ it('has the DNS log on until it is turned off, which is a change to apply that k
   expect(bodies[1]).toEqual({ retentionDays: 7, dns: { enabled: false } });
   expect(log).not.toBeChecked();
   expect(save).toBeDisabled();
+  await userEvent.click(log);
+  await userEvent.click(save);
+  await waitFor(() => expect(bodies[2]).toEqual({ retentionDays: 7, dns: { enabled: true } }));
+  expect(versions).toEqual(['"logs.2"', '"logs.3"', '"logs.4"']);
 });
 
 it('shows the DNS log\'s switch to who may not change it', async () => {
