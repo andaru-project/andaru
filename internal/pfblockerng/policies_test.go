@@ -129,9 +129,6 @@ func TestNetworks(t *testing.T) {
 func TestPlacedAliases(t *testing.T) {
 	base := Platform{Aliases: map[string]Alias{"adr_1": {Networks: []string{"192.0.2.0/24"}}, "adr_2": {Feed: "abc"}},
 		Schedules: map[string][]PlatformRange{"sch_1": ScheduleRanges([]int{7}, "22:00", "06:00")}}.Document()
-	if feeds := Feeds(base); len(feeds) != 1 || feeds["adr_2"] != "abc" {
-		t.Fatal(feeds)
-	}
 	placed, err := Placed(base, nil, nil, func(alias, source string) []string { return []string{"198.51.100.1", alias + source} })
 	if err != nil || strings.Contains(string(placed), "andaru") {
 		t.Fatalf("%s %v", placed, err)

@@ -268,13 +268,6 @@ func (d *document) setClients(names []Name) {
 	}
 }
 
-// Feeds are the hashes of the sources that fill aliases of raw, a document as Document makes it, by alias.
-func Feeds(raw []byte) map[string]string {
-	var d document
-	_ = json.Unmarshal(raw, &d)
-	return d.Feeds
-}
-
 // Placed is raw, a document as Document makes it, with what no generation knows: the names of DHCP clients, the static names
 // whose addresses are in a delegated prefix, and the members of each alias that a source fills.
 func Placed(raw []byte, static, clients []Name, members func(alias, source string) []string) ([]byte, error) {
