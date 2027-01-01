@@ -734,7 +734,7 @@ func TestExtensionAPIVersion(t *testing.T) {
 			t.Errorf("range %q: %v", r, err)
 		}
 	}
-	for _, r := range []string{">=1.2.0 <2.0.0", "1.0.0", "<1.1.0", ">=2.0.0"} {
+	for _, r := range []string{">=1.2.0 <2.0.0", "1.0.0", "<1.1.0", ">=2.0.0", ">=1.0.0 <1.1.0"} {
 		_, err := ParseManifest([]byte(strings.Replace(validTailscaleManifest, `">=1.0.0 <2.0.0"`, `"`+r+`"`, 1)))
 		if !errors.Is(err, ErrUnsupportedManifestVersion) || !strings.Contains(err.Error(), "is not satisfied by 1.1.0") {
 			t.Errorf("range %q: err = %v, want it left to another Andaru", r, err)
