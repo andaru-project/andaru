@@ -189,13 +189,13 @@ it('simulates a blocked DNS log row locally and keeps standalone simulation unch
       zones: [],
     } },
     '/api/v1/config/pki/cas': { items: [] },
-    '/api/v1/logs?source=dns': { items: [{ time: new Date().toISOString(), priority: 6, message: 'raw line', dns: { action: 'block', name: host, client, type: 'A', group: 'Ads' } }] },
+    '/api/v1/logs?source=dns': { items: [{ time: '2026-12-03T17:00:00Z', priority: 6, message: 'raw line', dns: { action: 'block', name: host, client, type: 'A', group: 'Ads' } }] },
     'POST /api/v1/traffic/simulate': {
       mode: 'saved', version: '1', targetKind: 'domain', target: host, verdict: 'drop', verdictCode: 'label.dnsBlocked', chain: 'none', warnings: [],
       steps: [{ id: 'verdict', stage: 'verdict', status: 'blocked', code: 'verdict.dnsBlocked' }],
     },
   });
-  window.history.pushState({}, '', '/system/logs?source=dns');
+  window.history.pushState({}, '', '/system/logs?source=dns&period=all');
   const push = vi.spyOn(window.history, 'pushState');
   const replace = vi.spyOn(window.history, 'replaceState');
   render(<App />);
