@@ -107,6 +107,7 @@ export const listSettings: Record<string, unknown> = {
 export function listDetail(overrides: Partial<AddonDetailResponse> = {}): AddonDetailResponse {
   return {
     id: listManifest.id,
+    manifestDigest: 'a'.repeat(64),
     slug: listManifest.slug,
     name: listManifest.name,
     version: listManifest.version,

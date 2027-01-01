@@ -1189,6 +1189,10 @@
       "post": {
         "operationId": "createSavedObject",
         "description": "Creating, changing or deleting a role takes root, or a signed-in session with configuration.write and users.manage; an API token is refused, here and in a batch.",
+        "parameters": [
+          { "name": "manifest", "in": "query", "required": false, "description": "addons only: install the catalog entry of this digest (the add-on's detail's manifestDigest). 412 PRECONDITION_FAILED when the catalog's entry is another one", "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" } },
+          { "name": "grants", "in": "query", "required": false, "description": "addons only, with manifest: the grants of that entry that the administrator confirmed, separated by commas. A save that installs or updates an add-on is refused with 428 PRECONDITION_REQUIRED while the entry declares a grant that the add-on did not have and that is not named here", "schema": { "type": "string", "pattern": "^(systemAccess|journalAccess|pfblockerngAccess)(,(systemAccess|journalAccess|pfblockerngAccess))*$" } }
+        ],
         "responses": {
           "201": {
             "description": "Saved state; never applied networking",
@@ -1473,7 +1477,9 @@
         "operationId": "replaceSavedObject",
         "description": "Creating, changing or deleting a role takes root, or a signed-in session with configuration.write and users.manage; an API token is refused, here and in a batch.",
         "parameters": [
-          { "name": "manifest", "in": "query", "required": false, "description": "addons only: update the add-on to the catalog entry of this digest (its summary's update.manifestDigest), validating the settings against it", "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+          { "in": "header", "name": "If-Match", "required": true, "schema": { "type": "string" }, "description": "Exact strong object ETag; no wildcard/weak/list form." },
+          { "name": "manifest", "in": "query", "required": false, "description": "addons only: update the add-on to the catalog entry of this digest (its summary's update.manifestDigest), or install it again from that entry (its detail's manifestDigest), validating the settings against it. 412 PRECONDITION_FAILED when the catalog's entry is another one", "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" } },
+          { "name": "grants", "in": "query", "required": false, "description": "addons only, with manifest: the grants of that entry that the administrator confirmed, separated by commas. A save that installs or updates an add-on is refused with 428 PRECONDITION_REQUIRED while the entry declares a grant that the add-on did not have and that is not named here", "schema": { "type": "string", "pattern": "^(systemAccess|journalAccess|pfblockerngAccess)(,(systemAccess|journalAccess|pfblockerngAccess))*$" } }
         ],
         "responses": {
           "200": {
@@ -1586,18 +1592,7 @@
               }
             }
           }
-        },
-        "parameters": [
-          {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Exact strong object ETag; no wildcard/weak/list form."
-          }
-        ]
+        }
       },
       "delete": {
         "operationId": "deleteSavedObject",
@@ -17079,7 +17074,7 @@
         "x-required-capability": "addons.read",
         "summary": "Read one catalog add-on's manifest, runtime state, WebUI link, and optional saved config",
         "responses": {
-          "200": { "description": "Add-on detail; staged, and update.staged, are AddonStaged" },
+          "200": { "description": "Add-on detail; staged, and update.staged, are AddonStaged; manifestDigest is the digest of the catalog entry of manifest, which an install names" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "description": "Add-on not found" }
         }

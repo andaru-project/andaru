@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -29,9 +30,10 @@ import (
 
 // Message keys of the configuration store.
 const (
-	addonsUpdateWithdrawn msg.Key = "config.addons.updateWithdrawn"
-	storeActorInvalid     msg.Key = "config.store.actorInvalid"
-	storeUnavailable      msg.Key = "config.store.unavailable"
+	addonsGrantsNotConfirmed msg.Key = "config.addons.grantsNotConfirmed"
+	addonsUpdateWithdrawn    msg.Key = "config.addons.updateWithdrawn"
+	storeActorInvalid        msg.Key = "config.store.actorInvalid"
+	storeUnavailable         msg.Key = "config.store.unavailable"
 )
 
 const markerText = "ANDARU_CONFIGURATION_V1\n"
@@ -391,7 +393,7 @@ type pendingSave struct {
 	active, secretReady, closed bool
 	deadline                    time.Time
 	// base are the pins of the version the save builds on and live the catalog it read once; update is the add-on
-	// the save moves to its live entry (Changes.UpdateAddon).
+	// the save moves to its live entry (Changes.ConfirmAddon).
 	base   map[string]string
 	live   *addon.Catalog
 	update string
@@ -547,6 +549,34 @@ func (s *Store) fallBack(ctx context.Context) error {
 	return p.Close()
 }
 
+// grantsConfirmed refuses a save that installs or updates an add-on whose catalog entry, which nextPins pins, declares
+// a grant that the add-on did not have and that the save does not confirm for that entry (Changes.ConfirmAddon). The
+// add-on had the grants of its pinned entry; one that was not installed, or whose pin does not load, had none.
+func (p *pendingSave) grantsConfirmed(current *savedState, input Changes) error {
+	installed := map[string]bool{}
+	for _, a := range current.Config.Addons {
+		installed[a.ID] = a.installed()
+	}
+	for _, a := range p.prepared.State.Config.Addons {
+		m, listed := p.live.ByID(a.ID)
+		if !listed || !a.installed() || installed[a.ID] && a.ID != p.update {
+			continue
+		}
+		var had []string
+		if old, err := addon.LoadPinned(p.s.root, p.base[a.ID]); installed[a.ID] && err == nil && old.ID == a.ID {
+			had = old.Grants()
+		}
+		confirmed := had
+		if input.addonUpdate == m.Digest() {
+			confirmed = append(slices.Clone(had), input.addonGrants...)
+		}
+		if missing := slices.DeleteFunc(m.Grants(), func(g string) bool { return slices.Contains(confirmed, g) }); len(missing) > 0 {
+			return fault("PRECONDITION_REQUIRED", "", msg.New(addonsGrantsNotConfirmed).With(map[string]any{"addon": a.ID, "grants": strings.Join(missing, ", ")}))
+		}
+	}
+	return nil
+}
+
 func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Changes) (*pendingSave, error) {
 	// Core's check of pfBlockerNG's settings (checkPfBlockerNG) is within this limit too.
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -578,18 +608,28 @@ func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Change
 			input.addonUpdate = ""
 		}
 	}
-	if input.addonUpdate != "" {
-		id := input.Operations[0].ID
+	if op := input.Operations; input.addonUpdate != "" {
+		id := op[0].ID
+		if op[0].Op == OpCreate {
+			var created struct{ ID string }
+			_ = json.Unmarshal(op[0].Value, &created) // an id that the catalog does not list is refused below
+			id = strings.TrimSpace(created.ID)
+		}
 		if m, ok := p.live.ByID(id); !ok || m.Digest() != input.addonUpdate {
 			return nil, fault("PRECONDITION_FAILED", "", msg.New(addonsUpdateWithdrawn))
 		}
-		p.update = id
+		if op[0].Op == OpReplace {
+			p.update = id
+		}
 	}
 	if s.coreCheck != nil {
 		input.checkLists = func(d *declaration, secrets secretDocument) []FieldError { return s.checkPfBlockerNG(ctx, d, secrets) }
 	}
 	p.prepared, e = prepareChangesWithCatalog(&current, input, next, time.Now().UTC(), p.catalog(), s.managementHosts)
 	if e != nil {
+		return nil, e
+	}
+	if e = p.grantsConfirmed(&current, input); e != nil {
 		return nil, e
 	}
 	if ctx.Err() != nil {

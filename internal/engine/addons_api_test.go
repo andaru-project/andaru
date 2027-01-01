@@ -590,6 +590,12 @@ func TestAddonsAPIPinnedManifests(t *testing.T) {
 	if d := get(api, "/api/v1/addons/sample"); d.Update != nil || d.Runtime.UpdateAvailable {
 		t.Fatalf("update offered to an add-on not installed: %+v", d.Update)
 	}
+	// An install confirms the entry that the detail showed, which it names: here the one of the version's catalog.
+	rec := httptest.NewRecorder()
+	api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, "/api/v1/addons/sample", nil), authz.AddonsRead))
+	if !strings.Contains(rec.Body.String(), `"manifestDigest":"`+pm.Digest()+`"`) {
+		t.Fatalf("the detail does not name its manifest's entry %s: %s", pm.Digest(), rec.Body)
+	}
 
 	// A pin that does not load: the catalog's entry is offered as the update, to pin it again.
 	broken := addon.ComposeCatalog(nil, map[string]bool{pm.ID: true}, newer)

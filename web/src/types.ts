@@ -2352,9 +2352,14 @@ export interface AddonCatalogStatus {
   running: boolean;
 }
 
+// AddonGrant is a grant that a manifest declares and that the administrator confirms before the add-on gets it.
+export type AddonGrant = 'systemAccess' | 'journalAccess' | 'pfblockerngAccess';
+
 export interface AddonDetailResponse extends AddonSummary {
   safeMode: SafeModeStatus;
   manifest: AddonManifest;
+  // manifestDigest names the catalog entry of manifest, which an install confirms.
+  manifestDigest: string;
   webui?: AddonWebUIView;
   // deprecations are the saved settings that use a deprecated property or option, each at its JSON Pointer.
   deprecations?: AddonDeprecation[];

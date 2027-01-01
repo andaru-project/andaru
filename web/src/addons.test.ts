@@ -208,6 +208,24 @@ it('names the software in an add-on version only when the add-on has another nam
   expect(versionLabel('Sample Add-on', { name: 'SampleApp', version: '2.0.0' }, '1.0.0')).toBe('SampleApp 2.0.0 (manifest 1.0.0)');
 });
 
+it('installs with the manifest that the dialog showed named, and its grants confirmed', async () => {
+  const calls: unknown[][] = [];
+  const api = {
+    createAddonConfig: async (...args: unknown[]) => { calls.push(args); },
+    addonConfig: async () => ({ value: { id: 'org.example.a', enabled: false, installed: false }, version: '3' }),
+    replaceAddonConfig: async (...args: unknown[]) => { calls.push(args); },
+  } as unknown as ApiClient;
+  const manifest = { journalAccess: { reasons: ['Ships the logs.'] }, pfblockerngAccess: {} };
+  const addon = { id: 'org.example.a', slug: 'a', staged: { present: true, staging: false }, manifest, manifestDigest: 'd'.repeat(64) } as unknown as AddonDetailResponse;
+  await installAddon(api, addon, false);
+  await installAddon(api, { ...addon, settingsKept: true }, false);
+  const entry = { id: 'org.example.a', enabled: false };
+  expect(calls).toEqual([
+    [entry, 'd'.repeat(64), ['journalAccess', 'pfblockerngAccess']],
+    ['org.example.a', entry, '3', 'd'.repeat(64), ['journalAccess', 'pfblockerngAccess']],
+  ]);
+});
+
 it('reinstalls kept settings without a refused row field, or a list one of whose values is refused', async () => {
   const properties = [
     { name: 'peers', type: 'object-list' as const, title: 'Peers', key: 'name', items: [

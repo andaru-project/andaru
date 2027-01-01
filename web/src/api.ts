@@ -12,6 +12,7 @@ import type {
   AcmeTriggerResponse,
   AddonCatalogStatus,
   AddonDetailResponse,
+  AddonGrant,
   AddonListResponse,
   AddonLogsResponse,
   TrafficSimulateRequest,
@@ -1203,17 +1204,18 @@ export class ApiClient {
     return this.configObject<AddonSavedEntry>('addons', id);
   }
 
-  createAddonConfig(entry: AddonSavedEntry) {
-    return this.request<SavedObject<AddonSavedEntry>>('/api/v1/config/addons', {
+  // createAddonConfig installs the add-on. manifest is the catalog entry the administrator saw, and grants those of
+  // its grants they confirmed: the server refuses another entry, and a grant that is not confirmed.
+  createAddonConfig(entry: AddonSavedEntry, manifest?: string, grants: AddonGrant[] = []) {
+    return this.request<SavedObject<AddonSavedEntry>>(`/api/v1/config/addons${confirmedQuery(manifest, grants)}`, {
       method: 'POST',
       body: JSON.stringify(entry),
     }, true);
   }
 
-  // replaceAddonConfig with manifest also updates the add-on to that catalog entry.
-  replaceAddonConfig(id: string, entry: AddonSavedEntry, version: string, manifest?: string) {
-    const query = manifest ? `?manifest=${encodeURIComponent(manifest)}` : '';
-    return this.request<SavedObject<AddonSavedEntry>>(`/api/v1/config/addons/${encodeURIComponent(id)}${query}`, {
+  // replaceAddonConfig with manifest also moves the add-on to that catalog entry, with grants as createAddonConfig.
+  replaceAddonConfig(id: string, entry: AddonSavedEntry, version: string, manifest?: string, grants: AddonGrant[] = []) {
+    return this.request<SavedObject<AddonSavedEntry>>(`/api/v1/config/addons/${encodeURIComponent(id)}${confirmedQuery(manifest, grants)}`, {
       method: 'PUT',
       headers: { 'If-Match': `"${id}.${version}"` },
       body: JSON.stringify(entry),
@@ -1730,4 +1732,10 @@ export class ApiClient {
   ) {
     return this.postRestoreForm<RestoreSavedResponse>('/api/v1/restores', archive, options);
   }
+}
+
+// confirmedQuery is the query of an add-on save that names the catalog entry seen and the grants confirmed.
+function confirmedQuery(manifest: string | undefined, grants: AddonGrant[]) {
+  if (!manifest) return '';
+  return `?manifest=${encodeURIComponent(manifest)}${grants.length > 0 ? `&grants=${grants.join(',')}` : ''}`;
 }

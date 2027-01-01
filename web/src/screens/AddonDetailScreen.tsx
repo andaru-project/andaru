@@ -29,6 +29,7 @@ import {
   healthLabel,
   initialPropertyDraft,
   installAddon,
+  manifestGrants,
   versionLabel,
   normalizeHostname,
   safeExternalHttpUrl,
@@ -190,10 +191,12 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const stagedError = detail?.staged.error ? engineText(detail.staged.error) : '';
   const updateStagedError = update?.staged.error ? engineText(update.staged.error) : '';
   const manifest = reviewing ? update?.manifest : detail?.manifest;
-  // What a reviewed update newly asks for, which saving it asks the administrator to confirm.
-  const newSystemAccess = reviewing && manifest?.systemAccess && !detail?.manifest.systemAccess ? manifest.systemAccess.reasons ?? [] : undefined;
-  const newJournalAccess = reviewing && manifest?.journalAccess && !detail?.manifest.journalAccess ? manifest.journalAccess.reasons ?? [] : undefined;
-  const newPfbAccess = reviewing && manifest?.pfblockerngAccess && !detail?.manifest.pfblockerngAccess ? manifest.pfblockerngAccess.reasons ?? [] : undefined;
+  // What a reviewed update newly asks for, which saving it asks the administrator to confirm. A pin that does not load
+  // says nothing of what the add-on had: its manifest here is the catalog's, so every grant is new.
+  const had = detail?.pinUnavailable ? undefined : detail?.manifest;
+  const newSystemAccess = reviewing && manifest?.systemAccess && !had?.systemAccess ? manifest.systemAccess.reasons ?? [] : undefined;
+  const newJournalAccess = reviewing && manifest?.journalAccess && !had?.journalAccess ? manifest.journalAccess.reasons ?? [] : undefined;
+  const newPfbAccess = reviewing && manifest?.pfblockerngAccess && !had?.pfblockerngAccess ? manifest.pfblockerngAccess.reasons ?? [] : undefined;
 
   // A download, or a unit between states, changes what the page offers: follow it until it settles.
   // A unit restarting after a crash stays activating, so only a unit really changing state counts.
@@ -489,7 +492,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
     try {
       if (loaded?.savedObject) {
-        await api.replaceAddonConfig(manifest.id, entry, draftVersion ?? loaded.savedObject.version, reviewing ? update?.manifestDigest : undefined);
+        // The grants that the dialog showed are confirmed, and no other: the server refuses one that it finds new too.
+        const grants = confirmed === undefined ? [] : manifestGrants(manifest).filter((grant) => !had?.[grant]);
+        await api.replaceAddonConfig(manifest.id, entry, draftVersion ?? loaded.savedObject.version, reviewing ? update?.manifestDigest : undefined, grants);
         // A kept entry saved again is installed again, starting from its kept settings.
       } else {
         await api.createAddonConfig(entry);

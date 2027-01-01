@@ -323,9 +323,14 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			if e == nil && route == "collection" && r.URL.Query().Has("before") {
 				changes, e = changes.Before(r.URL.Query().Get("before"))
 			}
-			// An add-on update: the replace moves the add-on to the catalog entry the client reviewed.
-			if e == nil && route == "object" && collection == config.CollectionAddons && r.URL.Query().Has("manifest") {
-				changes, e = changes.UpdateAddon(r.URL.Query().Get("manifest"))
+			// An add-on install or update: the catalog entry the administrator saw, and the grants of it they confirmed.
+			// A replace moves the add-on to that entry.
+			if q := r.URL.Query(); e == nil && collection == config.CollectionAddons && (q.Has("manifest") || q.Has("grants")) {
+				var grants []string
+				if q.Get("grants") != "" {
+					grants = strings.Split(q.Get("grants"), ",")
+				}
+				changes, e = changes.ConfirmAddon(q.Get("manifest"), grants)
 			}
 			// Uninstalling an add-on: the client chooses whether its settings and secrets stay, with no default.
 			if e == nil && route == "object" && collection == config.CollectionAddons && r.Method == "DELETE" {
@@ -642,6 +647,9 @@ func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
 		status, m = 422, msg.New(msg.RequestInvalid)
 	case "PRECONDITION_REQUIRED":
 		status, m = 428, msg.New(configVersionRequired)
+		if len(f.Details) > 0 && f.Details[0].Path == "" { // no version is missing: the detail says what is
+			m = msg.New(msg.RequestInvalid)
+		}
 	}
 	details := f.Details
 	if details == nil {

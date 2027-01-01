@@ -105,8 +105,11 @@ type Changes struct {
 	wire                 any
 	// assigned maps create-operation indices to pre-allocated IDs (used by engine routes that audit before saving).
 	assigned map[int]string
-	// addonUpdate is the digest of the catalog entry the batch's add-on replace moves to (UpdateAddon).
+	// addonUpdate is the digest of the catalog entry the batch's add-on replace moves to, or that its add-on create
+	// installs (ConfirmAddon).
 	addonUpdate string
+	// addonGrants are the grants of that entry that the administrator confirmed (ConfirmAddon).
+	addonGrants []string
 	// checkLists judges pfBlockerNG's section once it is valid by itself, when the batch changes it or its secrets.
 	checkLists func(*declaration, secretDocument) []FieldError
 	// keepAddon turns the batch's add-on delete into an uninstall that keeps the settings (UninstallAddon).
@@ -219,14 +222,17 @@ func (c Changes) Before(id string) (Changes, error) {
 	return c, nil
 }
 
-// UpdateAddon moves the add-on that a one-replace batch writes to the catalog entry named digest: its pin
-// (pinDDL) changes, and its settings are validated against that entry. The store refuses a digest that is not the
-// catalog's entry for the add-on.
-func (c Changes) UpdateAddon(digest string) (Changes, error) {
-	if len(c.Operations) != 1 || c.Operations[0].Op != OpReplace || c.Operations[0].Collection != CollectionAddons || !addon.ValidDigest(digest) {
+// ConfirmAddon says what the administrator saw and confirmed for the add-on that a one-operation batch installs or
+// replaces: the catalog entry named digest, and those of its grants (addon.GrantNames). A replace moves the add-on to
+// that entry: its pin (pinDDL) changes, and its settings are validated against the entry. The store refuses a digest
+// that is not the catalog's entry for the add-on, and an entry with a grant that is new to the add-on and not among
+// grants.
+func (c Changes) ConfirmAddon(digest string, grants []string) (Changes, error) {
+	one := len(c.Operations) == 1 && c.Operations[0].Collection == CollectionAddons && (c.Operations[0].Op == OpCreate || c.Operations[0].Op == OpReplace)
+	if !one || !addon.ValidDigest(digest) || slices.ContainsFunc(grants, func(g string) bool { return !slices.Contains(addon.GrantNames, g) }) {
 		return c, fault("INVALID_REQUEST", "", msg.New(changesManifestOnlyForAddonReplace))
 	}
-	c.addonUpdate = digest
+	c.addonUpdate, c.addonGrants = digest, grants
 	return c, nil
 }
 
