@@ -647,7 +647,7 @@ describe('PfbFeedsScreen', () => {
       renderFeeds(canApply);
       expect(await screen.findByText(title)).toBeInTheDocument();
       expect(sent).toEqual([]);
-      fireEvent.click(screen.getByRole('button', { name: 'Use it' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Use new catalog' }));
       expect(await screen.findByText('The newer feeds catalog is in use')).toBeInTheDocument();
       expect(screen.getByText('Each predefined feed follows it from its next download on.')).toBeInTheDocument();
       expect(screen.queryByText(title)).toBeNull();
@@ -662,10 +662,10 @@ describe('PfbFeedsScreen', () => {
         'POST /api/v1/pfblockerng/catalog': () => { used = true; return jsonResponse(200, { version: newer.waiting }); },
       });
       renderFeeds(canApply);
-      fireEvent.click(await screen.findByRole('button', { name: 'Use it' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Use new catalog' }));
       expect(await screen.findByText('No catalog.')).toBeInTheDocument();
       expect(screen.getByText('The newer feeds catalog is in use')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Use it' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Use new catalog' })).toBeNull();
     });
 
     it('says why it could not, and offers it again', async () => {
@@ -674,9 +674,9 @@ describe('PfbFeedsScreen', () => {
         'POST /api/v1/pfblockerng/catalog': () => jsonResponse(503, { error: { code: 'PFBLOCKERNG_UNAVAILABLE', message: 'pfBlockerNG does not answer.' } }),
       });
       renderFeeds(canApply);
-      fireEvent.click(await screen.findByRole('button', { name: 'Use it' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Use new catalog' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('pfBlockerNG does not answer.');
-      expect(screen.getByRole('button', { name: 'Use it' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Use new catalog' })).toBeEnabled();
     });
 
     it('keeps it from an account that may not apply changes', async () => {
