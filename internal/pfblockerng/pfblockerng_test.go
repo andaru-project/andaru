@@ -1252,7 +1252,7 @@ func TestRealCoreExempt(t *testing.T) {
 }
 
 // Once other sources of the data of countries and of AS numbers are chosen, an Update asks those for it, and what failed of them is
-// told with the source's name.
+// told in Andaru's words.
 func TestRealCoreSources(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
 	if program == "" {

@@ -225,7 +225,7 @@ func TestCheckDNSCodes(t *testing.T) {
 	}
 }
 
-// The Core named by PFB_CORE takes the DNS lists, makes them in an Update, and refuses what the declaration's check leaves to it.
+// The Core named by PFB_CORE takes the DNS lists, ends an Update of them without a failure, and refuses what the declaration's check leaves to it.
 func TestRealCoreDNSLists(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
 	if program == "" {
@@ -503,7 +503,7 @@ func TestCategories(t *testing.T) {
 	}
 }
 
-// The Core named by PFB_CORE makes a category that its provider has, says which one it does not have, and refuses No AAAA for one.
+// The Core named by PFB_CORE says which category its provider does not have, and refuses No AAAA for one.
 func TestRealCoreCategories(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
 	if program == "" {
