@@ -160,13 +160,21 @@ type Input struct {
 	unchangedTables map[string]bool
 }
 
+// ReferenceCollection names the saved collection or simulator component an object reference points to.
+type ReferenceCollection string
+
+const (
+	refDefaultPolicy ReferenceCollection = "policy"
+	refCrowdSec      ReferenceCollection = "pfblockerng.crowdsec"
+)
+
 // ObjectRef identifies the configuration object or system component that decided a step.
 type ObjectRef struct {
-	Collection string `json:"collection"`
-	ID         string `json:"id,omitempty"`
-	Name       string `json:"name,omitempty"`
-	Number     int    `json:"number,omitempty"`
-	Kind       string `json:"kind,omitempty"`
+	Collection ReferenceCollection `json:"collection"`
+	ID         string              `json:"id,omitempty"`
+	Name       string              `json:"name,omitempty"`
+	Number     int                 `json:"number,omitempty"`
+	Kind       string              `json:"kind,omitempty"`
 }
 
 // ZoneBadge describes a zone badge shown beside an ingress or routing step.

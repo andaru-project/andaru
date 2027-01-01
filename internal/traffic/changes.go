@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
 )
@@ -21,16 +22,6 @@ const (
 const (
 	ruleAccept pfblockerng.ChangeAction = "accept"
 	ruleDrop   pfblockerng.ChangeAction = "drop"
-)
-
-// The collections that the references of a change name, beside those of the steps.
-const (
-	collectionFeeds    = "pfblockerng.feeds"
-	collectionIPLists  = "pfblockerng.ipLists"
-	collectionDNSLists = "pfblockerng.dnsLists"
-	collectionPolicies = "pfblockerng.policies"
-	collectionRules    = "rules"
-	collectionDefault  = "policy"
 )
 
 // dnsFamily is the kind of a reference to a feed of domain names, as the web UI names it.
@@ -94,10 +85,10 @@ func (c changer) ofAddress(trace TargetTrace, listed []pfblockerng.Change) ([]Ch
 	}
 	accepted := trace.Verdict == VerdictAccept
 	var out []Change
-	if at := trace.DecidedBy.Collection; at == collectionRules || at == collectionDefault {
+	if at := trace.DecidedBy.Collection; at == ReferenceCollection(config.CollectionRules) || at == refDefaultPolicy {
 		rule := Change{Layer: changeRules, Code: changeAddRule, Action: ruleAccept, Entry: c.src.String(), Destination: trace.Address}
 		place := len(c.d.Rules)
-		if at == collectionRules {
+		if at == ReferenceCollection(config.CollectionRules) {
 			place, rule.Above = trace.DecidedBy.Number-1, trace.DecidedBy
 		}
 		if accepted {
@@ -113,7 +104,7 @@ func (c changer) ofAddress(trace TargetTrace, listed []pfblockerng.Change) ([]Ch
 		}
 	}
 	dst, err := netip.ParseAddr(trace.Address)
-	if err != nil || !c.coreKnows() || !accepted && trace.DecidedBy.Collection != collectionIPLists {
+	if err != nil || !c.coreKnows() || !accepted && trace.DecidedBy.Collection != ReferenceCollection(config.CollectionPfBlockerNGIPLists) {
 		return out, nil
 	}
 	if listed == nil {
@@ -137,7 +128,7 @@ func (c changer) ofAddress(trace TargetTrace, listed []pfblockerng.Change) ([]Ch
 }
 
 func destinationNAT(trace TargetTrace) bool {
-	return (trace.DecidedBy != nil && strings.HasPrefix(trace.DecidedBy.Collection, "nat.")) || slices.ContainsFunc(trace.Steps, func(step Step) bool {
+	return (trace.DecidedBy != nil && strings.HasPrefix(string(trace.DecidedBy.Collection), "nat.")) || slices.ContainsFunc(trace.Steps, func(step Step) bool {
 		return step.Stage == StagePrerouting && step.Status == StatusTransform
 	})
 }
@@ -231,27 +222,29 @@ func ipFamily(a netip.Addr) string {
 func (c changer) named(l pfblockerng.Change, dst netip.Addr) Change {
 	out := Change{Layer: l.Layer, Code: l.Code, Action: l.Action, Entry: l.Entry, Feature: l.Feature}
 	feeds, kind := c.targetPfb.DNSFeeds, dnsFamily
+	feedCollection := ReferenceCollection(config.CollectionPfBlockerNGDNSFeeds)
 	if l.Layer == pfblockerng.ChangeIP {
 		feeds, kind = c.targetPfb.IPFeeds, ipFamily(dst)
+		feedCollection = ReferenceCollection(config.CollectionPfBlockerNGIPFeeds)
 		for _, g := range c.targetPfb.IPLists {
 			if g.Name == l.Group && g.Family == kind {
-				out.Group = &ObjectRef{Collection: collectionIPLists, ID: g.ID, Name: g.Name, Kind: kind}
+				out.Group = &ObjectRef{Collection: ReferenceCollection(config.CollectionPfBlockerNGIPLists), ID: g.ID, Name: g.Name, Kind: kind}
 			}
 		}
 	} else {
 		for _, g := range c.targetPfb.DNSLists {
 			if g.Name == l.Group {
-				out.Group = &ObjectRef{Collection: collectionDNSLists, ID: g.ID, Name: g.Name}
+				out.Group = &ObjectRef{Collection: ReferenceCollection(config.CollectionPfBlockerNGDNSLists), ID: g.ID, Name: g.Name}
 			}
 		}
 	}
 	for _, f := range feeds {
 		if f.ID == l.List {
-			out.Feed = &ObjectRef{Collection: collectionFeeds, ID: f.ID, Name: f.Name, Kind: kind}
+			out.Feed = &ObjectRef{Collection: feedCollection, ID: f.ID, Name: f.Name, Kind: kind}
 		}
 	}
 	for _, p := range c.targetPfb.Policies {
-		ref := ObjectRef{Collection: collectionPolicies, ID: p.ID, Name: p.Name}
+		ref := ObjectRef{Collection: ReferenceCollection(config.CollectionPfBlockerNGPolicies), ID: p.ID, Name: p.Name}
 		if p.ID == l.Policy {
 			out.Policy = &ref
 		}

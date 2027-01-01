@@ -17,7 +17,10 @@ const client = "192.168.1.50"
 func says(changes []traffic.Change) (out []string) {
 	for _, c := range changes {
 		text := string(c.Layer) + " " + string(c.Code) + " " + string(c.Action) + " " + c.Entry + c.Feature
-		for _, ref := range []*traffic.ObjectRef{c.Feed, c.Group, c.Policy, c.Above} {
+		if c.Feed != nil {
+			text += " " + string(c.Feed.Collection) + "/" + c.Feed.ID
+		}
+		for _, ref := range []*traffic.ObjectRef{c.Group, c.Policy, c.Above} {
 			if ref != nil {
 				text += " " + ref.ID
 			}
@@ -84,9 +87,9 @@ func TestChangesOfIPLists(t *testing.T) {
 		want        []string
 	}{
 		"blocked by a feed":         {"listsFirst", "1.1.1.1", 443, &fakeCore{listed: listed, changes: []pfblockerng.Change{exempt}}, nil, []string{"ip add_entry exempt 1.1.1.1 ipl_free"}},
-		"blocked by a Custom List":  {"listsFirst", "1.1.1.1", 443, &fakeCore{listed: listed, changes: []pfblockerng.Change{remove}}, nil, []string{"ip remove_entry  1.1.1.0/24 fed_1 ipl_bad"}},
+		"blocked by a Custom List":  {"listsFirst", "1.1.1.1", 443, &fakeCore{listed: listed, changes: []pfblockerng.Change{remove}}, nil, []string{"ip remove_entry  1.1.1.0/24 pfblockerng.ipFeeds/fed_1 ipl_bad"}},
 		"a rule would block it too": {"listsFirst", "1.1.1.1", 80, &fakeCore{listed: listed, changes: []pfblockerng.Change{exempt}}, nil, nil},
-		"allowed":                   {"listsFirst", "8.8.8.8", 443, &fakeCore{changes: []pfblockerng.Change{deny}}, nil, []string{"rules add_rule drop " + client + " rul_lan_out", "ip add_entry deny 8.8.8.8 fed_1 ipl_bad"}},
+		"allowed":                   {"listsFirst", "8.8.8.8", 443, &fakeCore{changes: []pfblockerng.Change{deny}}, nil, []string{"rules add_rule drop " + client + " rul_lan_out", "ip add_entry deny 8.8.8.8 pfblockerng.ipFeeds/fed_1 ipl_bad"}},
 		"allowed by a rule that comes before the lists": {"ownFirst", "8.8.8.8", 443, &fakeCore{changes: []pfblockerng.Change{deny}}, nil, []string{"rules add_rule drop " + client + " rul_lan_out"}},
 		"Core does not say":                             {"listsFirst", "1.1.1.1", 443, &fakeCore{listed: listed, changesErr: errors.New("down")}, nil, nil},
 		"Core has other settings":                       {"listsFirst", "1.1.1.1", 443, &fakeCore{listed: listed, changes: []pfblockerng.Change{exempt}}, differs, nil},
@@ -180,7 +183,7 @@ func TestChangesOfDomains(t *testing.T) {
 	permit := pfblockerng.Change{Layer: pfblockerng.ChangeDNS, Code: pfblockerng.ChangeAdd, Action: pfblockerng.ChangePermit, List: "fed_2", Group: "Kids", Entry: "ads.example", Policies: []string{"pol_1"}}
 	off := pfblockerng.Change{Layer: pfblockerng.ChangeDNS, Code: pfblockerng.ChangeTurnOff, Policy: "pol_1", Feature: "safeSearch", Policies: []string{"pol_1"}}
 	exempt := pfblockerng.Change{Layer: pfblockerng.ChangeIP, Code: pfblockerng.ChangeAdd, Action: pfblockerng.ChangeExempt, Entry: "1.1.1.1"}
-	const permits, exempts = "dns add_entry permit ads.example fed_2 dnl_1 for School", "ip add_entry exempt 1.1.1.1"
+	const permits, exempts = "dns add_entry permit ads.example pfblockerng.dnsFeeds/fed_2 dnl_1 for School", "ip add_entry exempt 1.1.1.1"
 	for name, test := range map[string]struct {
 		blocked   bool
 		addresses []netip.Addr
