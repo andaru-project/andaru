@@ -4365,6 +4365,7 @@ export interface CatalogArgs {
   "pfb.dns.settings.top1m.help": Record<never, never>;
   "pfb.dns.settings.top1m.title": Record<never, never>;
   "pfb.dns.settings.top1mCount": Record<never, never>;
+  "pfb.dns.settings.top1mCount.cloudflare": Record<never, never>;
   "pfb.dns.settings.top1mCount.help": Record<never, never>;
   "pfb.dns.settings.top1mSource": Record<never, never>;
   "pfb.dns.settings.top1mTlds": Record<never, never>;

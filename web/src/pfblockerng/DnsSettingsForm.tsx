@@ -106,7 +106,7 @@ export function DnsSettingsForm({ api, loaded, readSeq, canWrite, shown, onRefus
               <NativeSelect label={t('pfb.dns.settings.top1mSource')} w="fit-content" maw="100%" data={sources.map((v) => ({ value: v, label: t(`pfb.dns.top1mSource.${v}`) }))} value={draft.top1mSource} error={err('top1mSource')}
                 onChange={(e) => patch({ top1mSource: e.currentTarget.value as PfbTop1mSource })} />
               {cloudflare && <SecretField label={t('pfb.dns.settings.token')} description={t('pfb.dns.settings.token.help')} stored={draft.storedToken} value={draft.token} error={err('cloudflareToken')} onChange={(token) => patch({ token })} />}
-              <NumberInput label={t('pfb.dns.settings.top1mCount')} description={t('pfb.dns.settings.top1mCount.help')} w={{ base: '100%', xs: 240 }} min={1} max={1_000_000} allowDecimal={false} thousandSeparator readOnly={readOnly} value={draft.top1mCount} error={err('top1mCount')} onChange={(top1mCount) => patch({ top1mCount })} />
+              <NumberInput label={t('pfb.dns.settings.top1mCount')} description={t(cloudflare ? 'pfb.dns.settings.top1mCount.cloudflare' : 'pfb.dns.settings.top1mCount.help')} w={{ base: '100%', xs: 240 }} min={1} max={1_000_000} allowDecimal={false} thousandSeparator readOnly={readOnly} value={draft.top1mCount} error={err('top1mCount')} onChange={(top1mCount) => patch({ top1mCount })} />
               {area('top1mTlds', t('pfb.dns.settings.top1mTlds'), t('pfb.dns.settings.top1mTlds.help'))}
             </>
           )}
