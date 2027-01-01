@@ -466,6 +466,7 @@ export interface FirewallLogEntry {
 export interface LogSettings {
   retentionDays?: number;
   firewall?: FirewallLogSettings;
+  dns?: { enabled: boolean };
   forwarding?: LogForwarding;
 }
 

@@ -42,7 +42,7 @@
         "pslFeedPrivatePolicy": "honor",
         "pslIncludePrivate": true,
         "regexCap": false,
-        "replyLogging": false,
+        "replyLogging": true,
         "tldWildcard": false
       }
     },
@@ -443,7 +443,7 @@
         "blockResponse": "null",
         "enabled": false,
         "groups": [],
-        "logBlocks": false,
+        "logBlocks": true,
         "safeSearch": false,
         "safeSearchDoh": false,
         "safeSearchDohList": [
@@ -507,5 +507,5 @@
       }
     }
   },
-  "revision": 2990102348885197
+  "revision": 60887192643302
 }

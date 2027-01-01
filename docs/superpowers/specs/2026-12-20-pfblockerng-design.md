@@ -367,8 +367,9 @@ publish. A Custom List says in `content` what its `text` is: `domains`, `regex` 
 - **The DNS lists work only while the DNS service is on.** Without it Core does not make them, and a preview and an apply
   warn (`DNS_LISTS_WITHOUT_DNS`). Turning the service on or off while a DNS list is on therefore changes the
   revision, so that an Update follows. How pfB-DNS asks changes nothing of the lists, nor the revision.
-- **No block is logged,** as no answer is: `logBlocks` is stated `false` for all lists and for each, where Core's default is
-  on. The DNS log waits for [#841](https://github.com/andaru-project/andaru/issues/841).
+- **Each block is logged,** as each answer is, in the DNS log: `logBlocks`, for all lists and for each, and `replyLogging`
+  follow `logs.dns.enabled`, which is on unless it says otherwise ([#841](https://github.com/andaru-project/andaru/issues/841)).
+  Whether blocks are logged is part of the lists that Core makes, so an Update follows when it changes while a DNS list is on.
 - **What fails of them is beside what fails of the IP lists,** in the status and the notification, with the family `dns`: their
   feeds, and what they share, such as TOP1M and the new lists that could not be put in use.
 

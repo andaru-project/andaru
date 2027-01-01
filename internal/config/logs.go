@@ -19,10 +19,11 @@ const (
 )
 
 // logSettings is how long the journal keeps logs, and where it forwards them. Without a retention the image's default
-// applies, 30 days. Firewall is the firewall log's, which has a journal of its own.
+// applies, 30 days. Firewall is the firewall log's, which has a journal of its own, and DNS says whether there is a DNS log.
 type logSettings struct {
 	RetentionDays int            `json:"retentionDays,omitempty"`
 	Firewall      *firewallLog   `json:"firewall,omitempty"`
+	DNS           *dnsLog        `json:"dns,omitempty"`
 	Forwarding    *logForwarding `json:"forwarding,omitempty"`
 }
 
@@ -32,6 +33,11 @@ type firewallLog struct {
 	RetentionDays int  `json:"retentionDays,omitempty"`
 	MaxSizeMB     int  `json:"maxSizeMB,omitempty"`
 	DefaultPolicy bool `json:"defaultPolicy,omitempty"`
+}
+
+// dnsLog says whether what pfB-DNS answers and blocks is logged. Without it, it is.
+type dnsLog struct {
+	Enabled bool `json:"enabled"`
 }
 
 // logForwarding sends the journal's entries of Sources to one syslog server, in RFC 5424. Port 0 is the transport's

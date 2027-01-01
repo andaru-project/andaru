@@ -58,12 +58,12 @@ func TestDNSLists(t *testing.T) {
 		t.Errorf("%v", e)
 	}
 	policy := doc["policy/dnsbl"]
-	if policy["enabled"] != true || policy["logBlocks"] != false || len(policy["groups"].([]any)) != 3 {
+	if policy["enabled"] != true || policy["logBlocks"] != true || len(policy["groups"].([]any)) != 3 {
 		t.Errorf("%v", policy)
 	}
 	for _, g := range policy["groups"].([]any) {
-		if g := g.(map[string]any); g["logBlocks"] != false || g["blockResponse"] != "null" {
-			t.Errorf("logs each block, or does not answer with the null address: %v", g)
+		if g := g.(map[string]any); g["logBlocks"] != true || g["blockResponse"] != "null" {
+			t.Errorf("does not log each block, or does not answer with the null address: %v", g)
 		}
 	}
 	// Core finds a list's row by its name, and logs the blocks of one without.
@@ -78,6 +78,40 @@ func TestDNSLists(t *testing.T) {
 	}
 	if policy := read(t).document(func(string) string { return "" }, DNSForward)["policy/dnsbl"]; policy["enabled"] != false {
 		t.Errorf("without a DNS list: %v", policy)
+	}
+}
+
+// Without the DNS log no answer and no block is logged. Whether blocks are is part of the lists, so an Update follows, but only with
+// names to block.
+func TestUnlogged(t *testing.T) {
+	file := func(s *Settings) (string, uint64) {
+		t.Helper()
+		content, _ := s.File(nil, DNSForward)
+		f, err := ReadFile([]byte(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return content, f.Revision
+	}
+	for name, c := range map[string]struct {
+		declaration string
+		follows     bool
+	}{"with DNS lists": {namesDeclaration, true}, "for DNS alone": {"{}", false}} {
+		s, err := section(json.RawMessage(c.declaration))
+		if err != nil {
+			t.Fatal(err)
+		}
+		logged, was := file(s)
+		s.Unlogged = true
+		unlogged, now := file(s)
+		for _, field := range []string{`"replyLogging": `, `"logBlocks": `} {
+			if strings.Contains(logged, field+"false") || strings.Contains(unlogged, field+"true") || strings.Count(logged, field+"true") != strings.Count(unlogged, field+"false") {
+				t.Errorf("%s: %s does not follow the DNS log", name, field)
+			}
+		}
+		if (was != now) != c.follows {
+			t.Errorf("%s: an Update follows it is %v", name, !c.follows)
+		}
 	}
 }
 

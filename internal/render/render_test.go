@@ -880,6 +880,24 @@ func TestDNSForwards(t *testing.T) {
 	}
 }
 
+// The DNS log is on unless the log settings turn it off.
+func TestDNSLog(t *testing.T) {
+	for name, c := range map[string]struct {
+		logs map[string]any
+		want string
+	}{
+		"not set": {map[string]any{"retentionDays": 7}, `"replyLogging": true`},
+		"on":      {map[string]any{"dns": map[string]any{"enabled": true}}, `"replyLogging": true`},
+		"off":     {map[string]any{"dns": map[string]any{"enabled": false}}, `"replyLogging": false`},
+	} {
+		got := render(t, change(t, fixture(t, "services-recursive"), func(d map[string]any) { d["logs"] = c.logs }))
+		if !got.Realizable {
+			t.Fatalf("%s: %+v", name, got.Findings)
+		}
+		contains(t, fileContent(t, got, pfblockerng.SettingsFile), c.want)
+	}
+}
+
 func TestEncryptedDNS(t *testing.T) {
 	const id = "crt_00000001-0000-4000-8000-000000000001"
 	leaf := testCertificate(t, "dns.example.com", nil, x509.ExtKeyUsageServerAuth)

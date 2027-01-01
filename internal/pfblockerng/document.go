@@ -38,6 +38,8 @@ type Settings struct {
 	localDomain string
 	// Encrypted is no part of the section: it comes from the DNS service.
 	Encrypted Encrypted `json:"-"`
+	// Unlogged has pfB-DNS log no answer and no block. It comes from the log settings.
+	Unlogged bool `json:"-"`
 }
 
 // Encrypted is how pfB-DNS answers beside plain DNS, on the same addresses.
@@ -530,8 +532,9 @@ func (s *Settings) File(secrets map[string]secret.SecretValue, dns DNS) (content
 	// so it is not made from the secrets' values, which could be guessed from it, but from their versions. It is the pending
 	// token too, by which Core starts an Update (WithToken), so it follows only what the lists are made from. The rest, such as
 	// a feed that no list has and the hooks, Core reads at each Update. What pfB-DNS does, it follows at once, but Core makes
-	// the DNS lists only while it answers DNS.
+	// the DNS lists only while it answers DNS. Whether a block is logged is part of those lists.
 	used, blocks := s.inUse(), dns != DNSOff && s.blocksNames()
+	used.Unlogged = used.Unlogged && blocks
 	scripts := map[string]string{}
 	for _, own := range used.Scripts {
 		scripts[own.Name] = own.Content
@@ -721,7 +724,7 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 			entries = append(entries, map[string]any{"kind": e.Kind, "ref": e.Ref, "enabled": e.Enabled, "action": e.Action.core()})
 		}
 		groups[familyDNS] = append(groups[familyDNS], map[string]any{"name": l.Name, "action": action, "entries": entries})
-		answers = append(answers, map[string]any{"name": l.Name, "blockResponse": cmp.Or(l.Response, names.Response), "logBlocks": false, "primary": false, "top1mFilter": l.Top1M})
+		answers = append(answers, map[string]any{"name": l.Name, "blockResponse": cmp.Or(l.Response, names.Response), "logBlocks": !s.Unlogged, "primary": false, "top1mFilter": l.Top1M})
 	}
 	sets := []any{}
 	for _, c := range s.Credentials {
@@ -797,8 +800,7 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		"extras": {"countryProvider": ip.countries(), "asnProvider": ip.asns(), "ipinfoToken": token(ip.IPinfoToken), "ip2locationToken": token(ip.IP2LocationToken),
 			"maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en", "top1mProvider": names.Top1MSource, "top1mToken": token(names.CloudflareToken)},
 		"hooks": {"rows": hooks},
-		// Core's default is to log each answer, which writes far too much to the disk (#841).
-		"dns": {"pfbDnsEnabled": dns != DNSOff, "replyLogging": false, "control": false, "tldWildcard": names.Wildcard,
+		"dns": {"pfbDnsEnabled": dns != DNSOff, "replyLogging": !s.Unlogged, "control": false, "tldWildcard": names.Wildcard,
 			"pslIncludePrivate": names.SharedSuffixes, "pslAllowPrivate": names.AllowSharedSuffixes, "pslFeedPrivatePolicy": names.FeedsAtSharedSuffixes, "pslFeedIcannPolicy": names.FeedsAtPublicSuffixes,
 			"idnMode": idnModes[names.IDN], "idnBlockMalicious": names.IDNMalicious, "idnEscalateSuspicious": names.IDNSuspicious, "cnameValidation": names.CNAMEValidation, "regexCap": names.ShortRegex},
 		// It answers on the addresses in the platform document, and asks Unbound or the servers in that document, and
@@ -806,8 +808,8 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		"pfbdns": {"mode": mode, "servers": "system", "transport": transport, "unboundFallback": false, "interfaces": "all", "vipOnly": false,
 			"dot": e.DoT, "doh": e.DoH, "doq": e.DoQ, "dotPort": dot, "dohPort": strconv.Itoa(cmp.Or(e.DoHPort, DoHListenPort)), "doqPort": dot,
 			"dotInterfaces": "all", "dohInterfaces": "all", "doqInterfaces": "all", "dnsName": e.Name, "ddr": false, "ztaMode": "off"},
-		// No block is logged, as no answer is (#841). Core has four lists of TLDs, which it reads as one.
-		"policy/dnsbl": {"enabled": s.blocksNames(), "blockResponse": names.Response, "logBlocks": false, "groups": answers,
+		// Core has four lists of TLDs, which it reads as one.
+		"policy/dnsbl": {"enabled": s.blocksNames(), "blockResponse": names.Response, "logBlocks": !s.Unlogged, "groups": answers,
 			"tldExclusions": items("domain", names.WildcardExclusions), "tldAllow": names.TLDAllow, "tldAllowGtld": items("tld", tlds),
 			"top1m": names.Top1M, "top1mCount": names.Top1MCount, "top1mInclusions": items("tld", names.Top1MTLDs),
 			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", dohLines(names.DoHServers))},
