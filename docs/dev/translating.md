@@ -217,6 +217,10 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Feed | Liste | Feed | What pfBlockerNG downloads, in pfBlockerNG's own words |
 | Group | Groupe | Grupo | Feeds and other entries with one action |
 | Custom List | Liste personnalisée | Lista personalizada | Entries that the user types |
+| Entry (of a feed or a list) | Entrée | Entrada | |
+| Wildcard Blocking | Blocage avec sous-domaines | Bloqueio com subdomínios | |
+| TLD Allow | TLD autorisés | TLDs permitidos | Blocks every other TLD |
+| Shared-hosting suffix | Suffixe d'hébergement mutualisé | Sufixo de hospedagem compartilhada | Many owners have names under it, such as github.io |
 | List (the entries that an Update builds) | Table, entrées | Lista | In French "liste" is the feed |
 | List script | Script de liste | Script de feed | |
 | Direction, narrowed | Sens, restreint | Sentido, restrito | Of a group's rule |
