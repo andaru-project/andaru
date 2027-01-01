@@ -2545,6 +2545,7 @@
   "engine.api.pfblockerng.pending": "An apply is in progress or waiting for confirmation. Wait for it to finish, or confirm it or roll it back first.",
   "engine.api.pfblockerng.runs": "An Update is running already.",
   "engine.api.pfblockerng.statusUnavailable": "pfBlockerNG's status is unavailable. Try again in a minute. System › Logs may say why.",
+  "engine.api.pfblockerng.textInvalid": "Invalid check of a Custom List: id, family (ipv4, ipv6 or dns) and text are required, a family dns needs its content (domains, regex or tlds), and the text has at most 256 KiB.",
   "engine.api.pfblockerng.unavailable": "pfBlockerNG did not answer or refused the request. Try again in a minute. System › Logs may say why.",
   "engine.api.pfblockerng.unlock.address": "Enter one IPv4 or IPv6 address. A network cannot be unlocked.",
   "engine.api.pfblockerng.unlock.customSource": "{address} stays blocked: a Custom List holds it, and an unlock does not open what is in one. One of these groups has it that way, alone or in a network: {lists}.",

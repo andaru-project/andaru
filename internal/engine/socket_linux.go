@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -475,14 +476,18 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		notificationsAPI: notificationsHandler,
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		ddnsAPI:          &ddnsAPI{ddns: dynamicDNS, audits: audits},
-		pfbAPI:           &pfbAPI{updates: pfbLists, audits: audits, down: pfbUnitsDown, bundle: pfblockerng.BundleFile, countries: pfblockerng.CountriesFile, dohServers: pfblockerng.DoHServersFile},
-		trafficAPI:       &trafficAPI{store: store, stateDir: stateDir, readLinks: host.ReadLinks, core: pfblockerng.Client{Socket: systemRoot + pfblockerng.CoreSocket}, pfbWaiting: pfbLists.waiting},
-		retentionAPI:     pruner,
-		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, locked: coordinator.withAuthorizationLock, reconcile: reconcileAccounts, toStandby: applies.applyStandby, applyView: applies.view, unlessAwaiting: applies.unlessAwaiting},
-		addonsAPI:        addonsHandler,
-		addonCatalogAPI:  catalogs,
-		pkiAPI:           pkiHandler,
-		acmeAPI:          &acmeAPI{acme: acmeOrders, audits: audits},
+		pfbAPI: &pfbAPI{updates: pfbLists, audits: audits, down: pfbUnitsDown, bundle: pfblockerng.BundleFile, countries: pfblockerng.CountriesFile, dohServers: pfblockerng.DoHServersFile, lines: pfblockerng.Checker{}.Lines,
+			saved: func(ctx context.Context) (json.RawMessage, error) {
+				head, err := store.Snapshot(ctx)
+				return head.Value, err
+			}},
+		trafficAPI:      &trafficAPI{store: store, stateDir: stateDir, readLinks: host.ReadLinks, core: pfblockerng.Client{Socket: systemRoot + pfblockerng.CoreSocket}, pfbWaiting: pfbLists.waiting},
+		retentionAPI:    pruner,
+		syncAPI:         &syncAPI{sync: settingsRepository, audits: audits, backups: backups, locked: coordinator.withAuthorizationLock, reconcile: reconcileAccounts, toStandby: applies.applyStandby, applyView: applies.view, unlessAwaiting: applies.unlessAwaiting},
+		addonsAPI:       addonsHandler,
+		addonCatalogAPI: catalogs,
+		pkiAPI:          pkiHandler,
+		acmeAPI:         &acmeAPI{acme: acmeOrders, audits: audits},
 		wireguardAPI: &wireguardAPI{store: store, audits: audits, stateDir: stateDir, status: func(ctx context.Context, file string) error {
 			return runner.Realize(ctx, "wg-status", 0, file)
 		}},

@@ -132,6 +132,9 @@ type FeedState string
 
 const feedEnabled FeedState = "enabled"
 
+// customSource is the kind of a feed whose content is its Text.
+const customSource = "custom"
+
 // Feed is a feed, which any list of its family, or any DNS list, may refer to. Core takes the source and the script of one whose
 // ID its catalog has from there.
 type Feed struct {
@@ -885,7 +888,7 @@ func (s *Settings) feed(f Feed, value func(string) string) map[string]any {
 		slot = *update.At
 	}
 	out := slot.fields()
-	maps.Copy(out, map[string]any{"skipCertificateCheck": f.SkipCertificateCheck, "allowOldTls": f.AllowOldTLS, "id": f.ID, "catalogFeed": f.CatalogFeed, "name": f.Name, "state": cmp.Or(f.State, feedEnabled), "typed": f.Kind == "custom", "text": f.Text,
+	maps.Copy(out, map[string]any{"skipCertificateCheck": f.SkipCertificateCheck, "allowOldTls": f.AllowOldTLS, "id": f.ID, "catalogFeed": f.CatalogFeed, "name": f.Name, "state": cmp.Or(f.State, feedEnabled), "typed": f.Kind == customSource, "text": f.Text,
 		"format": cmp.Or(f.Format, "auto"), "url": f.Source, "mirrors": items("url", f.Mirrors), "credentials": "", "credential": s.setID(f.Credential), "basicUser": f.UserField, "basicPassword": f.PasswordField,
 		"headers": headers, "preScript": s.script(f.Script), "postScript": "", "updateFrequency": every[update.Every], "ownTime": update.At != nil,
 		"bindAddress": f.DownloadFrom, "bindAddressV6": ""})
