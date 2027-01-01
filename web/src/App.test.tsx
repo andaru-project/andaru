@@ -173,6 +173,70 @@ it('says the user signed out as information, not as a warning', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+it('simulates a blocked DNS log row locally and keeps standalone simulation unchanged after sign-in', async () => {
+  const client = '192.0.2.10';
+  const host = 'blocked.example.test';
+  const current = session(['logs.read', 'configuration.read']);
+  const fetch = fetchRoutes({
+    '/api/v1/session': current,
+    'DELETE /api/v1/session': new Response(null, { status: 204 }),
+    'POST /api/v1/session': jsonResponse(200, { ...current, csrfToken: 'next' }),
+    '/api/v1/session/oidc': { configured: false },
+    '/api/v1/applies': { pointers, unapplied: false, items: [] },
+    '/api/v1/config': { state: 'saved', savedVersion: '1', value: {
+      links: [{ id: 'lnk_lan', name: 'eth1', enabled: true }],
+      segments: [{ id: 'seg_lan', name: 'LAN', link: 'lnk_lan', zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['192.0.2.1/24'] }, ipv6: { mode: 'none' } } }],
+      zones: [],
+    } },
+    '/api/v1/config/pki/cas': { items: [] },
+    '/api/v1/logs?source=dns': { items: [{ time: '2026-12-03T17:00:00Z', priority: 6, message: 'raw line', dns: { action: 'block', name: host, client, type: 'A', group: 'Ads' } }] },
+    'POST /api/v1/traffic/simulate': {
+      mode: 'saved', version: '1', targetKind: 'domain', target: host, verdict: 'drop', verdictCode: 'label.dnsBlocked', chain: 'none', warnings: [],
+      steps: [{ id: 'verdict', stage: 'verdict', status: 'blocked', code: 'verdict.dnsBlocked' }],
+    },
+  });
+  window.history.pushState({}, '', '/system/logs?source=dns&period=all');
+  const push = vi.spyOn(window.history, 'pushState');
+  const replace = vi.spyOn(window.history, 'replaceState');
+  render(<App />);
+
+  await userEvent.click(await screen.findByText('Simulate', { exact: true }));
+  expect(await screen.findByLabelText(/^Source address/)).toHaveValue(client);
+  expect(screen.getByLabelText(/^Destination address/)).toHaveValue(host);
+  expect(window.location.pathname + window.location.search + window.location.hash).toBe('/diagnostics/traffic-flow');
+  const submitted = () => fetch.mock.calls
+    .filter(([url]) => url === '/api/v1/traffic/simulate')
+    .map(([, request]) => JSON.parse(String(request?.body)));
+  expect(submitted()).toHaveLength(0);
+  await userEvent.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+  expect((await screen.findAllByText('Blocked by DNS')).length).toBeGreaterThan(0);
+  expect(submitted()).toEqual([expect.objectContaining({ srcIp: client, destination: host, resolveUpstream: false })]);
+
+  act(() => window.history.back());
+  expect(await screen.findByText('Simulate', { exact: true })).toBeInTheDocument();
+  act(() => window.history.forward());
+  expect(await screen.findByLabelText(/^Source address/)).toHaveValue('');
+  expect(screen.getByLabelText(/^Destination address/)).toHaveValue('');
+  expect(submitted()).toHaveLength(1);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Account (admin)' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+  expect(await screen.findByText('You signed out.')).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText(/^Login/), 'admin');
+  await userEvent.type(screen.getByLabelText(/^Password/, { selector: 'input' }), 'my-password');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByLabelText(/^Source address/)).toHaveValue('');
+  expect(screen.getByLabelText(/^Destination address/)).toHaveValue('');
+  const historyWrites = JSON.stringify([...push.mock.calls, ...replace.mock.calls]);
+  expect(historyWrites).not.toContain(client);
+  expect(historyWrites).not.toContain(host);
+
+  await userEvent.type(screen.getByLabelText(/^Source address/), client);
+  await userEvent.type(screen.getByLabelText(/^Destination address/), host);
+  await userEvent.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+  expect(submitted()[1]).toEqual(expect.objectContaining({ srcIp: client, destination: host, resolveUpstream: true }));
+});
+
 it('keeps the token of a sign-in that overtakes the answer to the sign-out before', async () => {
   let over = false;
   let signOut: () => void = () => {};

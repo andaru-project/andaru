@@ -64,6 +64,11 @@ Andaru models networking in three clean layers:
 - **Diagnostics (`Diagnostics › Traffic simulator`, `Diagnostics › Connections`):**
   Inspect live conntrack connections and simulate how routes, NAT, and firewall rules
   handle a packet before or after applying changes.
+  **Simulate**, on a row of Connections, the firewall log or the DNS log, opens it with that
+  traffic filled in. For a DNS query for an address in the client's address family, or for an
+  HTTPS record, the form opens with an HTTPS connection to the name. An HTTPS query with a
+  port in its name fills in that port. A simulation opened from the DNS log checks DNS policies
+  locally, so its destination address may be unknown.
   The simulator does not know VPN connections yet: where a WireGuard, OpenVPN or IPsec connection
   may take a packet or send it, its answer is "unknown".
 

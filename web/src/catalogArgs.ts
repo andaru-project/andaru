@@ -5703,6 +5703,7 @@ export interface CatalogArgs {
   "traffic.form.icmpType.placeholder": Record<never, never>;
   "traffic.form.icmpv6Type": Record<never, never>;
   "traffic.form.ingress": Record<never, never>;
+  "traffic.form.ingress.placeholder": Record<never, never>;
   "traffic.form.protocol": Record<never, never>;
   "traffic.form.segmentOption": { name: string | number; suffix: string | number };
   "traffic.form.simulate": Record<never, never>;
@@ -5715,6 +5716,7 @@ export interface CatalogArgs {
   "traffic.ingress.enters": { segment: string | number; zone: string | number };
   "traffic.ingress.entersVia": { link: string | number; segment: string | number; zone: string | number };
   "traffic.intro": Record<never, never>;
+  "traffic.intro.localDns": Record<never, never>;
   "traffic.label.allowed": Record<never, never>;
   "traffic.label.dnsBlocked": Record<never, never>;
   "traffic.label.dnsNoAddress": Record<never, never>;
@@ -5725,6 +5727,8 @@ export interface CatalogArgs {
   "traffic.label.rejectedRst": Record<never, never>;
   "traffic.label.someBlocked": Record<never, never>;
   "traffic.label.unknown": Record<never, never>;
+  "traffic.link": Record<never, never>;
+  "traffic.link.of": { destination: string | number; protocol: string | number; source: string | number };
   "traffic.noSegments.after": Record<never, never>;
   "traffic.noSegments.before": Record<never, never>;
   "traffic.noSegments.link": Record<never, never>;
@@ -5853,6 +5857,7 @@ export interface CatalogArgs {
   "traffic.unknown.sourcePort": Record<never, never>;
   "traffic.unknown.unreadable": Record<never, never>;
   "traffic.unknown.updatePending": Record<never, never>;
+  "traffic.unknown.vpn": Record<never, never>;
   "traffic.verdict.coreUnavailable": Record<never, never>;
   "traffic.verdict.delivered": Record<never, never>;
   "traffic.verdict.deliveredLogged": Record<never, never>;
@@ -5888,6 +5893,7 @@ export interface CatalogArgs {
   "traffic.warning.scheduleActive": { name: string | number; number: string | number; schedule: string | number };
   "traffic.warning.scheduleOver": { name: string | number; number: string | number; schedule: string | number };
   "traffic.warning.scheduleUnknown": { name: string | number; number: string | number; schedule: string | number; zone: string | number };
+  "traffic.warning.sourceIsFirewall": { address: string | number };
   "traffic.warning.targetsTruncated": { limit: string | number };
   "traffic.what": Record<never, never>;
   "updates.actionFailed": Record<never, never>;

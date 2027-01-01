@@ -10,6 +10,7 @@ import { NotificationToaster } from './NotificationToaster';
 import { pageTitles } from './pages';
 import { ProviderAccountContext } from './providerAccount';
 import { PendingNotice } from './PendingNotice';
+import { OpenTrafficSimulation, trafficSimulatorPath, type TrafficPrefill } from './trafficPrefill';
 import { FleetWorkspace } from './netplane/FleetWorkspace';
 import { AddonDetailScreen } from './screens/AddonDetailScreen';
 import { AddonsScreen } from './screens/AddonsScreen';
@@ -126,6 +127,16 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
   const { pathname } = useLocation();
   const onChangesPage = useMatch('/changes') !== null;
   const navigate = useNavigate();
+  const [trafficPrefill, setTrafficPrefill] = useState<TrafficPrefill>();
+  const openTrafficSimulation = useCallback((prefill: TrafficPrefill) => {
+    setTrafficPrefill(prefill);
+    void navigate(trafficSimulatorPath);
+  }, [navigate]);
+  useEffect(() => {
+    if (pathname !== trafficSimulatorPath) return;
+    // A later visit starts fresh, even if the user goes back through browser history.
+    return () => setTrafficPrefill(undefined);
+  }, [pathname]);
   const [passwordUser, setPasswordUser] = useState<User | null>(null);
   const [accountError, setAccountError] = useState('');
   const [signOutError, setSignOutError] = useState('');
@@ -344,7 +355,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     '/services/upnp': <UpnpScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/vpn/openvpn': <OpenVPNScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/diagnostics/connections': <ConnectionsScreen api={api} canReadConfig={canReadChanges} onSessionLost={onSessionLost} />,
-    '/diagnostics/traffic-flow': <TrafficFlowScreen api={api} onSessionLost={onSessionLost} />,
+    [trafficSimulatorPath]: <TrafficFlowScreen api={api} prefill={trafficPrefill} onSessionLost={onSessionLost} />,
     '/changes': <ChangesScreen api={api} session={session} state={changes.data} stateError={changes.error} connected={connected} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/system/details': <SystemDetailsScreen system={system} api={api} canRename={capabilities.has('configuration.apply')} onSessionLost={onSessionLost} />,
     '/system/certificates': <CertificatesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
@@ -420,32 +431,34 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
         {!onChangesPage && <PendingNotice api={api} session={session} state={changes.data} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />}
         {/* Here, so that a toast covers neither the notice nor its button. */}
         {canReadNotifications && <NotificationToaster notifications={notifications.data} hostname={hostname} />}
-        <Routes>
-          <Route path="/" element={<DashboardScreen api={api} session={session} system={system} notifications={notifications} update={update.data} changes={changes.data} onSessionLost={onSessionLost} />} />
-          {canReadChanges && <Route path="/system/upgrade" element={<UpgradeScreen api={api} session={session} onFinished={() => { void reloadUpgrade(); void reloadChanges(); void system.reload(); }} onSessionLost={onSessionLost} />} />}
-          {Object.entries(pages).filter(([path]) => visible.has(path)).map(([path, element]) => <Route key={path} path={path} element={element} />)}
-          {capabilities.has('addons.read') && (
-            <Route
-              path="/system/addons/:slug"
-              element={<AddonDetailScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />}
-            />
-          )}
-          {canReadStatus && (
-            <Route
-              path="/network/*"
-              element={
-                <FleetWorkspace
-                  csrfToken={session.csrfToken}
-                  canReadTargets={canReadChanges}
-                  canWrite={capabilities.has('configuration.write')}
-                  onSessionLost={onSessionLost}
-                />
-              }
-            />
-          )}
-          <Route path="/system/session" element={<SessionScreen api={api} session={session} onSessionLost={onSessionLost} />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <OpenTrafficSimulation value={openTrafficSimulation}>
+          <Routes>
+            <Route path="/" element={<DashboardScreen api={api} session={session} system={system} notifications={notifications} update={update.data} changes={changes.data} onSessionLost={onSessionLost} />} />
+            {canReadChanges && <Route path="/system/upgrade" element={<UpgradeScreen api={api} session={session} onFinished={() => { void reloadUpgrade(); void reloadChanges(); void system.reload(); }} onSessionLost={onSessionLost} />} />}
+            {Object.entries(pages).filter(([path]) => visible.has(path)).map(([path, element]) => <Route key={path} path={path} element={element} />)}
+            {capabilities.has('addons.read') && (
+              <Route
+                path="/system/addons/:slug"
+                element={<AddonDetailScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />}
+              />
+            )}
+            {canReadStatus && (
+              <Route
+                path="/network/*"
+                element={
+                  <FleetWorkspace
+                    csrfToken={session.csrfToken}
+                    canReadTargets={canReadChanges}
+                    canWrite={capabilities.has('configuration.write')}
+                    onSessionLost={onSessionLost}
+                  />
+                }
+              />
+            )}
+            <Route path="/system/session" element={<SessionScreen api={api} session={session} onSessionLost={onSessionLost} />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </OpenTrafficSimulation>
       </Stack>
       {passwordUser && <PasswordDialog api={api} user={passwordUser} selfAccountId={session.account.id} onClose={() => setPasswordUser(null)} onSessionLost={onSessionLost} onSave={async (currentPassword, newPassword) => { await api.changePassword(passwordUser.id, { currentPassword, newPassword, expectedRevision: passwordUser.revision }); }} />}
     </AppFrame>

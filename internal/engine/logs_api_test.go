@@ -160,10 +160,10 @@ func TestLogsFirewallFields(t *testing.T) {
 		"a packet cut short": {`,"ANDARU_ACTION":"drop","ANDARU_RULE":"policy:input","ANDARU_DIRECTION":"input","ANDARU_DEVICE":"ens18"`,
 			`{"action":"drop","rule":"policy:input","direction":"input","interfaceIn":"ens18"}`},
 		"a packet that a list's rule for arriving traffic blocked": {`,"PFB_ACTION":"block","PFB_REPEAT":"0","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Abuse_v4","PFB_FEED":"ET_Block_v4","PFB_ENTRY":"198.51.100.0/24","PFB_CLIENT_NAME":"nas","PFB_DIRECTION":"in","PFB_INTERFACE":"ens18","PFB_DEVICE":"ens18","PFB_PROTOCOL":"TCP","PFB_SOURCE":"198.51.100.7","PFB_DESTINATION":"203.0.113.9","PFB_SOURCE_PORT":"40000","PFB_DESTINATION_PORT":"22"`,
-			`{"action":"drop","rule":"ipl_1","list":"pfB_Abuse_v4","feed":"ET_Block_v4","entry":"198.51.100.0/24","client":"nas","interface":"ens18","source":"198.51.100.7","destination":"203.0.113.9","protocol":"TCP","sourcePort":40000,"destinationPort":22}`},
+			`{"action":"drop","rule":"ipl_1","list":"pfB_Abuse_v4","feed":"ET_Block_v4","entry":"198.51.100.0/24","client":"nas","interface":"ens18","interfaceIn":"ens18","source":"198.51.100.7","destination":"203.0.113.9","protocol":"TCP","sourcePort":40000,"destinationPort":22}`},
 		"one that a list's rule for leaving traffic blocked": {`,"PFB_ACTION":"block","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Abuse_v4","PFB_DIRECTION":"out"`, `{"action":"reject","rule":"ipl_1","list":"pfB_Abuse_v4"}`},
-		"one that a list allowed":                            {`,"PFB_ACTION":"permit","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Office_v4","PFB_DIRECTION":"in"`, `{"action":"accept","rule":"ipl_1","list":"pfB_Office_v4"}`},
-		"one that a list matched":                            {`,"PFB_ACTION":"match","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Seen_v6","PFB_DIRECTION":"out","PFB_PROTOCOL":"ICMPV6"`, `{"action":"match","rule":"ipl_1","list":"pfB_Seen_v6","protocol":"ICMPv6"}`},
+		"one that a list allowed":                            {`,"PFB_ACTION":"permit","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Office_v4","PFB_DIRECTION":"in","PFB_DEVICE":"ens18"`, `{"action":"accept","rule":"ipl_1","list":"pfB_Office_v4","interface":"ens18","interfaceIn":"ens18"}`},
+		"one that a list matched":                            {`,"PFB_ACTION":"match","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Seen_v6","PFB_DIRECTION":"out","PFB_DEVICE":"ens19","PFB_PROTOCOL":"ICMPV6"`, `{"action":"match","rule":"ipl_1","list":"pfB_Seen_v6","interface":"ens19","protocol":"ICMPv6"}`},
 		"lost packets":                                       {`,"ANDARU_LOST":"12"`, `{"lost":12}`},
 		"no fields":                                          {``, ``},
 	} {

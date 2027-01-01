@@ -3,7 +3,8 @@ import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { MemoryRouter } from 'react-router';
 import { answered, fetchQueue, fetchRoutes, jsonResponse } from '../test/fetch';
-import { render, screen, waitFor } from '../test/render';
+import { fireEvent, render, screen, waitFor } from '../test/render';
+import { OpenTrafficSimulation } from '../trafficPrefill';
 import { ConnectionsScreen } from './ConnectionsScreen';
 
 it('lists the tracked connections and asks the engine for those the filter matches', async () => {
@@ -79,4 +80,56 @@ it.each([
   expect(await screen.findByText('[2001:db8::3]:443')).toBeInTheDocument();
   await answered();
   expect(screen.queryByRole('button', { name: /2001/ })).not.toBeInTheDocument();
+});
+
+it('links a connection to the simulator, for who may read the configuration, if it is one the simulator takes', async () => {
+  const items = [...one.items, { ...one.items[0], protocol: 'gre', sourcePort: undefined, destinationPort: undefined }, { ...one.items[0], source: '127.0.0.1', destination: '127.0.0.1' }, { ...one.items[0], source: '::1', destination: '::1' }];
+  const openTraffic = vi.fn();
+  const show = (canReadConfig: boolean) => {
+    fetchRoutes({ '/api/v1/status/connections': { matched: 4, items }, '/api/v1/pfblockerng/status': { enabled: false, lists: [] } });
+    return render(<MemoryRouter><OpenTrafficSimulation value={openTraffic}><ConnectionsScreen api={new ApiClient()} canReadConfig={canReadConfig} onSessionLost={vi.fn()} /></OpenTrafficSimulation></MemoryRouter>);
+  };
+  const { unmount } = show(true);
+  const links = await screen.findAllByRole('button', { name: /^Simulate/ });
+  expect(links).toHaveLength(1);
+  expect(links[0]).toHaveAccessibleName('Simulate TCP [fd00::1]:5353 to [2001:db8::3]:443');
+  await userEvent.click(links[0]);
+  expect(openTraffic).toHaveBeenCalledWith({ source: 'fd00::1', sourcePort: 5353, destination: '2001:db8::3', protocol: 'tcp', port: 443 });
+  unmount();
+  show(false);
+  expect(await screen.findByText('GRE')).toBeInTheDocument();
+  await answered();
+  expect(screen.queryByRole('button', { name: /^Simulate/ })).not.toBeInTheDocument();
+});
+
+it('cannot simulate a connection whose source port was omitted by conntrack', async () => {
+  const incomplete = { ...one.items[0], sourcePort: undefined };
+  fetchRoutes({
+    '/api/v1/status/connections': { matched: 1, items: [incomplete] },
+    '/api/v1/pfblockerng/status': { enabled: false, lists: [] },
+  });
+  const openTraffic = vi.fn();
+  render(<MemoryRouter><OpenTrafficSimulation value={openTraffic}><ConnectionsScreen api={new ApiClient()} canReadConfig onSessionLost={vi.fn()} /></OpenTrafficSimulation></MemoryRouter>);
+  expect(await screen.findByText('[2001:db8::3]:443')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Simulate/ })).not.toBeInTheDocument();
+});
+
+it('keeps the focused Simulate button on its connection when refreshed', async () => {
+  const connection = one.items[0];
+  const expired = { ...connection, destination: '2001:db8::2' };
+  const other = { ...connection, destination: '2001:db8::4' };
+  let items = [expired, connection, other];
+  fetchRoutes({
+    '/api/v1/status/connections': () => jsonResponse(200, { matched: items.length, items }),
+    '/api/v1/pfblockerng/status': { enabled: false, lists: [] },
+  });
+  const openTraffic = vi.fn();
+  render(<MemoryRouter><OpenTrafficSimulation value={openTraffic}><ConnectionsScreen api={new ApiClient()} canReadConfig onSessionLost={vi.fn()} /></OpenTrafficSimulation></MemoryRouter>);
+  const button = await screen.findByRole('button', { name: 'Simulate TCP [fd00::1]:5353 to [2001:db8::3]:443' });
+  button.focus();
+  items = [connection, other];
+  fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(screen.queryByText('[2001:db8::2]:443')).not.toBeInTheDocument());
+  await userEvent.keyboard('{Enter}');
+  expect(openTraffic).toHaveBeenCalledWith(expect.objectContaining({ destination: connection.destination }));
 });

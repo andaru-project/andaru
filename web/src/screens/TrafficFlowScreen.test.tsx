@@ -6,6 +6,8 @@ import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { apply, pointers } from '../test/fixtures';
 import { render } from '../test/render';
+import { trafficCodeText } from '../trafficDisplay';
+import type { TrafficPrefill } from '../trafficPrefill';
 import type { Snapshot, TrafficSimulateResponse } from '../types';
 import { TrafficFlowScreen } from './TrafficFlowScreen';
 
@@ -119,6 +121,157 @@ function renderSimulator(onSessionLost = vi.fn()) {
 }
 
 describe('TrafficFlowScreen', () => {
+  // Guest has an IPv6 network. WAN is the uplink for IPv4, and LAN for IPv6.
+  const ingressSnapshot = (change: (segments: Snapshot['value']['segments']) => Snapshot['value']['segments'] = (all) => all): Snapshot => ({ ...savedSnapshot, value: { ...savedSnapshot.value,
+    segments: change(savedSnapshot.value.segments.map((s) => ({ ...s, addressing: { ...s.addressing, ipv6: { seg_lan: { mode: 'slaac' }, seg_wan: { mode: 'none' }, seg_guest: { mode: 'static', addresses: ['fd00:50::1/64'] } }[s.id]! } }))),
+    routes: [
+      { id: 'rte_2', name: 'All sites', destination: '10.0.0.0/8', target: { kind: 'segment', id: 'seg_lan' }, gateway: '192.168.1.2', enabled: true },
+      { id: 'rte_1', name: 'Site', destination: '10.5.0.0/16', target: { kind: 'segment', id: 'seg_guest' }, gateway: '192.168.50.2', enabled: true },
+      { id: 'rte_3', name: 'Off', destination: '172.16.0.0/12', target: { kind: 'segment', id: 'seg_lan' }, gateway: '192.168.1.2', enabled: false },
+    ] } });
+  const openLink = async (probe: Pick<TrafficPrefill, 'source'> & Partial<TrafficPrefill>, snapshot: Snapshot = ingressSnapshot()) => {
+    const fetchMock = fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/applies': { pointers, unapplied: false, items: [] },
+      '/api/v1/preview/network': { resolved: [{ link: 'lnk_guest', interface: 'ens22' }], findings: [] },
+    });
+    render(<MemoryRouter><TrafficFlowScreen api={new ApiClient()} prefill={{ protocol: 'tcp', destination: '1.1.1.1', ...probe }} onSessionLost={vi.fn()} /></MemoryRouter>);
+    const ingress: HTMLInputElement = await screen.findByLabelText(/^Ingress/, { selector: 'input' });
+    return { fetchMock, ingress };
+  };
+
+  it('fills the form from a link, and waits for a press', async () => {
+    const { fetchMock } = await openLink({ source: '192.168.50.9', sourcePort: 5353, protocol: 'udp', port: 53 });
+    expect(screen.getByLabelText(/^Source address/)).toHaveValue('192.168.50.9');
+    expect(screen.getByLabelText(/^Source port/)).toHaveValue('5353');
+    expect(screen.getByLabelText(/^Destination address/)).toHaveValue('1.1.1.1');
+    expect(screen.getByLabelText('Protocol')).toHaveValue('udp');
+    expect(screen.getByLabelText(/^Destination port/)).toHaveValue('53');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/traffic/simulate'))).toBe(false);
+  });
+
+  it('keeps upstream resolution off when submitting a DNS log prefill', async () => {
+    const simulate = vi.fn((body: Record<string, unknown>) => jsonResponse(200, { ...allowedResponse, target: body.destination }));
+    savedAndLiveRoutes(simulate);
+    render(<MemoryRouter><TrafficFlowScreen api={new ApiClient()} onSessionLost={vi.fn()} prefill={{ source: '192.168.1.50', destination: 'www.example.test', protocol: 'tcp', port: 443, resolveUpstream: false }} /></MemoryRouter>);
+    await screen.findByText('Connection to test');
+    expect(simulate).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    await waitFor(() => expect(simulate).toHaveBeenCalledWith(expect.objectContaining({ destination: 'www.example.test', resolveUpstream: false })));
+  });
+
+  it('keeps unspecified ports empty', async () => {
+    await openLink({ source: '192.168.50.9' });
+    expect(screen.getByLabelText('Protocol')).toHaveValue('tcp');
+    expect(screen.getByLabelText(/^Source port/)).toHaveValue('');
+    expect(screen.getByLabelText(/^Destination port/)).toHaveValue('');
+  });
+
+  it.each([
+    ['a host of a segment', { source: '192.168.50.9' }, /^Guest/],
+    ['an IPv6 host of a segment', { source: 'fd00:50::9' }, /^Guest/],
+    ['a network behind a router, by the longest route', { source: '10.5.1.1' }, /^Guest/],
+    ['a network whose route is off', { source: '172.16.1.1' }, /^WAN/],
+    ['the internet', { source: '8.8.8.8' }, /^WAN/],
+    ['the internet, IPv6', { source: '2001:db8::9' }, /^LAN/],
+    ['a packet whose interface is known', { source: '8.8.8.8', ingressInterface: 'ens22' }, /^Guest/],
+    ['an interface that is no segment, such as a VPN', { source: '8.8.8.8', ingressInterface: 'wg0' }, /^$/],
+  ])('chooses where a packet enters: %s', async (_, probe, expected) => {
+    expect((await openLink(probe)).ingress.value).toMatch(expected);
+  });
+
+  it('leaves it to the user where a packet enters while the configuration does not say', async () => {
+    const delegated = ingressSnapshot((all) => all.map((s) => s.id === 'seg_guest' ? { ...s, addressing: { ...s.addressing, ipv6: { mode: 'delegated', from: 'seg_lan' } } } : s));
+    const { ingress } = await openLink({ source: '2001:db8::9' }, delegated);
+    expect(ingress).toHaveValue('');
+    expect(ingress).toHaveAttribute('placeholder', 'Choose an interface');
+    cleanup();
+    const twoUplinks = ingressSnapshot((all) => all.map((s) => s.id === 'seg_guest' ? { ...s, addressing: { ...s.addressing, ipv4: { mode: 'dhcp' } } } : s));
+    expect((await openLink({ source: '8.8.8.8' }, twoUplinks)).ingress).toHaveValue('');
+  });
+
+  it('updates the suggested ingress when the linked source is edited', async () => {
+    const { ingress } = await openLink({ source: '192.168.50.9' });
+    expect(ingress.value).toMatch(/^Guest/);
+    const source = screen.getByLabelText(/^Source address/);
+    await userEvent.clear(source);
+    await userEvent.type(source, '192.168.1.50');
+    expect(ingress.value).toMatch(/^LAN/);
+  });
+
+  it('does not suggest a disabled interface when its subnet covers the source', async () => {
+    const enabled = ingressSnapshot();
+    const disabled = { ...enabled, value: {
+      ...enabled.value,
+      links: enabled.value.links.map((link) => link.id === 'lnk_guest' ? { ...link, enabled: false } : link),
+    } };
+    expect((await openLink({ source: '192.168.50.9' }, disabled)).ingress.value).not.toMatch(/^Guest/);
+  });
+
+  it('prefers the lower-metric route with the same prefix length', async () => {
+    const snapshot = ingressSnapshot();
+    snapshot.value.routes = [
+      { id: 'rte_backup', name: 'Backup', destination: '10.5.0.0/16', target: { kind: 'segment', id: 'seg_lan' }, metric: 300, enabled: true },
+      { id: 'rte_primary', name: 'Primary', destination: '10.5.0.0/16', target: { kind: 'segment', id: 'seg_guest' }, metric: 100, enabled: true },
+    ];
+    expect((await openLink({ source: '10.5.1.1' }, snapshot)).ingress.value).toMatch(/^Guest/);
+  });
+
+  it('leaves ingress unselected for a network reached through a VPN route', async () => {
+    const snapshot = ingressSnapshot();
+    snapshot.value.routes = [{ id: 'rte_remote', name: 'Remote', destination: '10.5.0.0/16', target: { kind: 'wireguard', id: 'wg_remote' }, enabled: true }];
+    expect((await openLink({ source: '10.5.1.1' }, snapshot)).ingress).toHaveValue('');
+  });
+
+  it('finds a recorded interface in Live when Saved has removed it', async () => {
+    const link = { link: 'lnk_guest', interface: 'ens22' };
+    const saved = { ...savedSnapshot, value: {
+      ...savedSnapshot.value,
+      links: savedSnapshot.value.links.filter(({ id }) => id !== link.link),
+      segments: savedSnapshot.value.segments.filter(({ id }) => id !== 'seg_guest'),
+    } };
+    fetchRoutes({
+      '/api/v1/config': saved,
+      '/api/v1/applies': { pointers: { ...pointers, live: 'app_live' }, items: [apply({ id: 'app_live', savedVersion: '4', state: 'confirmed' })], unapplied: true },
+      '/api/v1/versions/4': { value: savedSnapshot.value },
+      '/api/v1/preview/network?savedVersion=5': { resolved: [], findings: [] },
+      '/api/v1/preview/network?savedVersion=4': { resolved: [link], findings: [] },
+    });
+    render(<MemoryRouter><TrafficFlowScreen api={new ApiClient()} onSessionLost={vi.fn()} prefill={{ source: '192.168.1.50', destination: '1.1.1.1', protocol: 'tcp', port: 443, ingressInterface: 'ens22' }} /></MemoryRouter>);
+    const ingress = await screen.findByLabelText(/^Ingress/, { selector: 'input' });
+    expect(ingress).toHaveValue('');
+    await userEvent.click(screen.getByRole('radio', { name: 'Live (v4)' }));
+    expect(ingress).toHaveValue('Guest (LAN · eth2)');
+  });
+
+  it('shows the same ingress that comparing a submitted probe uses', async () => {
+    const saved = ingressSnapshot();
+    const live = { ...saved.value, routes: saved.value.routes!.map((route) => route.id === 'rte_1' ? { ...route, target: { ...route.target, id: 'seg_lan' } } : route) };
+    const requests: Record<string, unknown>[] = [];
+    fetchRoutes({
+      '/api/v1/config': saved,
+      '/api/v1/applies': { pointers: { ...pointers, live: 'app_live' }, items: [apply({ id: 'app_live', savedVersion: '4', state: 'confirmed' })], unapplied: true },
+      '/api/v1/versions/4': { value: live },
+      'POST /api/v1/traffic/simulate': (init) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        requests.push(body);
+        return jsonResponse(200, body.mode === 'live' ? droppedLiveResponse : allowedResponse);
+      },
+    });
+    render(<MemoryRouter><TrafficFlowScreen api={new ApiClient()} onSessionLost={vi.fn()} prefill={{ source: '10.5.1.1', destination: '1.1.1.1', protocol: 'tcp', port: 443 }} /></MemoryRouter>);
+    const ingress = await screen.findByLabelText(/^Ingress/, { selector: 'input' });
+    await userEvent.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    expect(await screen.findByText('Allowed')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Live (v4)' }));
+    await waitFor(() => expect(requests.at(-1)).toMatchObject({ mode: 'live', ingressSegmentId: 'seg_guest' }));
+    expect(ingress).toHaveValue('Guest (LAN · eth2)');
+  });
+
+  it('has words for what the engine says about a VPN and about the firewall as the source', () => {
+    expect(trafficCodeText('verdict.unknown.vpn')).toBe('This traffic may go through a VPN, which the simulator cannot check yet.');
+    expect(trafficCodeText('warning.sourceIsFirewall', { address: '203.0.113.2' })).toBe('203.0.113.2 is an address of this firewall, and this simulation covers incoming traffic only.');
+  });
+
   it('renders server 422 field errors, clears submitted probe on 422, normalizes malformed/overflow ports, and toggles protocol', async () => {
     const user = userEvent.setup();
     const requests: Record<string, unknown>[] = [];

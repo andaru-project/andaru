@@ -739,9 +739,18 @@ path.traffic-sent {
     grid-row: 1;
   }
 
+  /* More than one button goes under what the row says, which is long. */
+  .compact td.row-actions.below {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    padding-top: 0.4rem;
+  }
+
   /* A button that names what it opens shows the whole name. */
   .compact .row-actions .mantine-Button-root {
     height: auto;
+    display: inline-grid;
+    align-items: center; /* a link is no button, whose text is in the middle by itself */
   }
 
   .compact .row-actions .mantine-Button-label {

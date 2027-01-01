@@ -22,7 +22,7 @@ export function kernelName(link: SavedLink, links: SavedLink[], resolved?: Map<s
 const bindingCode = /^(HARDWARE_|NAME_COLLISION$|DEPENDENCY_UNAVAILABLE$|SECRET_UNRESOLVED$|UNSUPPORTED_COMBINATION$|INTERFACE_NAME_UNSUPPORTED$)/;
 
 // bindingFindings is the first such finding of each saved link, by the link's place in the configuration.
-export function bindingFindings(preview: Preview, snapshot?: Snapshot) {
+export function bindingFindings(preview: Preview, snapshot?: Pick<Snapshot, 'value'>) {
   const findings = new Map<number, Finding>();
   const linkIndexById = snapshot ? new Map(snapshot.value.links.map((link, index) => [link.id, index])) : undefined;
   for (const finding of preview.findings) {
@@ -47,7 +47,7 @@ export function bindingFindings(preview: Preview, snapshot?: Snapshot) {
 
 // linksByInterface is each saved link the renderer will bind, by its interface's name on the box. An interface two
 // links claim, enabled or not, is left out: that is a conflict to sort out, not an answer.
-function linksByInterface(snapshot: Snapshot, preview: Preview) {
+export function linksByInterface(snapshot: Pick<Snapshot, 'value'>, preview: Preview) {
   const resolved = new Map(preview.resolved.map((item) => [item.link, item.interface]));
   const findings = bindingFindings(preview, snapshot);
   const links = new Map<string, SavedLink>();

@@ -1,11 +1,13 @@
 import { Text } from '@mantine/core';
 import type { ReactNode } from 'react';
+import { validateAliasHostname } from '../dynamicAlias';
 import { t } from '../i18n';
 import { parseIp } from '../networkHelpers';
 import { categoryName } from '../pfblockerng/categories';
 import type { DNSLogEntry, LogEntry } from '../types';
 import { LogRow, LogWords } from './LogRow';
 import { Linked } from './PfbSettingsForm';
+import { SimulateLink } from './SimulateLink';
 
 const actions: Record<string, { label(): string; color: string }> = {
   answer: { label: () => t('logs.dns.answered'), color: 'green' },
@@ -63,10 +65,22 @@ function blockedBy({ action, name, group, feed, entry }: DNSLogEntry, groups: Se
   ];
 }
 
+function simulateQuery({ name, client, type }: DNSLogEntry) {
+  if (!name || !client || (type !== 'A' && type !== 'AAAA' && type !== 'HTTPS')) return null;
+  const ip = parseIp(client);
+  // The simulator resolves a name in the source address's family.
+  if (!ip || (type === 'A' && ip.family !== 4) || (type === 'AAAA' && ip.family !== 6)) return null;
+  // HTTPS record owners carry a non-default origin port as _<port>._https.<hostname> (RFC 9460 §9.1).
+  const service = type === 'HTTPS' ? /^_(\d{1,5})\._https\.(.+)$/i.exec(name) : null;
+  const destination = (service?.[2] ?? name).replace(/\.$/, '');
+  if (destination !== destination.trim() || validateAliasHostname(destination)) return null;
+  return <SimulateLink source={client} destination={destination} protocol="tcp" port={service ? Number(service[1]) : 443} resolveUpstream={false} />;
+}
+
 // An entry of the DNS log: what pfB-DNS did with a query in words. Another program's entry, such as Unbound's, is its text.
 // groups are the DNS groups there are now and feeds the titles of the DNS feeds, both by name. ask makes an address one that
-// can be asked about.
-export function DnsLogRow({ entry: { dns, message, identifier, priority }, time, groups, feeds, ask }: { entry: LogEntry; time: string; groups: Set<string>; feeds: Map<string, string>; ask(address: string): ReactNode }) {
+// can be asked about. The simulator gets the connection that most often follows a query for an address: HTTPS to the name.
+export function DnsLogRow({ entry: { dns, message, identifier, priority }, time, groups, feeds, canReadConfig, ask }: { entry: LogEntry; time: string; groups: Set<string>; feeds: Map<string, string>; canReadConfig: boolean; ask(address: string): ReactNode }) {
   if (!dns) {
     const text = identifier ? `${identifier}: ${message}` : message;
     return priority > 4 ? <LogRow time={time} message={text} /> : (
@@ -76,7 +90,8 @@ export function DnsLogRow({ entry: { dns, message, identifier, priority }, time,
   const { action, client, type, answer, allowedBy, policy, policyName } = dns;
   const asked = question(dns);
   return (
-    <LogRow time={time} message={message} words={<LogWords badge={actions[action]?.label() ?? action} color={actions[action]?.color ?? 'gray'} parts={[
+    <LogRow time={time} message={message} simulate={canReadConfig && simulateQuery(dns)}
+      words={<LogWords badge={actions[action]?.label() ?? action} color={actions[action]?.color ?? 'gray'} parts={[
       client ? t('logs.dns.asked', { client, name: asked }) : asked,
       answer && (action === 'fail' ? answer : answered(answer, type, ask)),
       allowedBy && t('logs.dns.allowedBy', { rule: allowedBy }),

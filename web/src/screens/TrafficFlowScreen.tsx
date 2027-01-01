@@ -4,9 +4,12 @@ import { Link } from 'react-router';
 import { ApiClient, ApiError, apiErrorMessage, fieldErrors } from '../api';
 import { liveApply } from '../changes';
 import { t } from '../i18n';
-import { noteText, refDisplay, statusColor, statusLabel, stepDetail, stepTitle, trafficCodeText, verdictColor, verdictLabel } from '../trafficDisplay';
+import { isIpv6Uplink, isUplink, parseIp, parsePrefix, prefixContains } from '../networkHelpers';
+import { noteText, refDisplay, statusColor, statusLabel, stepDetail, stepTitle, trafficCodeText, trafficProtocols, verdictColor, verdictLabel } from '../trafficDisplay';
+import type { TrafficPrefill } from '../trafficPrefill';
 import type {
   Applies,
+  Preview,
   Snapshot,
   TrafficChain,
   TrafficMode,
@@ -17,17 +20,17 @@ import type {
   TrafficStep,
 } from '../types';
 import { useResource } from '../useResource';
+import { linksByInterface } from '../zones';
 import { Loaded } from './Loaded';
 import { ZoneBadge, ZonePill } from './ZoneBadge';
 
 interface TrafficFlowScreenProps {
   api: ApiClient;
+  prefill?: TrafficPrefill;
   onSessionLost(): void;
 }
 
 const mono = { input: 'mono-input' };
-
-const protocols: TrafficProtocol[] = ['tcp', 'udp', 'icmp', 'icmpv6'];
 
 function hasSelectableTargets(simulation: TrafficSimulateResponse): boolean {
   return simulation.verdictCode !== 'label.dnsBlocked' && Boolean(simulation.targets && simulation.targets.length > 1);
@@ -39,6 +42,8 @@ interface LoadedContext {
   liveStandby: boolean;
   hasUnapplied: boolean;
   liveSnapshot: Snapshot['value'] | null;
+  // null means the log named an interface with no match in this version. undefined means it gave no interface.
+  ingressLinks: Record<TrafficMode, string | null | undefined>;
 }
 
 interface CompletedSimulation {
@@ -77,6 +82,43 @@ function parseOptionalPort(raw: string): number | undefined {
   if (!/^\d+$/.test(trimmed)) return 0; // let server return the catalogued 422 port error
   const n = Number(trimmed);
   return Number.isSafeInteger(n) && n <= 2147483647 ? n : 0;
+}
+
+const linkLocalNetworks = [parsePrefix('169.254.0.0/16'), parsePrefix('fe80::/10')];
+
+// The segment where a packet enters, as far as the configuration says: the one of its interface if that is known, else the
+// one whose network holds its source, or the one uplink. '' where it does not say, as for an IPv6 address that may be in a
+// delegated network.
+function ingressOf(source: string, ingressLink: string | null | undefined, { segments, links, routes = [] }: Snapshot['value']): string {
+  const linksById = new Map(links.map((link) => [link.id, link]));
+  const active = segments.filter(({ addressing, link }) => addressing && linksById.get(link)?.enabled);
+  if (ingressLink !== undefined) return active.find(({ link }) => link === ingressLink)?.id ?? '';
+  const ip = parseIp(source);
+  if (!ip || linkLocalNetworks.some((prefix) => prefix && prefixContains(prefix, ip))) return '';
+  const activeIds = new Set(active.map(({ id }) => id));
+  const networks = [
+    ...segments.flatMap(({ id, addressing }) => [...(addressing?.ipv4?.addresses ?? []), ...(addressing?.ipv6?.addresses ?? [])].map((network) => ({ id, network, metric: -1 }))),
+    ...routes.filter(({ enabled }) => enabled).map(({ target, destination, metric }) => ({
+      id: target.kind === 'segment' ? target.id : null,
+      network: destination,
+      metric: metric || (ip.family === 6 ? 1024 : 0),
+    })),
+  ].flatMap(({ id, network, metric }) => {
+    const prefix = parsePrefix(network);
+    // A default route does not identify a source network.
+    return prefix?.bits && prefixContains(prefix, ip) ? [{ id, metric, bits: prefix.bits }] : [];
+  }).sort((a, b) => b.bits - a.bits || a.metric - b.metric);
+  if (networks.length) {
+    const usable = networks.filter(({ id }) => id === null || activeIds.has(id));
+    const first = usable[0];
+    if (!first?.id || usable.some(({ id, bits, metric }) => id !== first.id && bits === first.bits && metric === first.metric)) return '';
+    return first.id;
+  }
+  if (ip.family === 6 && active.some(({ addressing }) => addressing.ipv6.mode === 'delegated')) return '';
+  const uplinks = active.filter((segment) => (ip.family === 6
+    ? isIpv6Uplink(segment)
+    : segment.addressing.ipv4.mode !== 'none' && isUplink(segment, linksById)));
+  return uplinks.length === 1 ? uplinks[0].id : '';
 }
 
 function noteKey(note: TrafficNote): string {
@@ -313,7 +355,10 @@ function SimulationDetails({
 }
 
 // Diagnostics traffic simulator: submits a hypothetical packet or domain to the engine and renders the returned trace.
-export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps) {
+export function TrafficFlowScreen({ api, prefill, onSessionLost }: TrafficFlowScreenProps) {
+  // Take the session's pending packet once. The user starts the check.
+  const [linked] = useState(prefill);
+  const recordedInterface = linked?.ingressInterface;
   const load = useCallback(async (): Promise<LoadedContext> => {
     const [saved, applies] = await Promise.all([
       api.config(),
@@ -329,18 +374,29 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
       ? await optional(api.version(liveVersion).then((detail) => normalizeConfigValue(detail.value)), null)
       : null;
 
-    return { saved, liveVersion, liveStandby, hasUnapplied, liveSnapshot };
-  }, [api]);
+    async function ingressLink(version: string, value: Snapshot['value']) {
+      if (!recordedInterface) return undefined;
+      const preview = await optional<Preview | null>(api.previewNetwork(version), null);
+      return preview ? linksByInterface({ value }, preview).get(recordedInterface)?.id ?? null : null;
+    }
+    const [savedLink, liveLink] = await Promise.all([
+      ingressLink(saved.savedVersion, saved.value),
+      liveVersion && liveSnapshot ? ingressLink(liveVersion, liveSnapshot) : undefined,
+    ]);
+
+    return { saved, liveVersion, liveStandby, hasUnapplied, liveSnapshot, ingressLinks: { saved: savedLink, live: liveLink } };
+  }, [api, recordedInterface]);
 
   const resource = useResource(load, onSessionLost);
 
   const [sourceMode, setSourceMode] = useState<TrafficMode>('saved');
   const [ingressSegmentId, setIngressSegmentId] = useState('');
-  const [protocol, setProtocol] = useState<TrafficProtocol>('tcp');
-  const [srcIp, setSrcIp] = useState('');
-  const [srcPort, setSrcPort] = useState('');
-  const [destination, setDestination] = useState('');
-  const [dstPort, setDstPort] = useState('443');
+  const [protocol, setProtocol] = useState<TrafficProtocol>(linked?.protocol ?? 'tcp');
+  const [srcIp, setSrcIp] = useState(linked?.source ?? '');
+  const [srcPort, setSrcPort] = useState(String(linked?.sourcePort ?? ''));
+  const [destination, setDestination] = useState(linked?.destination ?? '');
+  const [dstPort, setDstPort] = useState(linked ? String(linked.port ?? '') : '443');
+  const resolveUpstream = linked?.resolveUpstream ?? true;
   const [icmpType, setIcmpType] = useState('echo-request');
   const [errors, setErrors] = useState(new Map<string, string>());
   const [submitError, setSubmitError] = useState('');
@@ -462,12 +518,12 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
       <div>
         <Title order={2}>{t('traffic.title')}</Title>
         <Text c="dimmed">
-          {t('traffic.intro')}
+          {resolveUpstream ? t('traffic.intro') : t('traffic.intro.localDns')}
         </Text>
       </div>
 
       <Loaded resource={resource} what={t('traffic.what')}>
-        {({ saved, liveVersion, liveStandby, hasUnapplied }) => {
+        {({ saved, liveVersion, liveStandby, hasUnapplied, ingressLinks }) => {
           if (!activeConfig) return null;
           const zonesById = new Map(activeConfig.zones.map((z) => [z.id, z]));
           const linksById = new Map(activeConfig.links.map((l) => [l.id, l]));
@@ -484,21 +540,26 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
             };
           });
 
-          const selectedSegmentId = ingressSegmentId && activeConfig.segments.some((s) => s.id === ingressSegmentId)
-            ? ingressSegmentId
-            : (activeConfig.segments[0]?.id ?? '');
+          const sourceAddress = srcIp.trim();
+          // Saved/Live compares the ingress of the submitted probe where it still exists.
+          const selected = ingressSegmentId || (submittedRequest?.srcIp === sourceAddress ? submittedRequest.ingressSegmentId : '');
+          const selectedSegmentId = selected && activeConfig.segments.some((s) => s.id === selected)
+            ? selected
+            : linked
+              ? ingressOf(sourceAddress, sourceAddress === linked.source ? ingressLinks[effectiveSource] : undefined, activeConfig)
+              : (activeConfig.segments[0]?.id ?? '');
 
           function submit(event: FormEvent) {
             event.preventDefault();
             const body: Omit<TrafficSimulateRequest, 'mode'> = {
               ingressSegmentId: selectedSegmentId,
               protocol,
-              srcIp: srcIp.trim(),
+              srcIp: sourceAddress,
               srcPort: isPortProtocol ? parseOptionalPort(srcPort) : undefined,
               destination: destination.trim(),
               dstPort: isPortProtocol ? parseOptionalPort(dstPort) : undefined,
               icmpType: !isPortProtocol ? icmpType.trim() : undefined,
-              resolveUpstream: true,
+              resolveUpstream,
             };
             setSubmittedRequest(body);
             void runSimulation(effectiveSource, body);
@@ -548,6 +609,7 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
                     <div className="traffic-flow-grid">
                       <Select
                         label={t('traffic.form.ingress')}
+                        placeholder={t('traffic.form.ingress.placeholder')}
                         required
                         allowDeselect={false}
                         data={segmentOptions}
@@ -573,7 +635,7 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
                       />
                       <NativeSelect
                         label={t('traffic.form.protocol')}
-                        data={protocols.map((value) => ({ value, label: t(`traffic.protocol.${value}`) }))}
+                        data={trafficProtocols.map((value) => ({ value, label: t(`traffic.protocol.${value}`) }))}
                         value={protocol}
                         error={errors.get('protocol')}
                         onChange={(event) => {

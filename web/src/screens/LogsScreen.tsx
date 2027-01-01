@@ -165,7 +165,7 @@ function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canR
             <Table.Thead><Table.Tr><Table.Th>{t('logs.column.time')}</Table.Th><Table.Th>{t('logs.column.happened')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
               {entries.map((entry, index) => source === 'dns'
-                ? <DnsLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} groups={names?.dnsGroups ?? noGroups} feeds={names?.feeds ?? noNames} ask={ask} />
+                ? <DnsLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} groups={names?.dnsGroups ?? noGroups} feeds={names?.feeds ?? noNames} canReadConfig={canReadConfig} ask={ask} />
                 : <FirewallLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} interfaces={names?.interfaces ?? noNames} feeds={names?.feeds ?? noNames} canReadConfig={canReadConfig} ask={ask} />)}
             </Table.Tbody>
           </Table>
