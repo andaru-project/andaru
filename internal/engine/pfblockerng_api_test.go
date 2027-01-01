@@ -556,6 +556,12 @@ func TestObliviousDNSUpstreamCheck(t *testing.T) {
 	const method = "CheckUpstreamServers"
 	const path = "/api/v1/pfblockerng/upstream-check"
 	const pair = `{"host":"dns.example","relay":"https://relay.example/proxy"}`
+	const want = `{"row":{"host":"dns.example","relay":"https://relay.example/proxy","transport":"odoh"}}`
+	core.Received = func(name string, raw []byte) {
+		if name != method || string(raw) != want {
+			t.Errorf("Core got %s %s, want %s %s", name, raw, method, want)
+		}
+	}
 	post := func(body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		a.ServeHTTP(w, withActor(httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)), authz.ConfigurationWrite))

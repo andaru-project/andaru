@@ -468,7 +468,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                               </Button>
                             )}
                             {odoh && canWrite && (
-                              <ObliviousDnsCheck api={api} host={upstream.tlsName.trim()} relay={upstream.relay?.trim() ?? ''}
+                              <ObliviousDnsCheck api={api} host={upstream.tlsName.trim()} relay={upstream.relay?.trim() ?? ''} onSessionLost={onSessionLost}
                                 key={JSON.stringify([upstream.tlsName, upstream.relay])} />
                             )}
                           </Group>
@@ -729,7 +729,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
   );
 }
 
-function ObliviousDnsCheck({ api, host, relay }: { api: ApiClient; host: string; relay: string }) {
+function ObliviousDnsCheck({ api, host, relay, onSessionLost }: { api: ApiClient; host: string; relay: string; onSessionLost(): void }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ works: boolean; reason?: EngineMessage }>();
   async function check() {
@@ -738,6 +738,7 @@ function ObliviousDnsCheck({ api, host, relay }: { api: ApiClient; host: string;
     try {
       setResult(await api.checkObliviousDns(host, relay));
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return onSessionLost();
       setResult({ works: false, reason: error instanceof ApiError ? { message: error.message } : undefined });
     } finally {
       setBusy(false);

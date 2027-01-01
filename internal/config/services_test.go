@@ -283,25 +283,49 @@ func TestObliviousDNSUpstreamValidation(t *testing.T) {
 	for name, tc := range map[string]struct {
 		host, relay, wantPath string
 	}{
-		"pair":                 {"target.example", "https://relay.example/proxy", ""},
-		"missing server":       {"", "https://relay.example/proxy", "/dns/upstreams/0/tlsName"},
-		"IP instead of server": {"192.0.2.53", "https://relay.example/proxy", "/dns/upstreams/0/tlsName"},
-		"missing relay":        {"target.example", "", "/dns/upstreams/0/relay"},
-		"unencrypted relay":    {"target.example", "http://relay.example/proxy", "/dns/upstreams/0/relay"},
-		"relay with a query":   {"target.example", "https://relay.example/proxy?targethost=other.example", "/dns/upstreams/0/relay"},
+		"pair":                    {"target.example", "https://relay.example/proxy", ""},
+		"absolute relay hostname": {"target.example", "https://relay.example./proxy", ""},
+		"single-label target":     {"target", "https://relay.example/proxy", ""},
+		"missing server":          {"", "https://relay.example/proxy", "/dns/upstreams/0/tlsName"},
+		"IP instead of server":    {"192.0.2.53", "https://relay.example/proxy", "/dns/upstreams/0/tlsName"},
+		"missing relay":           {"target.example", "", "/dns/upstreams/0/relay"},
+		"unencrypted relay":       {"target.example", "http://relay.example/proxy", "/dns/upstreams/0/relay"},
+		"relay with a query":      {"target.example", "https://relay.example/proxy?targethost=other.example", "/dns/upstreams/0/relay"},
+		"overlong relay":          {"target.example", "https://relay.example/" + strings.Repeat("x", 2048), "/dns/upstreams/0/relay"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := servicesFixture(t)
 			dns := d["dns"].(map[string]any)
 			dns["mode"] = "forward"
 			dns["upstreams"] = []any{map[string]any{"protocol": "odoh", "tlsName": tc.host, "relay": tc.relay}}
-			if tc.wantPath == "" {
-				if _, err := decodeMap(t, d); err != nil {
-					t.Fatal(err)
-				}
-			} else {
+			if tc.wantPath != "" {
 				refusedAt(t, d, tc.wantPath)
+				return
+			}
+			got, err := decodeMap(t, d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(got.DNS.Upstreams[0])
+			if err != nil || strings.Contains(string(raw), "address") {
+				t.Fatalf("ODoH row included an empty address: %s (%v)", raw, err)
 			}
 		})
+	}
+}
+
+func TestUpstreamRejectsFieldsOfAnotherTransport(t *testing.T) {
+	const relay = "https://relay.example/proxy"
+	for _, tc := range []struct {
+		upstream map[string]any
+		path     string
+	}{
+		{map[string]any{"protocol": "odoh", "tlsName": "target.example", "relay": relay, "address": "192.0.2.53"}, "/dns/upstreams/0/address"},
+		{map[string]any{"protocol": "do53", "address": "192.0.2.53", "relay": relay}, "/dns/upstreams/0/relay"},
+	} {
+		d := servicesFixture(t)
+		dns := d["dns"].(map[string]any)
+		dns["mode"], dns["upstreams"] = "forward", []any{tc.upstream}
+		refusedAt(t, d, tc.path)
 	}
 }

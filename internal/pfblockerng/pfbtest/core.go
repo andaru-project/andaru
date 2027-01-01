@@ -56,8 +56,9 @@ type Core struct {
 	// Refuse is the code that a method is refused with, and Answer an answer instead of the method's own.
 	Refuse, Answer map[string]string
 	// Started is called for each Update that is admitted, and Called for each call before it is answered, with Mu held.
-	Started func()
-	Called  func(method string)
+	Started  func()
+	Called   func(method string)
+	Received func(method string, raw []byte)
 
 	server *http.Server
 }
@@ -125,6 +126,9 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	method := filepath.Base(r.URL.Path)
+	if c.Received != nil {
+		c.Received(method, raw)
+	}
 	if c.Called != nil {
 		c.Called(method)
 	}

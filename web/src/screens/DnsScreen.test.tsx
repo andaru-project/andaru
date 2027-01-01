@@ -77,12 +77,12 @@ const existingDns: DnsService = {
 
 const encryptedOff = { dot: false, doh: false, doq: false, encryptedName: '', certificate: '', dohPort: '4443' };
 
-function renderDns(caps = rwCaps, onSaved = vi.fn()) {
+function renderDns(caps = rwCaps, onSaved = vi.fn(), onSessionLost = vi.fn()) {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
   return render(
     <MemoryRouter>
-      <DnsScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={vi.fn()} />
+      <DnsScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={onSessionLost} />
     </MemoryRouter>,
   );
 }
@@ -298,6 +298,28 @@ describe('DnsScreen', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(saved?.upstreams).toEqual([{ protocol: 'odoh', tlsName: 'target.example', relay: 'https://relay.example/proxy' }]);
     expect(screen.getByLabelText('Upstream 1 relay URL')).toHaveValue('https://relay.example/proxy');
+  });
+
+  it('displays an Oblivious DNS check diagnostic and handles session expiry', async () => {
+    const value = { ...existingDns, upstreams: [{ protocol: 'odoh', tlsName: 'target.example', relay: 'https://relay.example/proxy' }] };
+    let expired = false;
+    fetchRoutes({
+      '/api/v1/config': sampleSnapshot,
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value },
+      'POST /api/v1/pfblockerng/upstream-check': () => expired
+        ? jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Session expired', details: [] } })
+        : jsonResponse(200, {
+          works: false, reason: { key: 'pfblockerng.upstreamCheckFailed', message: 'The DNS check failed.', params: { detail: 'The relay did not answer.' } },
+        }),
+    });
+    const onSessionLost = vi.fn();
+    renderDns(rwCaps, vi.fn(), onSessionLost);
+    const check = await screen.findByRole('button', { name: 'Check server and relay' });
+    fireEvent.click(check);
+    expect(await screen.findByText('The DNS check failed. The relay did not answer.')).toHaveAttribute('role', 'status');
+    expired = true;
+    fireEvent.click(check);
+    await waitFor(() => expect(onSessionLost).toHaveBeenCalledTimes(1));
   });
 
   it('names pfB-DNS, which answers in both modes', async () => {

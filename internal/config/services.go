@@ -93,6 +93,8 @@ const (
 	dnsUpstreamProtocolMixed    msg.Key = "config.dns.upstreamProtocolMixed"
 	dnsUpstreamODoHHost         msg.Key = "config.dns.upstreamODoHHost"
 	dnsUpstreamODoHRelay        msg.Key = "config.dns.upstreamODoHRelay"
+	dnsUpstreamODoHAddress      msg.Key = "config.dns.upstreamODoHAddress"
+	dnsUpstreamRelayOnlyODoH    msg.Key = "config.dns.upstreamRelayOnlyODoH"
 	dnsUpstreamResolvedLoop     msg.Key = "config.dns.upstreamResolvedLoop"
 	dnsUpstreamSelf             msg.Key = "config.dns.upstreamSelf"
 	objectDuplicateId           msg.Key = "config.object.duplicateId"
@@ -322,13 +324,19 @@ func validateServices(d *declaration) []FieldError {
 		up := fmt.Sprintf("/dns/upstreams/%d", j)
 		if u.Protocol == render.UpstreamODoH {
 			target := strings.TrimSuffix(u.TLSName, ".")
-			if !strings.Contains(target, ".") || net.ParseIP(target) != nil || !searchDomain.MatchString(strings.ToLower(target)) {
+			if net.ParseIP(target) != nil || !searchDomain.MatchString(strings.ToLower(target)) {
 				bad(up+"/tlsName", msg.New(dnsUpstreamODoHHost))
 			}
 			if !odohRelay(u.Relay) {
 				bad(up+"/relay", msg.New(dnsUpstreamODoHRelay))
 			}
+			if u.Address != "" {
+				bad(up+"/address", msg.New(dnsUpstreamODoHAddress))
+			}
 		} else {
+			if u.Relay != "" {
+				bad(up+"/relay", msg.New(dnsUpstreamRelayOnlyODoH))
+			}
 			at, err := render.UpstreamAddress(u.Address, u.Protocol)
 			a, port := at.Addr(), at.Port()
 			// A zone could carry any text into the rendered file, and an upstream needs none.
@@ -415,7 +423,7 @@ var encryptedFields = map[string]string{dotListener: "dot", dohListener: "dohPor
 
 func odohRelay(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || !validHost(u.Hostname()) || u.User != nil ||
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
 		u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
 		return false
 	}

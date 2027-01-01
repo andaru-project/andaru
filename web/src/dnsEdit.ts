@@ -215,7 +215,7 @@ export function dnsErrors(error: unknown, protocol?: DnsUpstreamProtocol): Map<s
     const clean = path.replace(/^\/dns\//, '').replace(/^\//, '');
     if (/^(searchDomains|segments|virtualAddresses)(\/\d+)?$/.test(clean)) return clean.split('/')[0];
     if (/^upstreams(\/\d+(\/protocol)?)?$/.test(clean)) return 'upstreams';
-    if (/^upstreams\/\d+\/address$/.test(clean)) return clean;
+    if (/^upstreams\/\d+\/address$/.test(clean)) return protocol === 'odoh' ? 'upstreams' : clean;
     if (/^upstreams\/\d+\/tlsName$/.test(clean)) return protocol === 'do53' ? 'upstreams' : clean;
     if (/^upstreams\/\d+\/relay$/.test(clean)) return protocol === 'odoh' ? clean : 'upstreams';
     if (/^encrypted\/(dot|doq|dohPort|name|certificate)$/.test(clean)) return clean;
