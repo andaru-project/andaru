@@ -278,6 +278,8 @@ func (f *Feed) CoreID() string { return f.Family + ":" + f.ID }
 // English.
 func (c Client) Catalog(ctx context.Context, locale string) (*Catalog, error) {
 	var answer struct {
+		Version    string
+		Waiting    string
 		Catalog    json.RawMessage
 		Categories catalogCategories
 		Texts      map[string]string
@@ -285,7 +287,17 @@ func (c Client) Catalog(ctx context.Context, locale string) (*Catalog, error) {
 	if err := c.call(ctx, "GetFeedCatalog", map[string]any{"locale": locale}, &answer); err != nil {
 		return nil, err
 	}
-	return newCatalog(answer.Catalog, answer.Categories, map[string]map[string]string{locale: answer.Texts})
+	catalog, err := newCatalog(answer.Catalog, answer.Categories, map[string]map[string]string{locale: answer.Texts})
+	if err == nil {
+		catalog.Version, catalog.Newer = answer.Version, answer.Waiting
+	}
+	return catalog, err
+}
+
+// AcceptCatalog has Core use the catalog version, which waits (Catalog.Newer), from now on. Conflict is one that does not wait, or
+// no longer. The predefined feeds follow it from their next download on.
+func (c Client) AcceptCatalog(ctx context.Context, version string) error {
+	return c.call(ctx, "AcceptFeedCatalog", map[string]any{"version": version}, nil)
 }
 
 // SyncScripts makes the scripts that Core keeps the administrator's: it saves each that differs and deletes the others.

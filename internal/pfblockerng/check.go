@@ -103,9 +103,9 @@ const (
 type Checker struct {
 	Program string // Core
 	File    string // the settings in force, as they were placed
-	// Countries is the table of countries (ReadCountries).
-	Countries string
-	limit     time.Duration
+	// Countries is the table of countries (ReadCountries), and Kept the newer feeds bundle that Core uses (KeptBundle).
+	Countries, Kept string
+	limit           time.Duration
 }
 
 // Report is what Core says of a declaration's document: its sets, or why it refuses it.
@@ -145,6 +145,9 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	}
 	if c.File == "" {
 		c.File = SettingsFile
+	}
+	if c.Kept == "" {
+		c.Kept = KeptBundle
 	}
 	if c.limit == 0 {
 		c.limit = checkLimit
@@ -202,6 +205,10 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	names := []string{}
 	for _, own := range s.Scripts {
 		names = append(names, own.Name)
+	}
+	// Core's check knows the scripts of the image's bundle only. Without a newer one that reads, Core uses the image's too.
+	if kept, err := readBundle(c.Kept); err == nil {
+		names = slices.AppendSeq(names, maps.Keys(kept.Scripts))
 	}
 	raw, err := c.judge(ctx, document, inForce, names)
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 2 && inForce != "{}" {

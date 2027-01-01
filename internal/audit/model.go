@@ -99,6 +99,7 @@ const (
 	ActionUPnPMappingsCleared    Action = "upnp.mappings_cleared"
 	ActionDDNSUpdate             Action = "ddns.update"
 	ActionPfBlockerNGUpdate      Action = "pfblockerng.update"
+	ActionPfBlockerNGCatalog     Action = "pfblockerng.catalog_accepted"
 	ActionPfBlockerNGUnlocked    Action = "pfblockerng.unlocked"
 	ActionPfBlockerNGLocked      Action = "pfblockerng.locked"
 	ActionSyncSettingsChanged    Action = "sync.settings_changed"
@@ -317,6 +318,7 @@ var actionRules = map[Action]actionRule{
 	ActionUPnPMappingsCleared:    {category: CategoryGeneral},
 	ActionDDNSUpdate:             {category: CategoryGeneral},
 	ActionPfBlockerNGUpdate:      {category: CategoryGeneral},
+	ActionPfBlockerNGCatalog:     {category: CategoryGeneral},
 	ActionPfBlockerNGUnlocked:    {category: CategoryGeneral},
 	ActionPfBlockerNGLocked:      {category: CategoryGeneral},
 	ActionSyncSettingsChanged:    {category: CategoryProtected},
@@ -421,6 +423,8 @@ func validTarget(action Action, target string) bool {
 		return objectTarget(target, "ddn_")
 	case ActionPfBlockerNGUpdate:
 		return target == "pfblockerng"
+	case ActionPfBlockerNGCatalog: // its version
+		return target != "" && safeText(target, 64)
 	case ActionPfBlockerNGUnlocked: // the address and how long
 		address, duration, _ := strings.Cut(target, " ")
 		return plainAddress(address) && unlockDuration.MatchString(duration)

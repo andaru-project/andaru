@@ -1050,8 +1050,15 @@ func TestRealCore(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if catalog, err := client.Catalog(t.Context(), "pt-BR"); err != nil || len(catalog.IPv4) == 0 {
-		t.Fatalf("%+v %v", catalog, err)
+	used, err := client.Catalog(t.Context(), "pt-BR")
+	if err != nil || len(used.IPv4) == 0 || used.Version != catalog.Version || used.Newer != "" {
+		t.Fatalf("%+v %v", used, err)
+	}
+	if err := client.AcceptCatalog(t.Context(), used.Version); err != nil { // which Core uses already
+		t.Fatal(err)
+	}
+	if err := client.AcceptCatalog(t.Context(), "v2026-01-01.1.0000000"); !errors.Is(err, Conflict) {
+		t.Fatalf("a catalog that does not wait: %v", err)
 	}
 	for want, parse := range map[string]bool{DownloadNone: true, DownloadScheduled: false, DownloadFeeds: true, DownloadAll: false} {
 		// Without settings it ends at once, as failed: its worker must not outlive the folder either.
@@ -1088,6 +1095,15 @@ func TestRealCore(t *testing.T) {
 	custom := func(text string) string { return `"kind":"custom","text":"` + text + `"` }
 	header := func(name, value string) string {
 		return good + `,"credential":"crd_1","headers":[{"name":"` + name + `","value":"` + value + `"}]`
+	}
+	// A script that only the newer bundle has, which Core downloaded.
+	kept := c
+	kept.Kept = filepath.Join(t.TempDir(), "feeds.bundle")
+	if err := os.WriteFile(kept.Kept, []byte("signature\n"+`{"scripts":{"ip_pre_pfB_none.star":"x"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := kept.Check(t.Context(), json.RawMessage(declare("Mine", good+`,"script":"ip_pre_pfB_none.star"`, "")), secrets); err != nil || len(r.Problems) != 0 {
+		t.Fatalf("a script of the newer bundle: %+v %v", r, err)
 	}
 	for _, wrong := range []struct {
 		declaration, path string

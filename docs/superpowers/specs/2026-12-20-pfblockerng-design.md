@@ -754,7 +754,11 @@ everything where they know it, and its documentation fits both. The look is Anda
   (`GetFeedCatalog`), which may use a newer bundle than the image's; while Core does not run, as nothing of pfBlockerNG is on, or gives
   none that reads, it takes the bundle in the image (`share/feeds.bundle`), as pfSense's page does. It serves the
   IPv4, IPv6 and DNSBL feeds, each a flat list with the alternatives beside the feeds they are of, the categories, and the credentials
-  they need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. Without either catalog the answer is a
+  they need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. Core looks for a newer bundle once a day, and keeps
+  one until somebody accepts it (`maintenance.feedCatalogUpdates` stays at its default, `notify`; there is no setting for it). The answer
+  names the version in use and the one that waits, and `POST` to the same path accepts that (`AcceptFeedCatalog`). It is no change of the
+  configuration, so it needs no apply: predefined feeds follow it from their next download on. Core's check of the settings knows the
+  scripts of the image's bundle only, so Andaru gives it the names of the newer one's too. Without either catalog the answer is a
   503, and the rest of the page works without it; the image's build runs pfBlockerNG's own test of the
   bundle, which reads it as Core does, and reads the catalog with Andaru's code, so one that either cannot read fails
   there. Above the catalog, the page shows the feeds that are there: what each is (of the catalog, a version of one's own, one's
@@ -968,7 +972,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | Core's API has no check for a list script or a hook ([pfBlockerNG#5714](https://github.com/pfBlockerNG/pfBlockerNG/issues/5714)) | Andaru runs `pfb-core --star-script` itself | None |
 | Core's API says nothing of a hook that failed, was skipped or ran out of time: the Update succeeds, and only its log says so ([pfBlockerNG#5487](https://github.com/pfBlockerNG/pfBlockerNG/issues/5487)) | The status and the notification cannot show it. Core would need an outcome of each hook in `GetUpdate` (its point in time, its file name, and `completed`, `failed`, `timedOut` or `skipped`), or such failures in `GetUpdateFailures` with codes of their own and no text | Hooks |
 | Not of pfBlockerNG: Andaru gives a hook no stored credentials yet. Core gives a Starlark hook the credential sets its row names (`credentialSets`) and hides their values in its logs; Andaru writes each row's `credentialSets` empty | A hook that needs a secret has it in its text, which the texts leave to the administrator | Hooks |
-| Core may later use a newer feeds bundle than the image's, while Andaru's check of the settings gives a list script the image's scripts only | A list script that loads a script new in that bundle is refused, and one that loads a script gone from it is accepted and fails at the Update | None |
+| Core may later use a newer feeds bundle than the image's, while Andaru's check of the settings gives a list script the image's scripts only. It knows the names of the others, for feeds | A list script that loads a script new in that bundle is refused, and one that loads a script gone from it is accepted and fails at the Update | None |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
 | [pfBlockerNG#5093](https://github.com/pfBlockerNG/pfBlockerNG/issues/5093): Core opened no SPOA listener when it reached its Outpost over a socket, as here; only pfSense's Outpost bound one | Closed: Core has a flag for a Unix socket that it opens itself, with a group that may connect, and Andaru starts it with both | Slice 12 |
 | [pfBlockerNG#6791](https://github.com/pfBlockerNG/pfBlockerNG/issues/6791): a first TOP1M download that fails ends the whole Update | No change to a group takes effect, IP groups included, until TOP1M downloads or is off. The text of the failure says so | Slice 9 |

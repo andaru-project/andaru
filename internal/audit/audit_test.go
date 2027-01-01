@@ -1255,6 +1255,8 @@ func TestCertificateActionTargets(t *testing.T) {
 		{ActionDDNSUpdate, "", false},
 		{ActionPfBlockerNGUpdate, "pfblockerng", true},
 		{ActionPfBlockerNGUpdate, "x", false},
+		{ActionPfBlockerNGCatalog, "v2026-12-23.2.1115aa8", true},
+		{ActionPfBlockerNGCatalog, "", false},
 		{ActionPfBlockerNGUnlocked, "192.0.2.1 5m", true},
 		{ActionPfBlockerNGUnlocked, "2001:db8::1 24h", true},
 		{ActionPfBlockerNGUnlocked, "192.0.2.1", false},

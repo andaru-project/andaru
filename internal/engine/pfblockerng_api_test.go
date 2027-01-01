@@ -344,7 +344,9 @@ func TestPfbCatalog(t *testing.T) {
 	const shipped = `"i18n":{"en":{"about":"English"},"pt-BR":{"about":"Português"}}`
 	b.core.Catalog = strings.Replace(group, "%s", "Newer", 1)
 	answers("?locale=pt-BR", 200, `"name":"Newer"`, `"ipv6":[]`, `"dnsbl":[]`, `"i18n":{"pt-BR":{"about":"in pt-BR"}}`)
-	answers("", 200, `"i18n":{"en":{"about":"in en"}}`)
+	answers("", 200, `{"version":"v2026-12-23.2.1115aa8","categories"`, `"i18n":{"en":{"about":"in en"}}`)
+	b.core.Waiting = "v2026-12-31.3.a1f89cb"
+	answers("", 200, `{"version":"v2026-12-23.2.1115aa8","waiting":"v2026-12-31.3.a1f89cb","categories"`)
 	b.core.Catalog = `{"ipv4":[]}` // of a form that is not known here
 	answers("?locale=pt-BR", 200, `"name":"Shipped"`, shipped)
 	b.core.Catalog = ""
@@ -364,9 +366,61 @@ func TestPfbCatalog(t *testing.T) {
 	}
 	answers("", 503, `"api.pfblockerng.catalogUnavailable"`)
 	w := httptest.NewRecorder()
-	a.ServeHTTP(w, httptest.NewRequest(http.MethodPost, pfbCatalogPath, nil))
+	a.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, pfbCatalogPath, nil))
 	if w.Code != 405 {
-		t.Fatalf("post: %d", w.Code)
+		t.Fatalf("delete: %d", w.Code)
+	}
+}
+
+// A newer catalog is used once its version is named, which is audited with it.
+func TestPfbCatalogAccepted(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("audit store requires root")
+	}
+	stateDir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	audits, err := audit.Open(t.Context(), stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer audits.Close()
+	b := newPfbBench(t)
+	b.core.Waiting = "v2026-12-31.3.a1f89cb"
+	a := &pfbAPI{updates: b.pfbUpdates, audits: audits}
+	accept := func(path, body string, status int, want string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, withActor(httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)), authz.ConfigurationWrite))
+		if w.Code != status || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s: %d %s, want %d %s", body, w.Code, w.Body, status, want)
+		}
+	}
+	for _, body := range []string{"", "{}", `{"version":""}`, `{"version":"v1 2"}`, `{"version":"v2026-12-31.3.a1f89cb","x":1}`} {
+		accept(pfbCatalogPath, body, 400, `"api.pfblockerng.catalogInvalid"`)
+	}
+	accept(pfbCatalogPath+"?locale=en", `{"version":"v2026-12-31.3.a1f89cb"}`, 400, "INVALID_REQUEST")
+	accept(pfbCatalogPath, `{"version":"v2026-12-30.1.0000000"}`, 409, "CATALOG_NOT_WAITING")
+	accept(pfbCatalogPath, `{"version":"v2026-12-31.3.a1f89cb"}`, 200, `{"version":"v2026-12-31.3.a1f89cb"}`)
+	if got := b.core.Took(); got != "accept v2026-12-31.3.a1f89cb" {
+		t.Fatalf("Core took %q", got)
+	}
+	b.core.Stop()
+	accept(pfbCatalogPath, `{"version":"v2026-12-31.3.a1f89cb"}`, 503, "PFBLOCKERNG_UNAVAILABLE")
+	events, err := audits.ListEvents(t.Context(), 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range events {
+		if e.Result != audit.ResultPending {
+			got = append(got, string(e.Action)+" "+e.Target+" "+string(e.Result))
+		}
+	}
+	if want := []string{"pfblockerng.catalog_accepted v2026-12-30.1.0000000 failure", "pfblockerng.catalog_accepted v2026-12-31.3.a1f89cb success",
+		"pfblockerng.catalog_accepted v2026-12-31.3.a1f89cb failure"}; !slices.Equal(got, want) {
+		t.Fatalf("audited %q, want %q", got, want)
 	}
 }
 

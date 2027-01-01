@@ -79,6 +79,7 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
 	month.Website, month.Method, month.CommercialUse, month.Languages = "https://30.example/", "curated", "no", []string{"fr"}
 	none := []string{}
 	want := &Catalog{
+		Version: "v2026-12-23.2.1115aa8",
 		Categories: catalogCategories{
 			IP:    []CatalogCategory{{"cat.ip.malware", text("malware.label"), text("malware.about")}},
 			DNSBL: []CatalogCategory{{"cat.dnsbl.ads", text("ads.label"), text("ads.about")}},
