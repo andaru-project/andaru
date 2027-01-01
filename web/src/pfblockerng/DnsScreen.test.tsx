@@ -405,7 +405,7 @@ describe('the DNS settings', () => {
     expect(screen.queryByRole('textbox', { name: 'Number of domains' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save DNS settings' }));
     await waitFor(() => expect(written(mock)).toHaveLength(1));
-    expect(written(mock)[0]).toEqual({ ...dnsDefaults, top1mSource: 'majestic' });
+    expect(written(mock)[0]).toEqual({ ...dnsDefaults, wildcardExclusions: [], top1mSource: 'majestic' });
   });
 
   it('asks for the token of Cloudflare, also while TOP1M is off', async () => {
