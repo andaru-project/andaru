@@ -50,7 +50,7 @@ COPY --from=pfblockerng /src/src/usr/local/pkg/pfblockerng/core/share/ /pfblocke
 COPY --from=pfblockerng /src/go/pfb_core/geoip/countries.json /pfblockerng/countries.json
 RUN PFB_CORE=/pfblockerng/bin/pfb-core PFBLOCKERNG_BUNDLE=/pfblockerng/share/feeds.bundle \
     PFBLOCKERNG_COUNTRIES=/pfblockerng/countries.json CGO_ENABLED=0 \
-    go test -count=1 -run '^Test(ShippedCatalog|ShippedCountries|RealCore|RealCoreExempt|RealCoreDNSLists)$' ./internal/pfblockerng
+    go test -count=1 -run '^Test(ShippedCatalog|ShippedCountries|RealCore.*)$' ./internal/pfblockerng
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false \
         -ldflags "-X github.com/andaru-project/andaru/internal/engine.buildVersion=${VERSION}" -o /out/andaru ./cmd/andaru && \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/andaru-web ./cmd/andaru-web && \
