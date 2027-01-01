@@ -395,7 +395,7 @@ export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
   const ruled = hasRule(d.action);
   return {
     name: d.name.trim(),
-    ...(d.description.trim() ? { description: d.description } : {}),
+    ...(d.description.trim() ? { description: d.description.trim() } : {}),
     enabled: d.enabled,
     family: d.family,
     action: d.action,
@@ -421,7 +421,7 @@ export const isSentHeader = (h: { name: string; value: string }) => Boolean(h.na
 
 // feedPayload is the feed to write, with its ID. What does not apply to its kind or format is left out.
 export function feedPayload(d: PfbFeedDraft): PfbFeed {
-  const base = { id: d.id, name: d.name.trim(), ...(d.description.trim() ? { description: d.description } : {}), family: d.family, kind: d.kind };
+  const base = { id: d.id, name: d.name.trim(), ...(d.description.trim() ? { description: d.description.trim() } : {}), family: d.family, kind: d.kind };
   const update = { every: d.every, ...(d.ownTime && d.every !== 'never' ? { at: d.at } : {}) };
   const script = d.script ? { script: d.script } : {};
   if (d.kind === 'custom') return { ...base, ...(looksUp(d) ? { update } : {}), ...script, ...(d.family === 'dns' ? { content: d.content } : {}), text: d.text };

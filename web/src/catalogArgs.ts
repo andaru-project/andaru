@@ -4845,6 +4845,7 @@ export interface CatalogArgs {
   "pfb.update.now.pending": Record<never, never>;
   "pfb.update.now.running": Record<never, never>;
   "pfb.update.off.link": Record<never, never>;
+  "pfb.update.off.linkDns": Record<never, never>;
   "pfb.update.off.text": Record<never, never>;
   "pfb.update.off.title": Record<never, never>;
   "pfb.update.result.failed": Record<never, never>;

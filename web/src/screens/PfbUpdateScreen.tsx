@@ -147,7 +147,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
             return (
             <Stack>
               {!s.enabled ? (
-                <Alert role="status" title={t('pfb.update.off.title')}>{t('pfb.update.off.text')} {canReadConfig && <Anchor component={Link} to="/pfblockerng/ip">{t('pfb.update.off.link')}</Anchor>}{s.crowdsec && <Text size="sm" mt="xs"><CrowdSecOn link={canReadConfig} /></Text>}</Alert>
+                <Alert role="status" title={t('pfb.update.off.title')}>{t('pfb.update.off.text')} {canReadConfig && <Anchor component={Link} to="/pfblockerng/ip">{t('pfb.update.off.link')}</Anchor>}{' '}{canReadConfig && <Anchor component={Link} to="/pfblockerng/dns">{t('pfb.update.off.linkDns')}</Anchor>}{s.crowdsec && <Text size="sm" mt="xs"><CrowdSecOn link={canReadConfig} /></Text>}</Alert>
               ) : (
                 <Paper withBorder p="md" component="section" aria-label={t('pfb.update.state.title')}>
                   <Stack gap="xs">

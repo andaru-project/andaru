@@ -24,6 +24,8 @@ export function FeedPicker({ family, feeds, held, catalog, credentials, onPick }
   return (
     <>
       <Select label={t('pfb.list.pick')} description={t('pfb.list.pickHelp')} placeholder={t('common.search')} searchable value={null} nothingFoundMessage={t('pfb.list.pick.none')} maxDropdownHeight={320}
+        // While no feed is highlighted, Enter would save the form around it.
+        onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
         onChange={(id) => { if (id) onPick(id, offered.find((o) => o.value === id)?.known); }}
         data={[
           { group: t('pfb.feeds.yours'), items: feeds.filter((f) => !held(f.id)).map((f) => ({ value: f.id, label: feedTitle(catalog.data, f) })) },

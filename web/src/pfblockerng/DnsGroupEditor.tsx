@@ -2,7 +2,7 @@ import { Alert, Button, Drawer, Fieldset, Group, NativeSelect, Stack, Text, Text
 import { useCallback, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
-import { feedOfCatalog, feedTitle, knownAs, type PfbCatalogFeed } from '../pfbCatalog';
+import { feedOfCatalog, feedTitle, knownAs, letsThrough, type PfbCatalogFeed } from '../pfbCatalog';
 import { addedErrors, dropRowErrors, placeFeed, type PfbCredentials, type PfbFeed, type PfbScript } from '../pfblockerng';
 import { useFocusRefused } from '../pfbSettingsForm';
 import { PfbFeedEditor } from '../screens/PfbFeedEditor';
@@ -71,7 +71,7 @@ export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials,
       setAdded([...kept, feedOfCatalog(of, 'dns', [...known, ...kept], credentials)]);
     }
     const feed = feedOf(id);
-    const permit = (of ?? (feed && knownAs(catalog.data, feed)))?.permit;
+    const permit = of ? of.permit : feed && letsThrough(catalog.data, feed);
     setEntries((all) => placeFeed(all, id, '', dnsFeedEntry(id, permit ? 'permit' : 'deny')));
   };
   // What there is to know of the feeds chosen here, where they were chosen.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToList, catalogFeed, categoryDraft, categoryGroupName, feedOfCatalog, feedTitle, followCatalog, freeName, heldBack, knownAs, storedCredentials, type PfbCatalog, type PfbCatalogFeed } from './pfbCatalog';
+import { addToList, catalogFeed, categoryDraft, categoryGroupName, feedOfCatalog, feedTitle, followCatalog, freeName, heldBack, knownAs, letsThrough, storedCredentials, type PfbCatalog, type PfbCatalogFeed } from './pfbCatalog';
 import { feedDraftOf, feedPayload, listDraftOf, listPayload, type PfbCredentials, type PfbFeed, type PfbIPList } from './pfblockerng';
 import type { SavedObject } from './types';
 
@@ -84,6 +84,15 @@ describe('pfBlockerNG catalog', () => {
     expect(knownAs(catalog, { ...version, source: 'https://mirror.example/block.txt' })).toBeUndefined();
     expect(knownAs(catalog, { ...version, script: 'ip_pre_mine.star' })).toBeUndefined();
     expect(knownAs(catalog, own({}))).toBeUndefined();
+  });
+
+  it('knows a list that lets through also by a version of your own with another address', () => {
+    const allows = { ...catalog, ipv4: [{ ...isc, permit: true }] };
+    for (const feed of [own({ id: 'id-isc' }), own({ catalogFeed: 'id-isc', source: 'https://mirror.example/ok.txt' })]) {
+      expect(letsThrough(allows, feed)).toBe(true);
+      expect(letsThrough(catalog, feed)).toBe(false);
+    }
+    expect(letsThrough(allows, own({}))).toBe(false);
   });
 
   it('puts a feed in a list, and adds it only when it is not there yet', () => {

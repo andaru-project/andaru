@@ -67,6 +67,10 @@ export function knownAs(catalog: PfbCatalog | undefined, feed: PfbFeed): PfbCata
   return catalogFeed(catalog, feed.family, feed.id) ?? (same ? origin : undefined);
 }
 
+// letsThrough says whether the catalog has the feed for names or addresses to let through: also of a version of the user's own
+// with another address, which has the same purpose.
+export const letsThrough = (catalog: PfbCatalog | undefined, feed: PfbFeed) => Boolean((catalogFeed(catalog, feed.family, feed.id) ?? catalogFeed(catalog, feed.family, feed.catalogFeed))?.permit);
+
 // storedCredentials are the credentials saved under the catalog's name of the provider's set, as pfSense keeps them by it.
 export const storedCredentials = (id: string | undefined, credentials: Array<SavedObject<PfbCredentials>>) => (id ? credentials.find((c) => c.value.name === id) : undefined);
 

@@ -35,8 +35,8 @@ Andaru models networking in three clean layers:
   an encrypted protocol too, because someone on the way can change the answers of plain DNS.
   HTTPS is tried over HTTP/3 first. With a server that has no HTTP/3, the first answers after a start
   take about five seconds, and some devices may ask again.
-  `Network › DNS` is the home for DNS server settings, and `pfBlockerNG › DNS` will be the
-  one for blocking ([#112](https://github.com/andaru-project/andaru/issues/112)).
+  `Network › DNS` is the home for DNS server settings, and `pfBlockerNG › DNS` is the
+  one for blocking.
 - **Static routes (`Network › Routes`):** Static IPv4/IPv6 routes and gateways.
 - **Dynamic DNS (`Services › Dynamic DNS`):** Automated DNS record updates with
   credentials held in Andaru's secret store.

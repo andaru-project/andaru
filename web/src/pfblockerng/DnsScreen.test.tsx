@@ -107,7 +107,10 @@ describe('the DNS page of pfBlockerNG', () => {
       fireEvent.click(editor.getByRole('combobox', { name: 'Choose a feed' }));
       fireEvent.click(await screen.findByRole('option', { name: feed }));
     }
-    fireEvent.click(editor.getByRole('combobox', { name: 'Choose a feed' }));
+    const search = editor.getByRole('combobox', { name: 'Choose a feed' });
+    // Enter with nothing highlighted does not save the group.
+    expect(fireEvent.keyDown(search, { key: 'Enter', code: 'Enter' })).toBe(false);
+    fireEvent.click(search);
     expect(await screen.findByRole('option', { name: 'Twin (Twin_B)' })).toBeInTheDocument();
     expect(editor.getByRole('combobox', { name: 'Action of Good Names' })).toHaveValue('permit');
     expect(actions(editor, 'Bad Names')).toEqual(['Deny', 'Permit']);
