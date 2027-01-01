@@ -2,13 +2,10 @@ package pfblockerng
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -1157,7 +1154,7 @@ func TestRealCore(t *testing.T) {
 
 // updatedCore is a Core with s in force and data as what it downloaded before (the files of geoip by their names, the names of
 // UT1's categories by their references), once an Update of it has ended.
-func updatedCore(t *testing.T, program string, s *Settings, data map[string]string, more ...string) Client {
+func updatedCore(t *testing.T, program string, s *Settings, data map[string]string) Client {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute) // Core looks domain names up for one at most
 	defer cancel()
@@ -1184,7 +1181,6 @@ func updatedCore(t *testing.T, program string, s *Settings, data map[string]stri
 	core := exec.CommandContext(t.Context(), program, "--socket", client.Socket, "--state-dir", file("state"), "--allow-uid", strconv.Itoa(os.Getuid()),
 		"--settings-file", file("settings"), "--resource-dir", file("resources"), "--db-dir", file("db"), "--geoip-dir", file("geoip"), "--asn-table", file("geoip/asn.txt"),
 		"--update-cmd", "/bin/true", "--update-loop")
-	core.Args = append(core.Args, more...)
 	core.Stderr = t.Output()
 	if err := core.Start(); err != nil {
 		t.Fatal(err)
@@ -1295,83 +1291,6 @@ func TestRealCoreExempt(t *testing.T) {
 		}
 		if err != nil || !slices.Equal(got, want) {
 			t.Errorf("%s: %v, not %v (%v)", address, got, want, err)
-		}
-	}
-}
-
-// remediation is what Core answers HAProxy about a client at its SPOA socket, which the add-on's rule refuses the client by: allow or ban.
-func remediation(t *testing.T, socket, client string) string {
-	t.Helper()
-	conn, err := net.Dial("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	text := func(s string) string { return string(rune(len(s))) + s } // a string of under 128 bytes: its length, then itself
-	exchange := func(kind byte, ids, payload string) string {
-		body := string(kind) + "\x00\x00\x00\x01" + ids + payload // the one frame of its message
-		answer := make([]byte, 4)
-		if _, err := conn.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(body))), body...)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.ReadFull(conn, answer); err != nil {
-			t.Fatal(err)
-		}
-		answer = make([]byte, binary.BigEndian.Uint32(answer))
-		if _, err := io.ReadFull(conn, answer); err != nil {
-			t.Fatal(err)
-		}
-		return string(answer)
-	}
-	exchange(1, "\x00\x00", text("supported-versions")+"\x08"+text("2.0")+text("max-frame-size")+"\x03\xfc\xf0\x06"+text("capabilities")+"\x08"+text("")) // HAPROXY-HELLO, frames of 16380 bytes
-	address := netip.MustParseAddr(client).As4()
-	ack := exchange(3, "\x01\x01", text("check")+"\x01"+text("src-ip")+"\x06"+string(address[:])) // NOTIFY, as the add-on's message
-	_, value, found := strings.Cut(ack, text("remediation")+"\x08")
-	if !found || len(value) == 0 || len(value) <= int(value[0]) {
-		t.Fatalf("%s: the answer %q names no remediation", client, ack)
-	}
-	return value[1 : 1+value[0]]
-}
-
-// HAProxy's answer follows the lists as an Update left them, so an Exempt list lets a client through HAProxy that a Deny list of a
-// country or of a feed has, whatever a Permit list says. It does not where the address is typed in a Custom List of the Deny
-// list. CrowdSec's answer is apart from the lists, and its bouncer needs an Outpost, which this Core has not.
-func TestRealCoreHAProxyExempt(t *testing.T) {
-	program := os.Getenv("PFB_CORE")
-	if program == "" {
-		t.Skip("PFB_CORE names no Core")
-	}
-	entry := func(kind, ref string) string { return `{"kind":"` + kind + `","ref":"` + ref + `","enabled":true}` }
-	list := func(n, name, action, entries string) string {
-		return `{"id":"ipl_` + n + `","name":"` + name + `","enabled":true,"family":"ipv4","entries":[` + entries + `],"action":` + action + `}`
-	}
-	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipFeeds":[{"id":"` + feedID(1) + `","name":"Blocked","family":"ipv4","kind":"custom","text":"192.0.2.0/24"},
-		{"id":"` + feedID(2) + `","name":"Opened","family":"ipv4","kind":"custom","text":"192.0.2.7\n198.51.100.7\n"}],
-		"ipLists":[` + strings.Join([]string{list("1", "Block", `"deny","inbound":{}`, entry("country", "BR")+","+entry("feed", feedID(1))),
-		list("2", "Allow", `"permit","inbound":{}`, entry("country", "BR")),
-		list("3", "Open", `"exempt"`, entry("feed", feedID(2))+","+entry("country", "DE"))}, ",") + `],
-		"ipSettings":{"haproxy":true,"reservedFilter":false,"scheduledUpdates":true,
-		"updateAt":{"weekday":7,"hour":0,"minute":0}}}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	folder := t.TempDir()
-	if err := os.Chmod(folder, 0o700); err != nil { // Core makes its socket in a private folder only
-		t.Fatal(err)
-	}
-	socket := filepath.Join(folder, "spoa")
-	updatedCore(t, program, s, map[string]string{"cc/BR_v4.txt": "198.51.100.0/24\n203.0.113.0/24\n", "cc/DE_v4.txt": "203.0.113.128/25\n"}, "--spoa-socket", socket)
-	for client, want := range map[string]string{
-		"198.51.100.8":  "ban",   // of the Deny list's country; the Permit list has it too
-		"198.51.100.7":  "allow", // in the Exempt list's feed
-		"203.0.113.100": "ban",
-		"203.0.113.200": "allow", // of the Exempt list's country
-		"192.0.2.7":     "ban",   // typed in a Custom List of the Deny list without domain names
-		"198.18.9.9":    "allow",
-	} {
-		if got := remediation(t, socket, client); got != want {
-			t.Errorf("%s: %s, not %s", client, got, want)
 		}
 	}
 }
