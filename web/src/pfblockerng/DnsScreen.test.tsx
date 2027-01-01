@@ -272,9 +272,11 @@ describe('the DNS settings', () => {
   const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save DNS settings' }));
 
   it('saves every setting the first time, and starts TLD Allow with the common TLDs', async () => {
-    const mock = routes({ [`PUT ${path}`]: put });
+    let now: object = { value: null, version: '0' };
+    const mock = routes({ [path]: () => jsonResponse(200, now), [`PUT ${path}`]: (init?: RequestInit) => { now = { value: JSON.parse(String(init!.body)), version: '1' }; return jsonResponse(200, now); } });
     await openSettings();
     fireEvent.click(screen.getByRole('switch', { name: /^TLD Allow/ }));
+    expect(screen.getByLabelText('Allowed TLDs')).toHaveValue('com\nnet\norg\nedu\nca\nco\nio');
     fireEvent.change(screen.getByLabelText('Allowed TLDs'), { target: { value: 'com\n.Org # ours\nco.uk\ncom\n' } });
     save();
     await waitFor(() => expect(written(mock)).toHaveLength(1));
