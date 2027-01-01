@@ -564,13 +564,15 @@ func (s *Store) PKICertificateAuthorities(ctx context.Context) (result []PKIObje
 // CertificateConsumer is one service's binding to a certificate: the management web server, or an add-on's
 // certificate-reference setting.
 type CertificateConsumer struct {
-	// Kind is "management", "addon", "ipsec" or "openvpn" (an enabled connection's or instance's certificate), or
+	// Kind is "management", "metrics", "dns", "addon", "ipsec" or "openvpn" (an enabled connection's or instance's certificate), or
 	// "ipsec-ca", "openvpn-ca" or "syslog-ca" (an enabled TLS log forwarding's), whose CertificateID names a CA.
 	Kind string
 	// AddonID is the add-on's catalog ID, and Setting the name of its certificate-reference setting, or of the settings
 	// list whose row names the certificate at Path, a JSON Pointer under it ("" at the top level).
 	AddonID, Setting, Path string
 	CertificateID          string
+	// Name is what the DNS service is known as, which its certificate has to name.
+	Name string
 	// Ifname is an OpenVPN instance's interface.
 	Ifname string
 	// Applied is an "openvpn-ca" CA's certificate in the applied version, and Pinned says its openvpn.conf pins it
@@ -601,6 +603,9 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 			}
 			if m := state.Config.Metrics; m != nil && m.Enabled && m.Certificate != "" {
 				consumers = append(consumers, CertificateConsumer{Kind: "metrics", CertificateID: m.Certificate})
+			}
+			if s := state.Config.DNS; s != nil && s.Encrypted.on() {
+				consumers = append(consumers, CertificateConsumer{Kind: "dns", CertificateID: s.Encrypted.Certificate, Name: s.Encrypted.Name})
 			}
 			for i := range state.Config.Addons {
 				a := &state.Config.Addons[i]

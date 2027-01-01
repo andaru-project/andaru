@@ -406,6 +406,17 @@ export interface DnsService {
   searchDomains?: string[];
   registerLeases?: boolean;
   virtualAddresses?: string[];
+  encrypted?: DnsEncrypted;
+}
+
+// How clients may ask the DNS service beside plain DNS.
+export interface DnsEncrypted {
+  dot: boolean;
+  doh: boolean;
+  doq: boolean;
+  dohPort?: number;
+  name?: string;
+  certificate?: string;
 }
 
 export interface UpnpRule {

@@ -32,14 +32,14 @@ func pkiBody(t *testing.T, name string, issued pki.Issued, extra map[string]any)
 }
 
 // selfSignedLeaf is a self-signed leaf certificate and its key, which a trust reference may name.
-func selfSignedLeaf(t *testing.T) pki.Issued {
+func selfSignedLeaf(t *testing.T, usage ...x509.ExtKeyUsage) pki.Issued {
 	t.Helper()
 	key, err := pki.GenerateKey("ecdsa-p256")
 	if err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "client.example.com"}, DNSNames: []string{"client.example.com"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0)}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "client.example.com"}, DNSNames: []string{"client.example.com"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0), ExtKeyUsage: usage}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
 	if err != nil {
 		t.Fatal(err)

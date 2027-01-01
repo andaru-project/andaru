@@ -724,6 +724,10 @@ everything where they know it, and its documentation fits both. The look is Anda
 - **DNS over HTTPS** asks at the path `/dns-query`, over HTTP/3 and else HTTP/2. Core keeps the version that answers. A
   server without HTTP/3 makes the first answers slow, by about five seconds: after a start, a change of the upstreams or a
   failed query.
+- **Encrypted DNS to clients** is off by default, and set under Network > DNS: DNS over TLS, HTTPS and QUIC, on the
+  addresses of plain DNS, with one certificate of Andaru's. DNS over HTTPS has port 4443 unless another is set, as 443
+  often belongs to a reverse proxy; the page shows the whole address to enter on a device. A renewed certificate is served
+  without a restart. An apply with one that has ended, or that is for another name, is refused.
 - **An unknown name of the local domain stays on the box.** `domainLocal` in the platform document has pfB-DNS answer "no such
   name" itself ([pfBlockerNG#4357](https://github.com/pfBlockerNG/pfBlockerNG/issues/4357)).
 - **pfB-DNS does not check DNSSEC itself**, relying on the upstream servers for that. A server's verdict reaches the client. After a

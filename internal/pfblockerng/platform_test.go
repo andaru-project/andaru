@@ -11,7 +11,7 @@ import (
 // Each DHCP client's name goes to the leases of its address's family, in place of those before. The static names
 // given join the document's own; a client's never does, also when it is the same.
 func TestWithLeases(t *testing.T) {
-	base := Platform{Listen: []string{"192.0.2.1"}, Clients: []string{"192.0.2.0/24", "192.0.2.0/24"}, Domain: "lan",
+	base := Platform{Listen: [][]string{{"192.0.2.1"}}, Clients: []string{"192.0.2.0/24", "192.0.2.0/24"}, Domain: "lan",
 		Static: []Name{{"nas", "lan", "192.0.2.10"}}}.Document()
 	got, err := WithLeases(base, []Name{{"nas", "lan", "2001:db8::10"}},
 		[]Name{{"phone", "lan", "192.0.2.130"}, {"nas", "lan", "192.0.2.131"}, {"phone", "lan", "2001:db8::130"}})
@@ -46,8 +46,8 @@ func TestWithLeases(t *testing.T) {
 // The addresses where everyone may ask are named one by one, and a list without one is there and empty.
 func TestOpenListeners(t *testing.T) {
 	for want, p := range map[string]Platform{
-		`["2001:db8::1"]`: {Listen: []string{"192.0.2.1", "2001:db8::1"}, Open: []string{"2001:db8::1"}, Domain: "lan"},
-		`[]`:              {Listen: []string{"192.0.2.1"}, Domain: "lan"},
+		`["2001:db8::1"]`: {Listen: [][]string{{"192.0.2.1", "2001:db8::1"}}, Open: []string{"2001:db8::1"}, Domain: "lan"},
+		`[]`:              {Listen: [][]string{{"192.0.2.1"}}, Domain: "lan"},
 	} {
 		var d struct {
 			DNS struct {

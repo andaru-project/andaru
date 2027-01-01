@@ -1,6 +1,7 @@
 package render
 
 import (
+	"crypto/x509"
 	"embed"
 	"encoding/json"
 	"flag"
@@ -876,5 +877,44 @@ func TestDNSForwards(t *testing.T) {
 			}
 			contains(t, fileContent(t, got, pfblockerng.SettingsFile), `"mode": "standalone"`, `"transport": "`+c.transport+`"`)
 		})
+	}
+}
+
+func TestEncryptedDNS(t *testing.T) {
+	const id = "crt_00000001-0000-4000-8000-000000000001"
+	leaf := testCertificate(t, "dns.example.com", nil, x509.ExtKeyUsageServerAuth)
+	input := func(on bool, name string) Input {
+		in := change(t, fixture(t, "services-recursive"), func(d map[string]any) {
+			d["pki"] = map[string]any{"certificates": []any{map[string]any{"id": id, "name": "dns", "certPEM": string(leaf.CertPEM), "chainPEM": "CHAIN"}}}
+			d["dns"].(map[string]any)["encrypted"] = map[string]any{"dot": on, "doh": on, "doq": false, "dohPort": 8443, "name": "dns.example.com", "certificate": name}
+		})
+		in.CertificateKeys = map[string]secret.SecretValue{id: leaf.KeyPEM}
+		return in
+	}
+	got := render(t, input(true, id))
+	if !got.Realizable {
+		t.Fatalf("findings %+v", got.Findings)
+	}
+	contains(t, fileContent(t, got, pfblockerng.SettingsFile), `"dot": true`, `"doh": true`, `"doq": false`, `"dohPort": "8443"`, `"dnsName": "dns.example.com"`)
+	f := metricsFile(t, got, pfblockerng.DNSCertificateFile)
+	if f.Real() != string(leaf.CertPEM)+"CHAIN\n"+string(leaf.KeyPEM) || f.Mode != "0640" || f.Owner != "root:pfb-core" {
+		t.Errorf("%s %s %s", f.Mode, f.Owner, f.Real())
+	}
+	if !f.Secret || f.Content != string(leaf.CertPEM)+"CHAIN\n"+redacted+"\n" {
+		t.Errorf("the preview shows %s", f.Content)
+	}
+
+	off := render(t, input(false, id))
+	if !off.Realizable || hasFile(off, pfblockerng.DNSCertificateFile) {
+		t.Errorf("off: %+v", off.Findings)
+	}
+	contains(t, fileContent(t, off, pfblockerng.SettingsFile), `"dot": false`, `"dnsName": ""`)
+
+	keyless := input(true, id)
+	keyless.CertificateKeys = nil
+	for code, in := range map[string]Input{"CERTIFICATE_UNAVAILABLE": input(true, "crt_gone"), "SECRET_UNAVAILABLE": keyless} {
+		if r := render(t, in); r.Realizable || !slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.Code == code }) {
+			t.Errorf("%s: %+v", code, r.Findings)
+		}
 	}
 }

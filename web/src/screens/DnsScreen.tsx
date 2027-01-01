@@ -5,13 +5,15 @@ import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { newRowKey, servedIpv4 } from '../dhcpEdit';
 import {
-  checkDns, dnsDraftOf, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, linkLocalOnly, pruneDnsDraft, servedDnsIpv6, type DnsDraft,
+  checkDns, dnsDraftOf, dnsErrors, dnsListenAddresses, dnsPayload, dohPort, encryptedDnsName, encryptedDnsOn, isDnsEligibleSegment, linkLocalOnly, pruneDnsDraft, servedDnsIpv6, type DnsDraft,
 } from '../dnsEdit';
 import type { DnsMode, DnsService, DnsUpstreamProtocol, SavedObject, Session, Snapshot } from '../types';
 import { useConnected, useResource } from '../useResource';
 import { isSingleVirtualAddress, virtualAddressKind, virtualAddressKindLabel } from '../virtualIps';
 import { zoneColorMap } from '../zones';
+import { CertificateSelect } from './CertificateSelect';
 import { ReloadButton } from './ReloadButton';
+import { UrlRow } from './UrlRow';
 import { ZoneBadge } from './ZoneBadge';
 
 interface DnsScreenProps {
@@ -26,6 +28,7 @@ const mono = { input: 'mono-input' };
 const tlsNamePlaceholders = { dot: 'cloudflare-dns.com', doh: 'cloudflare-dns.com', doq: 'dns.adguard-dns.com' };
 const localDomainPlaceholder = 'home.arpa';
 const searchDomainsPlaceholder = 'home.arpa, lab.example';
+const encryptedNamePlaceholder = 'dns.example.com';
 
 export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenProps) {
   const connected = useConnected();
@@ -133,6 +136,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
   const showVirtualAddresses = virtualAddresses.length > 0 || danglingVipIds.length > 0;
   const needsManagementForVips = activeDraft.virtualAddresses.length > 0 && !snapshot.value.management?.segment;
   const showForm = Boolean(dns) || enabling;
+  const encryptedName = encryptedDnsName(activeDraft);
 
   const patchDraft = (patch: Partial<DnsDraft>) => {
     setDraft((prev) => ({ ...(prev ?? activeDraft), ...patch }));
@@ -545,6 +549,63 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                         <Anchor component={Link} to="/network/virtual-ips" size="xs">{t('dns.vips.add')}</Anchor>{t('dns.vips.needListener.after')}
                       </Text>
                     ) : null}
+                  </Stack>
+                </Paper>
+
+                <Paper component="section" withBorder p="md" aria-labelledby="dns-encrypted">
+                  <Stack gap="sm">
+                    <Title order={3} size="h5" id="dns-encrypted">{t('dns.encrypted.title')}</Title>
+                    <Text size="xs" c="dimmed">{t('dns.encrypted.help')}</Text>
+                    <Switch label={t('dns.encrypted.dot')} description={t('dns.encrypted.dotHelp')} checked={activeDraft.dot} error={errors.get('encrypted/dot')}
+                      onChange={(e) => patchDraft({ dot: e.currentTarget.checked })} />
+                    <Switch label={t('dns.encrypted.doh')} description={t('dns.encrypted.dohHelp')} checked={activeDraft.doh}
+                      onChange={(e) => patchDraft({ doh: e.currentTarget.checked })} />
+                    <Switch label={t('dns.encrypted.doq')} description={t('dns.encrypted.doqHelp')} checked={activeDraft.doq} error={errors.get('encrypted/doq')}
+                      onChange={(e) => patchDraft({ doq: e.currentTarget.checked })} />
+                    {encryptedDnsOn(activeDraft) && (
+                      <>
+                        <CertificateSelect
+                          label={t('dns.encrypted.certificate')}
+                          placeholder={t('dns.encrypted.certificatePlaceholder')}
+                          canManage={session.capabilities.includes('certificates.manage')}
+                          certificates={snapshot.value.pki?.certificates ?? []}
+                          value={activeDraft.certificate}
+                          error={errors.get('encrypted/certificate')}
+                          onChange={(id) => patchDraft({ certificate: id })}
+                        />
+                        <TextInput
+                          label={t('dns.encrypted.name')}
+                          description={t('dns.encrypted.nameHelp')}
+                          placeholder={encryptedNamePlaceholder}
+                          maxLength={253}
+                          classNames={mono}
+                          value={activeDraft.encryptedName}
+                          error={errors.get('encrypted/name')}
+                          onChange={(e) => patchDraft({ encryptedName: e.currentTarget.value })}
+                        />
+                        {activeDraft.doh && (
+                          <TextInput label={t('dns.encrypted.dohPort')} classNames={mono} styles={{ wrapper: { maxWidth: '12rem' } }} inputMode="numeric"
+                            value={activeDraft.dohPort} error={errors.get('encrypted/dohPort')} onChange={(e) => patchDraft({ dohPort: e.currentTarget.value })} />
+                        )}
+                        {encryptedName && (
+                          <div>
+                            <Text size="sm" fw={600}>{t('dns.encrypted.devices')}</Text>
+                            {(activeDraft.dot || activeDraft.doq) && (
+                              <>
+                                <Text size="xs" c="dimmed">{t(activeDraft.dot && activeDraft.doq ? 'dns.encrypted.devicesName' : activeDraft.dot ? 'dns.encrypted.dot' : 'dns.encrypted.doq')}</Text>
+                                <UrlRow url={encryptedName} />
+                              </>
+                            )}
+                            {activeDraft.doh && dohPort(activeDraft) !== null && (
+                              <>
+                                <Text size="xs" c="dimmed">{t('dns.encrypted.doh')}</Text>
+                                <UrlRow url={`https://${encryptedName}:${dohPort(activeDraft)}/dns-query`} />
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
                   </Stack>
                 </Paper>
 
