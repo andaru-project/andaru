@@ -356,6 +356,8 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script) error {
 	return nil
 }
 
+const upstreamCheckFailed msg.Key = "pfblockerng.upstreamCheckFailed"
+
 // UpstreamCheck is the result of asking one DNS server through its ODoH relay.
 type UpstreamCheck struct {
 	Works  bool       `json:"works"`
@@ -387,7 +389,7 @@ func (c Client) CheckObliviousDNS(ctx context.Context, host, relay string) (Upst
 		result.Works, detail = server.Addresses[0].Works, server.Addresses[0].Reason
 	}
 	if detail != "" {
-		result.Reason = msg.New("pfblockerng.upstreamCheckFailed").With(map[string]any{"detail": detail})
+		result.Reason = msg.New(upstreamCheckFailed).With(map[string]any{"detail": detail})
 	}
 	return result, nil
 }
