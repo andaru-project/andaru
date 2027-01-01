@@ -1,9 +1,9 @@
 import { Alert, Anchor, Badge, Button, Chip, Drawer, Fieldset, Group, Input, Modal, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useId, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { newRowKey } from '../dhcpEdit';
-import { useFocusRefused } from '../pfbSettingsForm';
-import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
+import { usePanelSave, type PanelProps } from '../panelSave';
+import type { ApiClient } from '../api';
 import { locale, t } from '../i18n';
 import { allDay, rangeText, scheduleActive, useMinute, wallClock, weekdayName, weekdays } from '../schedules';
 import { browserTimeZone, timeZoneOptions } from '../timezone';
@@ -43,7 +43,7 @@ export function SchedulesScreen({ api, session, onSaved, onSessionLost }: Schedu
         {canWrite && resource.data && <Button size="xs" onClick={() => setEditing('new')}>{t('schedules.add')}</Button>}
       </Group>
       {notice && <Alert color="green" role="status" withCloseButton closeButtonLabel={t('common.close')} onClose={() => setNotice('')}>{notice}</Alert>}
-      {failure && <Alert color="red" role="alert" title={t('schedules.notSaved')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setFailure('')}>{failure}</Alert>}
+      {failure && <Alert color="red" role="alert" title={t('common.notSaved')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setFailure('')}>{failure}</Alert>}
       <Loaded resource={resource} what={t('schedules.what')}>
         {({ schedules, clock, rules }) => {
           const zone = clock?.value.timeZone ?? 'UTC';
@@ -113,45 +113,6 @@ function UsedBy({ rules }: { rules: Rule[] }) {
   return <Anchor component={Link} to="/firewall/rules" size="sm">{t('schedules.usedBy', { count: rules.length, names: ruleNames(rules) })}</Anchor>;
 }
 
-// What every panel tells the page: a save that is done, one that was refused (what is saved may have changed meanwhile),
-// and the refusal of a save whose panel is closed.
-interface PanelProps { api: ApiClient; onClose(): void; onSaved(message: string): void; onRefused(): void; onAbandoned(message: string): void; onSessionLost(): void }
-
-// useSave runs a save and closes its panel: a refusal goes beside the fields it names, the rest above the form.
-function useSave(field: RegExp, noun: string, { onClose, onSaved, onRefused, onAbandoned, onSessionLost }: PanelProps) {
-  const [errors, setErrors] = useState(new Map<string, string>());
-  const [failure, setFailure] = useState('');
-  const [busy, setBusy] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
-  const [refusals, setRefusals] = useState(0);
-  useFocusRefused(form, refusals);
-  // Closing the panel during a save does not stop the save: an answer after that closes no other panel.
-  const open = useRef(true);
-  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
-  async function save(run: () => Promise<unknown>, message: string) {
-    setBusy(true);
-    setErrors(new Map());
-    setFailure('');
-    try {
-      await run();
-      if (open.current) onClose();
-      onSaved(message);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) return onSessionLost();
-      onRefused();
-      if (!open.current) return onAbandoned(saveFailure(error, new Map(), noun));
-      const fields = fieldErrors(error, field);
-      setErrors(fields);
-      setFailure(saveFailure(error, fields, noun));
-      setBusy(false);
-      setRefusals((count) => count + 1);
-    }
-  }
-  const refuse = (next: Map<string, string>) => { setErrors(next); setFailure(''); setRefusals((count) => count + 1); };
-  const alert = failure && <Alert color="red" role="alert" title={t('schedules.notSaved')}>{failure}</Alert>;
-  return { form, errors, alert, busy, save, refuse, setErrors };
-}
-
 const field = /^\/(name|description|ranges(?:\/\d+\/(?:weekdays|start|end))?)(?:\/|$)/;
 
 // All day is a choice of its own, which keeps the times entered: 00:00–00:00 may be a time half typed.
@@ -174,7 +135,7 @@ function ScheduleEditor({ zone, saved, ...panel }: PanelProps & { zone: string; 
   const [description, setDescription] = useState(saved?.value.description ?? '');
   const [ranges, setRanges] = useState(() => saved?.value.ranges.map(rangeRow) ?? [rangeRow()]);
   const id = useId();
-  const { form, errors, alert, busy, save, refuse, setErrors } = useSave(field, t('schedules.noun'), panel);
+  const { form, errors, alert, busy, save, refuse, setErrors } = usePanelSave(field, t('schedules.noun'), panel);
   const change = (key: number, next: Partial<RangeRow>) => setRanges((all) => all.map((range) => (range.key === key ? { ...range, ...next } : range)));
 
   function submit(event: FormEvent) {
@@ -252,7 +213,7 @@ function ZoneEditor({ clock, ...panel }: PanelProps & { clock: SavedObject<Clock
   // The version that the panel opened on: the page may read a newer one behind it.
   const [version] = useState(clock?.version ?? '0');
   const [zone, setZone] = useState(clock?.value.timeZone ?? (named(here) ? here : 'UTC'));
-  const { form, errors, alert, busy, save } = useSave(/^\/(?:clock\/)?(timeZone)$/, t('schedules.zone.noun'), panel);
+  const { form, errors, alert, busy, save } = usePanelSave(/^\/(?:clock\/)?(timeZone)$/, t('schedules.zone.noun'), panel);
   const zones = timeZoneOptions(zone).filter(({ value }) => named(value));
   return (
     <Drawer opened onClose={onClose} position="right" size="md" title={t('schedules.zone.title')} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
@@ -273,7 +234,7 @@ function ZoneEditor({ clock, ...panel }: PanelProps & { clock: SavedObject<Clock
 
 function DeleteSchedule({ schedule, rules, ...panel }: PanelProps & { schedule: SavedObject<Schedule>; rules: Rule[] }) {
   const { api, onClose } = panel;
-  const { alert, busy, save } = useSave(/^$/, t('schedules.noun'), panel);
+  const { alert, busy, save } = usePanelSave(/^$/, t('schedules.noun'), panel);
   const { id, name } = schedule.value;
   return (
     <Modal opened onClose={onClose} centered lockScroll={false} title={t('schedules.delete.title', { name })} closeButtonProps={{ 'aria-label': t('common.close') }}>

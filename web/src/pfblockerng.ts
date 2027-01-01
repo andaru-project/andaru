@@ -47,6 +47,12 @@ export interface PfbFeed {
   text?: string;
 }
 
+// A person or a device, by its IP addresses, networks and MAC addresses.
+export interface PfbUser { id: string; name: string; description?: string; identifiers: string[] }
+
+// Whom a policy is for: users and address aliases by their IDs, and networks.
+export interface PfbUserGroup { id: string; name: string; description?: string; users?: string[]; networks?: string[]; aliases?: string[] }
+
 // ref is the ID of a feed, the two-letter code of a country, or an AS number such as AS64500.
 export interface PfbEntry { kind: 'feed' | 'country' | 'asn'; ref: string; enabled: boolean }
 
