@@ -168,7 +168,8 @@ func TestShippedCatalog(t *testing.T) {
 			t.Errorf("%s: no English for %q", of, key.I18n)
 		}
 	}
-	// The form of a feed's ID in the configuration.
+	// The form of a feed's ID in the configuration, where no two feeds of any kind share one.
+	seen := map[string]bool{}
 	uuid := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 	for kind, of := range map[string]struct {
 		feeds      []CatalogFeed
@@ -181,7 +182,6 @@ func TestShippedCatalog(t *testing.T) {
 			text(category.ID, category.Label)
 			text(category.ID, category.Description)
 		}
-		seen := map[string]bool{}
 		for _, f := range of.feeds {
 			if f.Name == "" || f.ShortName == "" || f.Source == "" || !uuid.MatchString(f.ID) || seen[f.ID] {
 				t.Errorf("a %s feed without a name, source or ID of its own: %+v", kind, f)

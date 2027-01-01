@@ -172,6 +172,15 @@ describe('PfbFeedsScreen', () => {
     expect(screen.queryByRole('combobox', { name: 'Language' })).toBeNull();
   });
 
+  it('shows a similar name when the filters leave out the feed of that very name', async () => {
+    routes({ '/api/v1/pfblockerng/catalog': { ...catalog, ipv4: [...catalog.ipv4, { id: 'id-stork', name: 'Stork', shortName: 'Stork', categories: ['cat.ip.attackers'], source: 'https://stork.example/', commercialUse: 'no' }] } });
+    renderFeeds();
+    fireEvent.change(await searchBox(), { target: { value: 'stork' } });
+    await waitFor(() => expect(found()).toEqual([['Attackers', 'Stork']]));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Commercial use' }), { target: { value: 'yes' } });
+    await waitFor(() => expect(found()).toEqual([['Attackers', 'Internet Storm Center']]));
+  });
+
   describe('finding a feed of your own', () => {
     const own: PfbFeed = { ...feed, id: 'id-own', name: 'own', description: 'Bad hosts', source: 'https://lists.example/a.txt' };
     const typed: PfbFeed = { id: 'id-typed', name: 'typed', family: 'ipv6', kind: 'custom', text: '2001:db8::7\nexample.com' };

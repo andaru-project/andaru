@@ -43,8 +43,8 @@ export function KnownFeeds(props: KnownFeedsProps) {
   // A feed that its provider stopped is offered to nobody.
   const offered = props.feeds.filter((f) => !f.discontinued);
   const narrow = plain(query) !== '' || Object.values(wanted).some(Boolean);
-  const { found, similar } = searchFeeds(offered, query);
-  const shown = sortFeeds(found.filter((f) => feedFacts.every((fact) => !wanted[fact] || factValues(f, fact).includes(wanted[fact]))), order);
+  const { found, similar } = searchFeeds(offered.filter((f) => feedFacts.every((fact) => !wanted[fact] || factValues(f, fact).includes(wanted[fact]))), query);
+  const shown = sortFeeds(found, order);
   const sections = categories.map((category) => ({ category, feeds: shown.filter((f) => f.categories.includes(category.id)) })).filter((s) => s.feeds.length > 0);
   const open = narrow ? sections.map((s) => s.category.id).filter((id) => !closed.includes(id)) : opened;
   const look = (change: () => void) => { change(); setClosed([]); };
