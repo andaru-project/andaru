@@ -352,7 +352,7 @@ func (a *pfbAPI) feeds(ctx context.Context, locale string) (*pfblockerng.Catalog
 // catalogVersion is the form of a catalog's version, such as v2026-12-23.2.1115aa8.
 var catalogVersion = regexp.MustCompile(`^v[0-9A-Za-z.-]{1,63}$`)
 
-// acceptCatalog has Core use the newer catalog that waits. It names its version, so that nobody takes one they have not seen.
+// acceptCatalog has Core use the newer catalog that waits. It names its version, so that nobody takes one that came after the one they were shown.
 func (a *pfbAPI) acceptCatalog(w http.ResponseWriter, r *http.Request) {
 	var asked struct {
 		Version string `json:"version"`
