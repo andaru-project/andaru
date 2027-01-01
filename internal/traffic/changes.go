@@ -204,8 +204,12 @@ func (c changer) heldAfter(l pfblockerng.Change, dst netip.Addr) map[string]bool
 		if list.Family != family || !list.HasSet() || list.Action != string(render.ListDeny) {
 			continue
 		}
-		// Core's Exempt advice covers the outbound Deny groups it evaluated. Other tables may still have a typed entry.
-		if (l.Action == pfblockerng.ChangeExempt && list.Outbound != nil) || list.Name == l.Group {
+		affected := list.Name == l.Group
+		if l.Action == pfblockerng.ChangeExempt {
+			// Core treats narrowed Deny groups as aliases and excludes them from its outbound advice.
+			affected = list.Outbound != nil && !list.Narrowed()
+		}
+		if affected {
 			held[list.Table()] = l.Action == pfblockerng.ChangeDeny
 		}
 	}

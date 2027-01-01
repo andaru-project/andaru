@@ -682,8 +682,8 @@ func (l *IPList) class() string {
 	return l.Contents
 }
 
-// narrowed says whether a direction's rule holds for some traffic only.
-func (l *IPList) narrowed() bool {
+// Narrowed says whether a direction's rule holds for some traffic only.
+func (l *IPList) Narrowed() bool {
 	return slices.ContainsFunc([]*ListRule{l.Inbound, l.Outbound}, func(r *ListRule) bool {
 		return r != nil && (len(r.Zones)+len(r.Addresses)+len(r.Ports) > 0 || r.Not)
 	})
@@ -702,7 +702,7 @@ func (l *IPList) action() string {
 		return listOff
 	case l.Action == "exempt":
 		return "Exempt"
-	case l.Action == "alias" || l.Action == "deny" && l.narrowed():
+	case l.Action == "alias" || l.Action == "deny" && l.Narrowed():
 		return "Alias_" + classes[l.class()]
 	case l.Inbound != nil && l.Outbound != nil:
 		return classes[l.Action] + "_Both"

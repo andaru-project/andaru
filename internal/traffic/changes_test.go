@@ -141,6 +141,34 @@ func TestExemptAdviceKeepsUnknownCombinedDeny(t *testing.T) {
 	}
 }
 
+func TestExemptAdviceKeepsNarrowedDeny(t *testing.T) {
+	cfg := denying("listsFirst")
+	pfb := cfg["pfblockerng"].(map[string]any)
+	pfb["ipLists"] = append(pfb["ipLists"].([]any), map[string]any{
+		"id": "ipl_typed", "name": "Typed", "enabled": true, "family": "ipv4", "action": "deny",
+		"outbound": map[string]any{"ports": []string{"tcp/443"}},
+		"entries":  []any{map[string]any{"kind": "feed", "ref": "fed_typed", "enabled": true}},
+	})
+	pfb["ipFeeds"] = append(pfb["ipFeeds"].([]any), map[string]any{
+		"id": "fed_typed", "name": "My addresses", "kind": "custom", "family": "ipv4", "text": "1.1.1.1",
+	})
+	address := netip.MustParseAddr("1.1.1.1")
+	const group, typed = "pfB_BadIPs_v4", "pfB_Typed_v4"
+	core := &fakeCore{
+		listed: map[netip.Addr]pfblockerng.ListedAddress{address: {Sets: []pfblockerng.ListedSet{
+			{Table: group, State: pfblockerng.SetHeld}, {Table: typed, State: pfblockerng.SetHeld},
+		}}},
+		changes: []pfblockerng.Change{{Layer: pfblockerng.ChangeIP, Code: pfblockerng.ChangeAdd, Action: pfblockerng.ChangeExempt, Group: "Free", Entry: address.String()}},
+	}
+	got := sim(t, cfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: client, Destination: address.String(), DstPort: intPtr(443)}, func(in *traffic.Input) {
+		in.Core, in.LiveDeclaration = core, in.Declaration
+		in.ComparePfbSets = unchanged(group, typed)
+	})
+	if got.DecidedBy == nil || got.DecidedBy.ID != "ipl_bad" || len(got.Changes) != 0 {
+		t.Fatalf("typed membership in a narrowed Deny group should prevent Exempt advice: %+v, advice %v", got.DecidedBy, says(got.Changes))
+	}
+}
+
 func TestChangesOfDomains(t *testing.T) {
 	cfg := denying("listsFirst")
 	cfg["dns"] = map[string]any{"segments": []string{"seg_lan"}}
