@@ -66,8 +66,8 @@ func (u *pfbUpdates) address(ctx context.Context, address netip.Addr) (pfbAddres
 	a := listed[0]
 	out.Enabled, out.Known, out.Country, out.ASN, out.ASName = true, !a.SetsUnknown && lists != nil, a.Country, a.ASN, a.ASName
 	for _, s := range a.Sets {
-		if strings.HasPrefix(s.Table, "crowdsec_v") && s.State == pfblockerng.SetHeld {
-			out.CrowdSec = s.Entry
+		if strings.HasPrefix(s.Table, "crowdsec_v") {
+			out.CrowdSec = s.Entry // "" when Core cannot tell
 		}
 		l := lists[s.Table]
 		if l == nil { // the combined list, which has what the groups in it have, or one that the next Update takes away
