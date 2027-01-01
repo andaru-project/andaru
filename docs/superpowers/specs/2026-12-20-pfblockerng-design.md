@@ -416,8 +416,8 @@ addresses, each of one user only. **A user group** (`pfblockerng.userGroups`, ID
 - **The policies have an order, and what one leaves out falls through** to the next that applies to the client, and at last to
   the DNS settings. `false` and `off` do not fall through: the setting is off for these clients. So each setting has three
   states, as in pfBlockerNG. Without `top1mCount`, a policy allows 1,000 domains.
-- **The strongest rule for a name decides, whichever policy it is in:** a list of the user's own text, then TLD Allow and IDN Blocking,
-  then feeds. Of rules of the same strength, that of the first policy does.
+- **The strongest rule blocks or permits a name, whichever policy it is in:** a list of the user's own text, then TLD Allow and IDN
+  Blocking, then feeds. Between equals, and for the other settings, the first policy decides. Nothing after a `bypass` counts.
 - **`policyOnly` of a DNS list** has it block for the clients of the policies that name it, and for nobody else. Core has these lists in
   `policyOnlyGroups`.
 - **What an enabled policy uses stays:** its user groups keep a member, and its DNS lists stay on. A policy that is off keeps only

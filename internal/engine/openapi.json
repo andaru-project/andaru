@@ -10723,7 +10723,7 @@
             }
           }
         },
-        "description": "The DNS policies in order: what pfB-DNS does otherwise for the members of user groups, always or on a schedule. Of all that they and the DNS settings, which come last, say of a name, the strongest rule decides, and of rules of the same strength that of the first policy; `version` and the `ETag` (\"order.N\") guard it."
+        "description": "The DNS policies in order: what pfB-DNS does otherwise for the members of user groups, always or on a schedule. Of their rules for a name, and those of the DNS settings, which come last, the strongest blocks or permits it: a list of your own text, then TLD Allow and IDN Blocking, then feeds. Between equals, and for the other settings, the first policy decides. Nothing after a bypass counts; `version` and the `ETag` (\"order.N\") guard it."
       },
       "head": {
         "operationId": "headListSavedObjectsPfBlockerNGPolicies",
