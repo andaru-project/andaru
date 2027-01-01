@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"time"
+	_ "time/tzdata" // without zones, a rule that refuses at set times would never do so
 
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -65,27 +66,22 @@ func validateSchedules(d *declaration) []FieldError {
 // realizeSchedules leaves in d, a declaration, the Schedules that an enabled rule names, without their names and
 // descriptions, and the time zone beside them: nothing else of them is rendered.
 func realizeSchedules(d map[string]json.RawMessage) {
-	var rules []struct {
-		Enabled  bool   `json:"enabled"`
-		Schedule string `json:"schedule"`
+	var rules []rule
+	var schedules []struct {
+		ID     string          `json:"id"`
+		Ranges json.RawMessage `json:"ranges"`
 	}
-	var schedules []map[string]json.RawMessage
-	if json.Unmarshal(d["schedules"], &schedules) != nil || json.Unmarshal(d["rules"], &rules) != nil {
-		schedules = nil
-	}
-	used := map[string]bool{}
-	for _, r := range rules {
-		used[`"`+r.Schedule+`"`] = r.Enabled || used[`"`+r.Schedule+`"`]
-	}
-	schedules = slices.DeleteFunc(schedules, func(s map[string]json.RawMessage) bool { return !used[string(s["id"])] })
+	_, _ = json.Unmarshal(d["rules"], &rules), json.Unmarshal(d["schedules"], &schedules)
+	used := schedules[:0]
 	for _, s := range schedules {
-		delete(s, "name")
-		delete(s, "description")
+		if slices.ContainsFunc(rules, func(r rule) bool { return r.Enabled && r.Schedule == s.ID }) {
+			used = append(used, s)
+		}
 	}
-	if raw, err := json.Marshal(schedules); err == nil && len(schedules) > 0 {
-		d["schedules"] = raw
-	} else {
+	if len(used) == 0 {
 		delete(d, "schedules")
 		delete(d, "clock")
+		return
 	}
+	d["schedules"], _ = json.Marshal(used)
 }

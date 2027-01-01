@@ -138,7 +138,7 @@ type rule struct {
 
 // cuts reports that the rule's Schedule also ends connections that are open.
 func (r rule) cuts() bool {
-	return r.Enabled && r.Schedule != "" && (r.CutConnections == nil || *r.CutConnections)
+	return r.Schedule != "" && (r.CutConnections == nil || *r.CutConnections)
 }
 
 // schedule is a named set of weekly times; an End that is not after Start is on the next day.

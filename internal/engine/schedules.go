@@ -20,11 +20,10 @@ type scheduleSwitch struct {
 func (s *scheduleSwitch) run(ctx context.Context) {
 	for {
 		s.look(ctx)
-		now := time.Now()
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(now.Truncate(time.Minute).Add(time.Minute).Sub(now)):
+		case <-time.After(time.Until(time.Now().Truncate(time.Minute).Add(time.Minute))):
 		}
 	}
 }

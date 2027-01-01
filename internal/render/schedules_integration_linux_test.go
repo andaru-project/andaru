@@ -9,6 +9,9 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // echo starts a TCP server in ns that sends back what it gets on each connection.
@@ -26,20 +29,33 @@ while True: threading.Thread(target=answer, args=(s.accept()[0],), daemon=True).
 `, port)))
 }
 
-// open opens a TCP connection from ns to addr:port and returns what sends a byte over it: "ok" once it came back,
-// "silent" when nothing did in a second, "reset" when the connection was reset.
-func (l *lab) open(ns, addr string, port int) func() string {
+// client opens a TCP connection, or with "udp" a stream of datagrams, from ns to addr:port, and returns what has it do
+// one thing and says how that went: "send" a byte; "read" what comes next, "ok" or "reset"; "drain" what came already, "some"
+// or "none".
+func (l *lab) client(ns, network, addr string, port int) func(do string) string {
 	l.t.Helper()
 	cmd := exec.Command("ip", "netns", "exec", ns, "python3", "-c", fmt.Sprintf(`
 import socket, sys
-s = socket.create_connection((%q, %d), timeout=5)
-s.settimeout(1)
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM if %q == "udp" else socket.SOCK_STREAM)
+s.settimeout(10) # fails a wait that never ends
+s.connect((%q, %d))
 print("open", flush=True)
-for _ in sys.stdin:
-    try: s.sendall(b"x"); print("ok" if s.recv(9) else "closed", flush=True)
-    except TimeoutError: print("silent", flush=True)
-    except ConnectionError: print("reset", flush=True)
-`, addr, port))
+for line in sys.stdin:
+    did = "sent"
+    try:
+        if line == "send\n": s.sendall(b"x")
+        elif line == "read\n": did = "ok" if s.recv(9) else "closed"
+        else:
+            did = "none"
+            s.setblocking(False)
+            try:
+                while s.recv(9): did = "some"
+            except BlockingIOError: pass
+            s.settimeout(10)
+    except ConnectionError: did = "reset"
+    except TimeoutError: did = "nothing in 10 s"
+    print(did, flush=True)
+`, network, addr, port))
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		l.t.Fatal(err)
@@ -57,69 +73,162 @@ for _ in sys.stdin:
 	if got := read(); got != "open" {
 		l.t.Fatalf("no connection to %s:%d", addr, port)
 	}
-	return func() string { _, _ = io.WriteString(in, "\n"); return read() }
+	return func(do string) string { _, _ = io.WriteString(in, do+"\n"); return read() }
+}
+
+// passes sends a byte and fails unless the next answer is want.
+func passes(t *testing.T, what, want string, client func(string) string) {
+	t.Helper()
+	if sent, got := client("send"), client("read"); sent != "sent" || got != want {
+		t.Errorf("%s: %s, then %s, want %s", what, sent, got, want)
+	}
+}
+
+// refuses sends a byte and fails unless the lines with that comment count a packet more, and nothing is answered.
+func (l *lab) refuses(what, comment string, client func(string) string) {
+	l.t.Helper()
+	before := l.namedCounters()["rule "+comment]
+	client("send")
+	l.counts(what, comment, before)
+	if got := client("drain"); got != "none" {
+		l.t.Errorf("%s: answered", what)
+	}
+}
+
+// counts waits until the lines with that comment counted more than before.
+func (l *lab) counts(what, comment string, before uint64) {
+	l.t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if l.namedCounters()["rule "+comment] > before {
+			return
+		}
+	}
+	l.t.Errorf("%s: %s counted nothing", what, comment)
+}
+
+// scheduleLab is a lab whose filter holds rules, each built by rule, and the Schedules night, sunday and work, none active.
+func scheduleLab(t *testing.T, lists *Lists, rules ...map[string]any) (*lab, func(set string, active bool)) {
+	t.Helper()
+	l := newLab(t)
+	in := change(t, fixture(t, "filter-two-zones"), func(d map[string]any) {
+		var list, schedules []any
+		for _, r := range rules {
+			list = append(list, r)
+		}
+		hours := []any{map[string]any{"weekdays": []any{1}, "start": "00:00", "end": "00:00"}}
+		for _, id := range []string{nightID, sundayID, workID} {
+			schedules = append(schedules, map[string]any{"id": id, "name": id, "ranges": hours})
+		}
+		d["rules"], d["schedules"] = list, schedules
+	})
+	in.Lists = lists
+	l.load(in)
+	return l, func(set string, active bool) {
+		t.Helper()
+		l.must(l.fw, "nft", "flush", "set", "inet", "andaru", set)
+		if active {
+			l.must(l.fw, "nft", "add", "element", "inet", "andaru", set, "{ ipv4, ipv6 }")
+		}
+	}
+}
+
+const (
+	workID, workSet = "sch_00000003-0000-4000-8000-000000000003", "sch_00000003_0000_4000_8000_000000000003"
+	labServer       = "10.1.0.2"
+)
+
+// lanRule is a rule for what the LAN sends to TCP port, and UDP port, of anywhere but the firewall, or of the zones in to.
+func lanRule(n int, action, port, schedule string, cut bool, to ...any) map[string]any {
+	id := fmt.Sprintf("rul_000000a%d-0000-4000-8000-0000000000a%d", n, n)
+	r := map[string]any{"id": id, "name": id, "enabled": true, "action": action, "from": map[string]any{"zones": []any{"zon_00000002-0000-4000-8000-000000000002"}, "addresses": []any{}},
+		"to": map[string]any{"zones": append([]any{}, to...), "addresses": []any{}}, "ports": []any{"tcp/" + port, "udp/" + port}, "log": false}
+	if schedule != "" {
+		r["schedule"], r["cutConnections"] = schedule, cut
+	}
+	return r
 }
 
 // A Schedule lets connections in while it is active, and ends the open ones when that changes, unless its rule keeps them.
 func TestSchedulesInNamespace(t *testing.T) {
-	l := newLab(t)
-	const workID, workSet = "sch_00000003-0000-4000-8000-000000000003", "sch_00000003_0000_4000_8000_000000000003"
-	l.load(change(t, fixture(t, "filter-two-zones"), func(d map[string]any) {
-		lan := map[string]any{"zones": []any{"zon_00000002-0000-4000-8000-000000000002"}, "addresses": []any{}}
-		rule := func(n int, action, port, schedule string, cut bool, to ...any) map[string]any {
-			id := fmt.Sprintf("rul_000000a%d-0000-4000-8000-0000000000a%d", n, n)
-			return map[string]any{"id": id, "name": id, "enabled": true, "action": action, "from": lan, "to": map[string]any{"zones": append([]any{}, to...), "addresses": []any{}},
-				"ports": []any{"tcp/" + port}, "log": false, "schedule": schedule, "cutConnections": cut}
-		}
-		// The LAN's own rule, which lets everything out, stays below for port 5003 only.
-		d["rules"] = []any{
-			rule(1, "accept", "5001", nightID, true), rule(2, "accept", "5002", nightID, false), rule(3, "reject", "5003", sundayID, true),
-			rule(4, "accept", "5003", workID, true), rule(5, "accept", "5004", nightID, true, "zon_firewall"),
-		}
-		hours := []any{map[string]any{"weekdays": []any{1}, "start": "00:00", "end": "00:00"}}
-		for id, name := range map[string]string{nightID: "Night", sundayID: "Sunday", workID: "Work"} {
-			list, _ := d["schedules"].([]any)
-			d["schedules"] = append(list, map[string]any{"id": id, "name": name, "ranges": hours})
-		}
-	}))
-	set := func(name string, active bool) {
-		t.Helper()
-		l.must(l.fw, "nft", "flush", "set", "inet", "andaru", name)
-		if active {
-			l.must(l.fw, "nft", "add", "element", "inet", "andaru", name, "{ ipv4, ipv6 }")
-		}
-	}
-	const server = "10.1.0.2"
+	l, set := scheduleLab(t, nil,
+		lanRule(1, "accept", "5001", nightID, true), lanRule(2, "accept", "5002", nightID, false), lanRule(3, "reject", "5003", sundayID, true),
+		lanRule(4, "accept", "5003", workID, true), lanRule(5, "accept", "5004", nightID, true, "zon_firewall"))
 	for _, port := range []int{5001, 5002, 5003} {
 		l.echo(l.wan, port)
 	}
 	l.echo(l.fw, 5004)
-	if l.connects(l.lan, server, 5001) {
+	if l.connects(l.lan, labServer, 5001) {
 		t.Error("a rule whose Schedule is not active lets a connection in")
 	}
 	set(nightSet, true)
 	set(workSet, true)
-	cut, kept, refused, own := l.open(l.lan, server, 5001), l.open(l.lan, server, 5002), l.open(l.lan, server, 5003), l.open(l.lan, "10.2.0.1", 5004)
-	for name, send := range map[string]func() string{"cut": cut, "kept": kept, "refused": refused, "own": own} {
-		if got := send(); got != "ok" {
-			t.Errorf("%s, while its Schedule is active: %s", name, got)
-		}
+	cut, kept, refused, own := l.client(l.lan, "tcp", labServer, 5001), l.client(l.lan, "tcp", labServer, 5002), l.client(l.lan, "tcp", labServer, 5003), l.client(l.lan, "tcp", "10.2.0.1", 5004)
+	for name, client := range map[string]func(string) string{"cut": cut, "kept": kept, "refused": refused, "own": own} {
+		passes(t, name+", while its Schedule is active", "ok", client)
 	}
 	set(nightSet, false)
-	if got := cut(); got != "silent" {
-		t.Errorf("a connection whose Schedule is over: %s", got)
-	}
-	if got := own(); got != "silent" {
-		t.Errorf("a connection to the firewall whose Schedule is over: %s", got)
-	}
-	if got := kept(); got != "ok" {
-		t.Errorf("a connection its rule keeps: %s", got)
-	}
-	if l.connects(l.lan, server, 5002) {
+	l.refuses("a connection whose Schedule is over", "policy:forward", cut)
+	l.refuses("a connection to the firewall whose Schedule is over", "policy:input", own)
+	passes(t, "a connection its rule keeps", "ok", kept)
+	if l.connects(l.lan, labServer, 5002) {
 		t.Error("a new connection is let in after the Schedule is over")
 	}
 	set(sundaySet, true)
-	if got := refused(); got != "reset" {
-		t.Errorf("a connection that a rule now refuses: %s", got)
+	passes(t, "a connection that a rule now refuses", "reset", refused)
+}
+
+// What another rule, or a list, still lets through goes on when a Schedule is over, and a rule keeps its place above one
+// that starts to refuse.
+func TestSchedulesKeepOrderInNamespace(t *testing.T) {
+	l, set := scheduleLab(t, &Lists{Place: ListsOwnFirst, Sets: []List{{Name: "pfB_Office_v4", Family: 4, Action: ListPermit, Outbound: &pfblockerng.ListRule{}, ID: "ipl_office"}}},
+		lanRule(1, "accept", "5001", nightID, true), lanRule(2, "accept", "5002", nightID, true), lanRule(3, "accept", "5002", "", false),
+		lanRule(4, "accept", "5003", sundayID, true), lanRule(5, "drop", "5003", sundayID, true), lanRule(6, "accept", "5003", "", false),
+		lanRule(7, "drop", "5004", sundayID, true), lanRule(8, "accept", "5004", "", false))
+	for _, port := range []int{5001, 5002, 5003, 5004} {
+		l.echo(l.wan, port)
+	}
+	set(nightSet, true)
+	listed, next, above, dropped := l.client(l.lan, "tcp", labServer, 5001), l.client(l.lan, "tcp", labServer, 5002), l.client(l.lan, "tcp", labServer, 5003), l.client(l.lan, "tcp", labServer, 5004)
+	l.must(l.fw, "nft", "add", "element", "inet", "andaru", "pfB_Office_v4", "{ "+labServer+" }")
+	for name, client := range map[string]func(string) string{"listed": listed, "next": next, "above": above, "dropped": dropped} {
+		passes(t, name+", at first", "ok", client)
+	}
+	set(nightSet, false)
+	passes(t, "a connection that a list allows", "ok", listed)
+	passes(t, "a connection that the next rule accepts", "ok", next)
+	l.must(l.fw, "nft", "flush", "set", "inet", "andaru", "pfB_Office_v4")
+	set(sundaySet, true)
+	passes(t, "a connection that a rule above the one that refuses accepts", "ok", above)
+	l.refuses("a connection that is refused", "rul_000000a7-0000-4000-8000-0000000000a7", dropped)
+	set(sundaySet, false)
+	if got := dropped("read"); got != "ok" { // the byte, sent again
+		t.Errorf("a connection that is refused no longer: %s", got)
+	}
+}
+
+// Once a connection is refused, what the other side still sends is dropped too.
+func TestSchedulesEndBothSidesInNamespace(t *testing.T) {
+	l, set := scheduleLab(t, nil, lanRule(1, "drop", "5001", sundayID, true), lanRule(2, "accept", "5001", "", false))
+	// Once it got a datagram, the server sends one every 50 ms.
+	startReady(t, exec.Command("ip", "netns", "exec", l.wan, "python3", "-c", `
+import socket, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("", 5001))
+print("ready", flush=True)
+_, peer = s.recvfrom(9)
+while True: s.sendto(b"more", peer); time.sleep(0.05)
+`))
+	stream := l.client(l.lan, "udp", labServer, 5001)
+	passes(t, "the stream, at first", "ok", stream)
+	set(sundaySet, true)
+	const refused, late = "rul_000000a1-0000-4000-8000-0000000000a1", "late"
+	before := l.namedCounters()["rule "+refused]
+	stream("send")
+	l.counts("the stream", refused, before)
+	l.must(l.fw, "nft", "insert", "rule", "inet", "andaru", "forward", "iifname", "ens18", "counter", "comment", late)
+	l.counts("the server", late, 0)
+	stream("drain")                                                 // what was under way
+	l.counts("the server", late, l.namedCounters()["rule "+late]+1) // so one at least came and went since
+	if got := stream("drain"); got != "none" {
+		t.Error("the other side's packets still pass")
 	}
 }

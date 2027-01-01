@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,32 +42,27 @@ func platformRanges(ranges string) []clientpolicy.PlatformRange {
 	for field := range strings.FieldsSeq(ranges) {
 		days, hours, _ := strings.Cut(field, "@")
 		start, end, _ := strings.Cut(hours, "-")
-		var on, next []string
 		for _, day := range days {
 			n := int(day - '0')
-			on, next = append(on, strconv.Itoa(n)), append(next, strconv.Itoa(n%7+1))
+			if end > start {
+				out = append(out, clientpolicy.PlatformRange{Position: strconv.Itoa(n), Hour: hours})
+				continue
+			}
+			out = append(out, clientpolicy.PlatformRange{Position: strconv.Itoa(n), Hour: start + "-24:00"},
+				clientpolicy.PlatformRange{Position: strconv.Itoa(n%7 + 1), Hour: "0:00-" + end})
 		}
-		if end > start {
-			out = append(out, clientpolicy.PlatformRange{Position: strings.Join(on, ","), Hour: hours})
-			continue
-		}
-		out = append(out, clientpolicy.PlatformRange{Position: strings.Join(on, ","), Hour: start + "-24:00"},
-			clientpolicy.PlatformRange{Position: strings.Join(next, ","), Hour: "0:00-" + end})
 	}
 	return out
 }
 
 // scheduleFill returns the nft commands that put the sets of script's Schedules as they are to be now.
 func scheduleFill(script []byte, now time.Time) []byte {
-	active := map[string]bool{}
-	for _, set := range activeSchedules(script, now) {
-		active[set] = true
-	}
+	active := activeSchedules(script, now)
 	var out bytes.Buffer
 	for _, m := range scheduleLine.FindAllSubmatch(script, -1) {
 		set := string(m[1])
 		fmt.Fprintf(&out, "flush set inet andaru %s\n", set)
-		if active[set] {
+		if slices.Contains(active, set) {
 			fmt.Fprintf(&out, "add element inet andaru %s { ipv4, ipv6 }\n", set)
 		}
 	}

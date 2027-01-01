@@ -2,14 +2,10 @@ package render
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 )
-
-// acceptEstablished is the line of a base chain that lets open connections through.
-const acceptEstablished = "ct state established,related accept"
 
 // schedulePrefix starts the comment line that tells the loader when a Schedule is active: its set, its time zone and
 // its ranges, each with its weekdays, 1 for Monday, and its times.
@@ -39,51 +35,86 @@ func (f *filter) schedules() string {
 	return lines.String()
 }
 
-// endConnections has the chain named name judge open connections where a Schedule may end them, in a chain of its own
-// whose lines it returns; without such a rule, lines stays as it is. A connection's mark names the rule that accepted it.
-//
-// A rule that refuses ends the connections that rules after it accepted. Of a rule that accepts and is over, the
-// connections go back to the rules, where another may accept them, and mark them, from then on. Only what the side that
-// opened the connection sends can be judged by rules, so the other side's packets are dropped until one does.
-//
-// A rule without a slot, past ruleSlots, ends none.
-func (f *filter) endConnections(name string, rules []rule, lines []string) (chain, ends []string) {
-	inChain := func(r rule) bool { return slices.Contains(r.To.Zones, firewallZone) == (name == "input") }
-	connections := "ct mark & " + ruleSlotMask + " { %s }"
-	over := map[string][]string{}
-	var accepted []string // by the rules after the one the loop is at
-	for _, r := range slices.Backward(rules) {
-		if !inChain(r) || !r.Enabled {
-			continue
+// heldMark is the conntrack bit of a connection that a Schedule ended: only what the side that opened it sends goes on, to
+// the rules, and once they let that through the bit goes.
+const heldMark = "0x80000000"
+
+// hold gives up the slot of the rule that accepted the connection and holds it.
+var hold = "ct mark set ct mark & " + ruleSlotKeep + " | " + heldMark
+
+// namedChain is a chain of the table; hook is its type line, "" for one that is jumped to.
+type namedChain struct {
+	name, hook string
+	lines      []string
+}
+
+// establishedLines are the lines at the start of the chain named name that let open connections through. chains are those
+// beside it that judge them, each a name and its lines, where a Schedule may end them. tags are the lines that tag
+// policy-based IPsec. A connection's mark names the rule that accepted it; a rule past ruleSlots has none to name.
+func (f *filter) establishedLines(name string, tags []string) (lines []string, chains []namedChain) {
+	var rules []rule
+	for _, r := range f.R.d.Rules {
+		if r.Enabled && slices.Contains(r.To.Zones, firewallZone) == (name == "input") {
+			rules = append(rules, r)
 		}
-		mark := slotMark(f.slots[r.ID])
-		switch {
-		case r.Action == "accept" && f.slots[r.ID] > 0:
-			accepted = append(accepted, mark)
-			if r.cuts() {
-				over[r.Schedule] = append(over[r.Schedule], mark)
+	}
+	marked := func(rules []rule) string {
+		var marks []string
+		for _, r := range rules {
+			if slot := f.slots[r.ID]; r.Action == "accept" && slot > 0 {
+				marks = append(marks, slotMark(slot))
 			}
-		case r.Action != "accept" && r.cuts() && len(accepted) > 0:
-			ends = slices.Concat(f.ruleLines(r, fmt.Sprintf("ct direction original "+connections, strings.Join(accepted, ", "))), ends)
 		}
+		if len(marks) == 0 {
+			return ""
+		}
+		return "ct mark & " + ruleSlotMask + " { " + strings.Join(marks, ", ") + " }"
 	}
+	var judge []string
+	// What a rule accepted is held once its Schedule is over.
 	for _, s := range f.R.d.Schedules {
-		if marks := over[s.ID]; len(marks) > 0 {
-			ends = append(ends, fmt.Sprintf("meta nfproto != @%s "+connections+" goto ended", setName(s.ID), strings.Join(marks, ", ")))
+		if over := marked(slices.DeleteFunc(slices.Clone(rules), func(r rule) bool { return r.Schedule != s.ID || !r.cuts() })); over != "" {
+			judge = append(judge, "meta nfproto != @"+setName(s.ID)+" "+over+" "+hold)
 		}
 	}
-	if len(ends) == 0 {
-		return lines, nil
-	}
-	// Packets of policy-based IPsec connections are told apart by a tag, which the chain itself sets only after this.
-	var tags []string
-	for _, line := range lines {
-		if strings.Contains(line, "ipsec ") && strings.Contains(line, " meta mark set meta mark | ") {
-			tags = append(tags, line)
+	// A rule that refuses ends what the rules after it accepted, unless one before it accepts that now: from the first such
+	// rule's connections on, the rules are gone through again, up to the last that refuses. They count and log no packet again.
+	refuses := func(r rule) bool { return r.Action != "accept" && r.cuts() }
+	if first := slices.IndexFunc(rules, refuses); first >= 0 {
+		if later := marked(rules[first:]); later != "" {
+			for _, sch := range f.R.d.Schedules {
+				if slices.ContainsFunc(rules, func(r rule) bool { return refuses(r) && r.Schedule == sch.ID }) {
+					judge = append(judge, "meta nfproto @"+setName(sch.ID)+" ct direction original "+later+" jump judge_"+name)
+				}
+			}
+			last := len(rules) - 1
+			for !refuses(rules[last]) {
+				last--
+			}
+			var again []string
+			for _, r := range rules[:last+1] {
+				switch {
+				case refuses(r):
+					again = append(again, f.ruleLines(r, hold)...)
+				case r.Action == "accept" && r.Schedule != "" && !r.cuts():
+					// It keeps its connections, active or not.
+					if own := marked([]rule{r}); own != "" {
+						again = append(again, own+" return")
+					}
+					fallthrough
+				case r.Action == "accept":
+					again = append(again, f.ruleLines(r, "return")...)
+				}
+			}
+			chains = append(chains, namedChain{"judge_" + name, "", again})
 		}
 	}
-	// The traffic counter moves too, so it counts only what is let through.
-	at := slices.Index(lines, acceptEstablished)
-	chain = slices.Concat(lines[:at-1], []string{"ct state established,related jump established_" + name}, lines[at+1:])
-	return chain, slices.Concat(tags, ends, []string{connectionCount, "accept"})
+	if len(judge) == 0 {
+		return []string{connectionCount, "ct state established,related accept"}, nil
+	}
+	held := "ct mark & " + heldMark + " == " + heldMark + " "
+	return []string{"ct state established,related jump established_" + name}, append(chains,
+		namedChain{"established_" + name, "", slices.Concat(tags, judge, []string{held + "ct direction original return", held + "drop", connectionCount, "accept"})},
+		// A packet gets here once the filter let it through, whichever of its lines did.
+		namedChain{"released_" + name, "type filter hook " + name + " priority filter + 1; policy accept;", []string{held + "ct mark set ct mark & 0x7fffffff"}})
 }
