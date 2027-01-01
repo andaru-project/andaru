@@ -184,7 +184,7 @@ function ScheduleEditor({ api, saved, onClose, onSaved, onSessionLost }: { api: 
                         {daysError && <Text size="xs" mt={4} className="error-text">{daysError}</Text>}
                       </div>
                       <Group justify="space-between">
-                        <Switch label={t('schedules.editor.allDay')} checked={allDay(range)} onChange={(event) => change(range.key, event.currentTarget.checked ? { start: '00:00', end: '00:00' } : { start: '', end: '' })} />
+                        <Switch styles={{ body: { alignItems: 'center' } }} label={t('schedules.editor.allDay')} checked={allDay(range)} onChange={(event) => change(range.key, event.currentTarget.checked ? { start: '00:00', end: '00:00' } : { start: '', end: '' })} />
                         {ranges.length > 1 && <Button size="compact-xs" variant="subtle" color="red" aria-label={t('schedules.editor.removeNumber', { number: index + 1 })} onClick={() => setRanges((all) => all.filter((other) => other.key !== range.key))}>{t('common.remove')}</Button>}
                       </Group>
                       {!allDay(range) && (
