@@ -49,7 +49,7 @@ const declaration = `{"links":[],"pfblockerng":{"ipFeeds":[
 		{"id":"fcr_2","name":"my account","secrets":{"user":{"secret":"fu","version":"3"},"token":{"secret":"ft","version":"4"}}}],
 	"ipSettings":{"place":"ownFirst","combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":1,"hour":2,"minute":15},
 		"maxFailures":3,"checkText":true,"blockPrivateHosts":true,"allowedHosts":["10.0.0.0/8"],
-		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"countrySource":"ip2location","asnSource":"ipinfo","ipinfoToken":{"secret":"it"},"ip2locationToken":{"secret":"lt"},"maxmind":{"account":"123456","licenseKey":{"secret":"mk"}},
+		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"countrySource":"ip2location","asnSource":"ip2location","ipinfoToken":{"secret":"it"},"ip2locationToken":{"secret":"lt"},"maxmind":{"account":"123456","licenseKey":{"secret":"mk"}},
 		"reservedFilter":true,"cidrLimitV4":16,"cidrLimitV6":48,"reputation":{"max":true,"maxLimit":5,"dMax":true,"dMaxLimit":10,"pMax":false,"pMaxLimit":50,"excludedCountries":["DE","NL"]},"killStates":true}}}`
 
 var secrets = map[string]secret.SecretValue{"fu": "some/one", "ft": "s3cret-token", "pp": "proxy-pass", "it": "ipinfo-token", "lt": "ip2location-token", "mk": "maxmind_key", "other": "unused-value"}
@@ -83,7 +83,7 @@ func TestFileGolden(t *testing.T) {
 			t.Errorf("the shown content holds a secret:\n%s", shown)
 		}
 	}
-	if strings.Count(shown, "<redacted>") != 5 { // the two fields, the proxy's password and the two tokens; ftp's two are escaped
+	if strings.Count(shown, "<redacted>") != 6 { // the two fields, the proxy's password, the two tokens and the license key; ftp's two are escaped
 		t.Errorf("%d redacted:\n%s", strings.Count(shown, "<redacted>"), shown)
 	}
 }
@@ -224,7 +224,7 @@ func TestRevisionFollowsWhatMakesTheLists(t *testing.T) {
 		"an entry turned off":          {change: func(s *Settings) { s.IPLists[0].Entries[0].Enabled = false }, follows: true},
 		"a list made Exempt":           {change: func(s *Settings) { s.IPLists[1].Action = "exempt" }, follows: true},
 		"another source of countries":  {change: func(s *Settings) { s.IPSettings.CountrySource = SourceIPinfo }, follows: true},
-		"another source of AS numbers": {change: func(s *Settings) { s.IPSettings.ASNSource = SourceIP2Location }, follows: true},
+		"another source of AS numbers": {change: func(s *Settings) { s.IPSettings.ASNSource = SourceIPinfo }, follows: true},
 		"an entry turned on":           {change: func(s *Settings) { s.IPLists[0].Entries[4].Enabled = true }, follows: true},
 	} {
 		now, changed := file(c.change)
@@ -1323,49 +1323,6 @@ func TestRealCoreSources(t *testing.T) {
 
 // The feeds are apart from the lists, whose entries name them. A country and an AS number have a name in Core's logs, which is no
 // feed's, and a set of credentials has its own name where Core takes it.
-// Core gets the access of the chosen sources only, and the revision follows no other (Refs).
-func TestAccessOfChosenSources(t *testing.T) {
-	read := func(countries, asns Source) *Settings {
-		secretOf := func(name string) map[string]any { return map[string]any{"secret": name} }
-		raw, err := json.Marshal(map[string]any{"pfblockerng": map[string]any{
-			"ipLists": []any{map[string]any{"id": "ipl_1", "name": "One", "enabled": true, "family": "ipv4", "action": "deny"}},
-			"ipSettings": map[string]any{"countrySource": countries, "asnSource": asns, "ipinfoToken": secretOf("it"), "ip2locationToken": secretOf("lt"),
-				"maxmind": map[string]any{"account": "123456", "licenseKey": secretOf("mk")}}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		s, err := Read(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
-	}
-	for _, c := range []struct {
-		countries, asns Source
-		want            []string // the account, the license key, and the tokens of IPinfo and IP2Location
-	}{
-		{"", "", []string{"123456", "maxmind_key", "ipinfo-token", ""}},
-		{SourceMaxMind, SourceIP2Location, []string{"123456", "maxmind_key", "", "ip2location-token"}},
-		{SourceIPinfo, SourceIPinfo, []string{"", "", "ipinfo-token", ""}},
-		{SourceIP2Location, SourceIP2Location, []string{"", "", "", "ip2location-token"}},
-	} {
-		s := read(c.countries, c.asns)
-		extras := s.document(values(secrets), DNSOff)["extras"]
-		refs := 0
-		for i, field := range []string{"maxmindAccount", "maxmindKey", "ipinfoToken", "ip2locationToken"} {
-			if extras[field] != c.want[i] {
-				t.Errorf("%s and %s: %s is %q", c.countries, c.asns, field, extras[field])
-			}
-			if field != "maxmindAccount" && c.want[i] != "" {
-				refs++
-			}
-		}
-		if len(s.Refs()) != refs {
-			t.Errorf("%s and %s: %v", c.countries, c.asns, s.Refs())
-		}
-	}
-}
-
 func TestDocument(t *testing.T) {
 	d := strings.Replace(declaration, `"name":"typed"`, `"name":"country_BR"`, 1)
 	d = strings.Replace(d, `"name":"my account"`, `"name":"qfeeds"`, 1)

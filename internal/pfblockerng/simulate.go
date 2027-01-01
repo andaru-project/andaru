@@ -176,7 +176,7 @@ func globalSetKey(s *Settings) string {
 		}
 	}
 
-	// Global secret versions (the proxy's password, and the access of the chosen sources).
+	// Global secret versions (the proxy's password, and the access of the sources).
 	globalRefs := map[string]Secret{}
 	for path, ref := range used.Refs() {
 		if strings.HasPrefix(path, "/pfblockerng/ipSettings/") {

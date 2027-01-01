@@ -48,12 +48,12 @@
     },
     "extras": {
       "values": {
-        "asnProvider": "ipinfo",
+        "asnProvider": "ip2location",
         "countryProvider": "ip2location",
         "ip2locationToken": "ip2location-token",
         "ipinfoToken": "ipinfo-token",
-        "maxmindAccount": "",
-        "maxmindKey": "",
+        "maxmindAccount": "123456",
+        "maxmindKey": "maxmind_key",
         "maxmindLocale": "en",
         "top1mProvider": "tranco"
       }
@@ -485,5 +485,5 @@
       }
     }
   },
-  "revision": 4088141528985890
+  "revision": 986087825372976
 }

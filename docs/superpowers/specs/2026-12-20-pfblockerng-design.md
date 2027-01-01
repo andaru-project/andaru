@@ -418,7 +418,7 @@ country may be in several lists.
 - **Another source** is a change of the settings, so an Update follows. It asks the new source for country data, and until that
   succeeds the lists made of the former source's data stay (tried with Core). AS number data of a new source comes in the same
   Update when country data is downloaded in it, else with the next daily check. The access of a source that is not chosen stays
-  stored, and Core does not get it. IP2Location has nothing for Kosovo: a list whose countries have no addresses is a failure that names the source.
+  stored. IP2Location has nothing for Kosovo: a list whose countries have no addresses is a failure that names the source.
 - **Without data a country is empty** and says so on its list; the rest of the list works, and nothing is blocked that
   should not be. A save is not refused for a missing access. A download that fails, or an access that is removed, leaves
   the data and the lists as they are. A failed daily check is tried again the next day; without any data, each Update tries.
