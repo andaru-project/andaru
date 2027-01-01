@@ -328,9 +328,16 @@ func TestPfbDoHServers(t *testing.T) {
 	if w := call(http.MethodGet); w.Code != 503 || !strings.Contains(w.Body.String(), `"api.pfblockerng.dohServersUnavailable"`) {
 		t.Fatalf("missing: %d %s", w.Code, w.Body)
 	}
-	if err := os.WriteFile(a.dohServers, []byte("# servers\nlocal-zone: \"dns.google\" always_nxdomain\nlocal-zone: \"a.example\" always_nxdomain\n"), 0o644); err != nil {
-		t.Fatal(err)
+	write := func(text string) {
+		if err := os.WriteFile(a.dohServers, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
+	if write("# servers\n"); call(http.MethodGet).Code != 503 {
+		t.Fatal("a list without a server is no list")
+	}
+	google := "local-zone: \"dns.google\" always_nxdomain\n"
+	write("# servers\n" + google + "local-zone: \"a.example\" always_nxdomain\n" + google)
 	if w := call(http.MethodGet); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"servers":["a.example","dns.google"]}` {
 		t.Fatalf("servers: %d %s", w.Code, w.Body)
 	}

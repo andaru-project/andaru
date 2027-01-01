@@ -45,8 +45,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function DohServers({ api, value, error, readOnly, onChange, onSessionLost }: { api: ApiClient; value: string[]; error?: string; readOnly: boolean; onChange(value: string[]): void; onSessionLost(): void }) {
   const known = useResource(useCallback(() => readDohServers(api), [api]), onSessionLost);
   return (
-    <MultiSelect label={t('pfb.dns.settings.dohServers')} description={known.error || t('pfb.dns.settings.dohServers.help')} placeholder={value.length === 0 ? t('pfb.dns.settings.dohServers.all') : undefined} maw={480}
-      data={[...new Set([...(known.data ?? []), ...value])]} value={value} error={error} readOnly={readOnly} searchable clearable maxDropdownHeight={320} nothingFoundMessage={t('pfb.dns.settings.dohServers.none')} onChange={onChange} />
+    <MultiSelect label={t('pfb.dns.settings.dohServers')} description={t('pfb.dns.settings.dohServers.help')} placeholder={value.length === 0 ? t('pfb.dns.settings.dohServers.all') : undefined} maw={480}
+      data={[...new Set([...(known.data ?? []), ...value])]} value={value} error={error || known.error} readOnly={readOnly} searchable clearable maxDropdownHeight={320} nothingFoundMessage={t('pfb.dns.settings.dohServers.none')} onChange={onChange} />
   );
 }
 
@@ -81,13 +81,14 @@ export function DnsSettingsForm({ api, loaded, readSeq, canWrite, shown, onRefus
     return found;
   };
   const change = (): Partial<PfbDNSSettingsWrite> => {
-    const { wildcardExclusions, tlds, top1mTlds, top1mCount, top1mSource, token, storedToken, idnMalicious, idnSuspicious, ...rest } = draft;
+    const { wildcardExclusions, tlds, top1mTlds, top1mCount, top1mSource, token, storedToken, idnMalicious, idnSuspicious, dohServers, ...rest } = draft;
     // What is hidden is no change: it stays as it was saved, and the form says itself what the engine has against it.
     return {
       ...rest,
       ...(draft.wildcard ? { wildcardExclusions: namesIn(wildcardExclusions) } : {}),
       ...(draft.tldAllow ? { tlds: namesIn(tlds) } : {}),
       ...(draft.idn === 'confusable' ? { idnMalicious, idnSuspicious } : {}),
+      ...(draft.blockDoh ? { dohServers } : {}),
       ...(draft.top1m ? { top1mTlds: namesIn(top1mTlds), top1mCount: Number(top1mCount), top1mSource, cloudflareToken: cloudflare ? secretPayload(token, storedToken, 'pfb_cloudflare') : undefined } : {}),
     };
   };

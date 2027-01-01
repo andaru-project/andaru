@@ -312,6 +312,17 @@ describe('the DNS settings', () => {
     expect(written(mock)[0]).toEqual({ ...dnsDefaults, safeSearch: true, wildcardExclusions: ['a.example'], tlds: ['zip'], top1mTlds: ['com'], dohServers: ['dns.example'], top1mSource: 'cloudflare', cloudflareToken: {} });
   });
 
+  it('keeps the saved servers when their switch goes off after a change', async () => {
+    const mock = routes({ ...stored({ blockDoh: true, dohServers: ['a.example'] }), '/api/v1/pfblockerng/doh-servers': { servers: ['a.example', 'dns.google'] } });
+    await openSettings();
+    fireEvent.click(screen.getByRole('combobox', { name: 'Servers to block' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'dns.google' }));
+    fireEvent.click(screen.getByRole('switch', { name: /^Block DNS over HTTPS Servers/ }));
+    save();
+    await waitFor(() => expect(written(mock)).toHaveLength(1));
+    expect(written(mock)[0]).toMatchObject({ blockDoh: false, dohServers: ['a.example'] });
+  });
+
   it('drops a change that a switch hides again, and says what the engine has against a hidden setting', async () => {
     const mock = routes({ ...stored({ idn: 'confusable', wildcardExclusions: ['a.example'] }), [`PUT ${path}`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/wildcardExclusions/0', message: 'Bad domain.' }] } }) });
     await openSettings();

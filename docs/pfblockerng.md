@@ -63,7 +63,7 @@ Important details:
 
 The DNS service under **Network › DNS** answers every device that uses this firewall for DNS, and pfBlockerNG decides which names it blocks. While that service is off, nothing is blocked.
 
-- **Groups** (**pfBlockerNG › DNS › Groups**) hold DNS feeds, Custom Lists and the category blacklists of Université Toulouse Capitole. Each entry blocks or allows. Allow wins over Block, whichever group it is in, but what a Custom List blocks only another Custom List can allow. The order of the groups decides which one the log names.
+- **Groups** (**pfBlockerNG › DNS › Groups**) hold DNS feeds, Custom Lists and the category blacklists of Université Toulouse Capitole. Each entry has the action Deny or Permit. Permit wins over Deny, whichever group it is in, but what a Custom List denies only another Custom List can permit. When several groups block a name, the first one gives the answer and is named in the log.
 - **No AAAA** is an action for a Custom List of domain names or TLDs: its names get no IPv6 address.
 - **Settings** (**pfBlockerNG › DNS › Settings**) hold the answer to a blocked name, Wildcard Blocking, the most visited domains that are never blocked (TOP1M), and what blocks without a group: TLD Allow, IDN Blocking, SafeSearch, YouTube Restrictions and DNS over HTTPS servers.
 - **The log:** **System › Logs**, source **DNS**, shows each query with the device that asked, the answer, and the group and feed that blocked it. It can be turned off in the settings there.
