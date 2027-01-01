@@ -2,7 +2,7 @@ import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, Inp
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
-import { catalogFeed, feedTitle, followCatalog, freeName, knownAs, type PfbCatalog } from '../pfbCatalog';
+import { catalogFeed, feedTitle, followCatalog, freeName, letsThrough, type PfbCatalog } from '../pfbCatalog';
 import {
   checkFeed, familyName, feedDraftOf, feedEntry, feedErrors, feedPayload, hasCredentials, isSentHeader, localFeeds, looksUp, newHeaderDraft, pfbContents, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn, weakTlsSettings,
   type PfbCredentials, type PfbEvery, type PfbFeed, type PfbFeedDraft, type PfbFeedState, type PfbContent, type PfbFormat, type PfbGroup, type PfbIPList, type PfbScript,
@@ -124,11 +124,13 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
     setErrors(new Map());
     setFailure('');
     const written = feedPayload(draft);
+    // In another group it does what it does in the first one that has it.
+    const acts = (dns ? familyLists as Array<SavedObject<PfbDNSList>> : []).flatMap((l) => l.value.entries ?? []).find((e) => e.ref === draft.id || e.ref === from)?.action;
     const changed = fromList ? [] : familyLists.flatMap((l) => {
       const entries = l.value.entries ?? [];
       // A version made here is in no list yet, and leaves those not chosen to the feed it is made of.
       if (chosen.includes(l.value.id) === (!from && had.includes(l.value.id))) return [];
-      return [{ ...l, value: { ...l.value, entries: chosen.includes(l.value.id) ? placeFeed(entries, draft.id, from, dns ? dnsFeedEntry(draft.id, knownAs(catalog.data, written)?.permit ? 'permit' : 'deny') : feedEntry(draft.id)) : entries.filter((e) => e.ref !== draft.id) } }];
+      return [{ ...l, value: { ...l.value, entries: chosen.includes(l.value.id) ? placeFeed(entries, draft.id, from, dns ? dnsFeedEntry(draft.id, acts ?? (letsThrough(catalog.data, written) ? 'permit' : 'deny')) : feedEntry(draft.id)) : entries.filter((e) => e.ref !== draft.id) } }];
     });
     try {
       const before = from ? undefined : saved;

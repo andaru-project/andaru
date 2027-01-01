@@ -6710,6 +6710,7 @@
   "pfb.feeds.yoursFilter": "Filter your feeds",
   "pfb.feeds.yoursFilterPlaceholder": "Name, description or address",
   "pfb.feeds.yoursHelp": "A feed is downloaded only if an enabled group uses it. A Custom List holds the addresses and domain names that you type.",
+  "pfb.feeds.yoursHelpDns": "A feed is downloaded only if an enabled group uses it. A Custom List holds the domain names or regular expressions that you type.",
   "pfb.feeds.yoursNoFailedMatch": "No failed {family} feed matches the filter.",
   "pfb.feeds.yoursNoMatch": "None of your {family} feeds matches the filter.",
   "pfb.feeds.yoursNone": "No feeds yet. Add one, or choose a predefined feed below.",

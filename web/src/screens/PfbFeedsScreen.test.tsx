@@ -765,6 +765,20 @@ describe('PfbFeedsScreen', () => {
       expect(sent.operations![1]).toMatchObject({ collection: 'pfblockerng.dnsLists', value: { entries: [entry('dns-ads'), entry('dns-good', 'permit')] } });
     });
 
+    it('has a feed do in one more group what it does in the one that has it', async () => {
+      const lists = [{ ...ads, entries: [entry('dns-ads', 'permit')] }, { id: 'dnl_2', name: 'More', enabled: true }];
+      const sent = dnsRoutes({ '/api/v1/config/pfblockerng/dnsLists': { ...empty, version: '5', items: lists.map((value) => ({ value, version: '2' })) } });
+      renderFeeds(allCaps, '/pfblockerng/feeds?family=dns');
+      expect(await screen.findByText(/A Custom List holds the domain names or regular expressions/)).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit AdList' }));
+      const editor = within(await screen.findByRole('dialog', { name: /^Edit/ }));
+      fireEvent.click(editor.getByRole('combobox', { name: 'Used by groups' }));
+      fireEvent.click(await screen.findByRole('option', { name: 'More' }));
+      fireEvent.click(editor.getByRole('button', { name: 'Save feed' }));
+      await waitFor(() => expect(sent.operations).toHaveLength(2));
+      expect(sent.operations![1]).toMatchObject({ id: 'dnl_2', value: { entries: [entry('dns-ads', 'permit')] } });
+    });
+
     it('deletes one that no group has', async () => {
       const sent = dnsRoutes();
       renderFeeds(allCaps, '/pfblockerng/feeds?family=dns');

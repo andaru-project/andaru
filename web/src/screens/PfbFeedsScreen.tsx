@@ -274,7 +274,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
           </Group>
         )}
       </Group>
-      <Text size="sm" c="dimmed" maw={720}>{t('pfb.feeds.yoursHelp')}</Text>
+      <Text size="sm" c="dimmed" maw={720}>{t(family === 'dns' ? 'pfb.feeds.yoursHelpDns' : 'pfb.feeds.yoursHelp')}</Text>
       {error && <Alert color="red" role="alert" title={t('pfb.delete.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
       {gone && <Alert role="status" id={place} title={t('pfb.feeds.gone')} />}
       {feeds.length === 0 ? <Text size="sm" c="dimmed">{t(canWrite ? 'pfb.feeds.yoursNone' : 'pfb.feeds.yoursNoneView')}</Text> : (
