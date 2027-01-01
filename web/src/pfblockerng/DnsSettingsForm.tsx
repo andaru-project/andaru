@@ -1,12 +1,12 @@
-import { AccordionChevron, Button, Collapse, MultiSelect, NativeSelect, NumberInput, Paper, Stack, Text, Textarea, Title } from '@mantine/core';
-import { useCallback, useId, useState, type ReactNode } from 'react';
+import { AccordionChevron, Button, Collapse, NativeSelect, NumberInput, Paper, Stack, Text, Textarea, Title } from '@mantine/core';
+import { useId, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../api';
 import { t } from '../i18n';
 import { pfbEvery, secretPayload, type PfbEvery } from '../pfblockerng';
 import { useSettingsForm, type FormOnTab, type LoadedSettings } from '../pfbSettingsForm';
 import { SecretField, SettingsFrame, Toggle } from '../screens/PfbSettingsForm';
-import { useResource } from '../useResource';
-import { dnsDefaults, dnsSettingsErrors, readDohServers, responses, saveDnsSettings, type PfbAtSuffix, type PfbDNSSettings, type PfbDNSSettingsWrite, type PfbParsing, type PfbResponse, type PfbTop1mSource } from './dnsApi';
+import { dnsDefaults, dnsSettingsErrors, responses, saveDnsSettings, type PfbAtSuffix, type PfbDNSSettings, type PfbDNSSettingsWrite, type PfbParsing, type PfbResponse, type PfbTop1mSource } from './dnsApi';
+import { DohServers } from './DohServers';
 
 const mono = { input: 'mono-input' };
 const sources: PfbTop1mSource[] = ['tranco', 'cisco', 'openpagerank', 'majestic', 'cloudflare'];
@@ -41,15 +41,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-// DohServers chooses which DNS over HTTPS servers are blocked: all, or those chosen. Without their list, those chosen can go.
-function DohServers({ api, value, error, readOnly, onChange, onSessionLost }: { api: ApiClient; value: string[]; error?: string; readOnly: boolean; onChange(value: string[]): void; onSessionLost(): void }) {
-  const known = useResource(useCallback(() => readDohServers(api), [api]), onSessionLost);
-  return (
-    <MultiSelect label={t('pfb.dns.settings.dohServers')} description={t('pfb.dns.settings.dohServers.help')} placeholder={value.length === 0 ? t('pfb.dns.settings.dohServers.all') : undefined} maw={480}
-      data={[...new Set([...(known.data ?? []), ...value])]} value={value} error={error || known.error} readOnly={readOnly} searchable clearable maxDropdownHeight={320} nothingFoundMessage={t('pfb.dns.settings.dohServers.none')} onChange={onChange} />
-  );
-}
-
 // DnsSettingsForm are the settings of all DNS groups, and what is blocked without one.
 export function DnsSettingsForm({ api, loaded, readSeq, canWrite, shown, onRefused, onSaved, onConflict, onSessionLost }: FormOnTab & {
   api: ApiClient; loaded: LoadedSettings<PfbDNSSettings>; readSeq: { current: number }; canWrite: boolean; onSaved(answer: LoadedSettings<PfbDNSSettings>): void; onConflict(): void; onSessionLost(): void;
@@ -77,7 +68,7 @@ export function DnsSettingsForm({ api, loaded, readSeq, canWrite, shown, onRefus
     names('tlds', draft.tldAllow, domainName, t('pfb.dns.settings.check.tlds'));
     const count = Number(draft.top1mCount);
     if (draft.top1m && !(Number.isInteger(count) && count >= 1 && count <= 1_000_000)) found.set('top1mCount', t('pfb.dns.settings.check.count'));
-    if (draft.top1m && cloudflare && !draft.token && !draft.storedToken) found.set('cloudflareToken', t('pfb.dns.settings.check.token'));
+    if (cloudflare && !draft.token && !draft.storedToken) found.set('cloudflareToken', t('pfb.dns.settings.check.token'));
     return found;
   };
   const change = (): Partial<PfbDNSSettingsWrite> => {
@@ -89,7 +80,9 @@ export function DnsSettingsForm({ api, loaded, readSeq, canWrite, shown, onRefus
       ...(draft.tldAllow ? { tlds: namesIn(tlds) } : {}),
       ...(draft.idn === 'confusable' ? { idnMalicious, idnSuspicious } : {}),
       ...(draft.blockDoh ? { dohServers } : {}),
-      ...(draft.top1m ? { top1mTlds: namesIn(top1mTlds), top1mCount: Number(top1mCount), top1mSource, cloudflareToken: cloudflare ? secretPayload(token, storedToken, 'pfb_cloudflare') : undefined } : {}),
+      ...(draft.top1m ? { top1mTlds: namesIn(top1mTlds), top1mCount: Number(top1mCount) } : {}),
+      // A policy may use TOP1M without the settings.
+      top1mSource, cloudflareToken: cloudflare ? secretPayload(token, storedToken, 'pfb_cloudflare') : undefined,
     };
   };
   const area = (key: 'wildcardExclusions' | 'tlds' | 'top1mTlds', label: string, description: string) => (
@@ -113,11 +106,11 @@ export function DnsSettingsForm({ api, loaded, readSeq, canWrite, shown, onRefus
         </Section>
         <Section title={t('pfb.dns.settings.top1m.title')}>
           <Toggle readOnly={readOnly} label={t('pfb.dns.top1m')} description={t('pfb.dns.settings.top1m.help')} checked={draft.top1m} error={err('top1m')} onChange={(top1m) => patch({ top1m, ...(top1m && !draft.top1mTlds.trim() ? { top1mTlds: commonTop1mTlds } : {}) })} />
+          <NativeSelect label={t('pfb.dns.settings.top1mSource')} description={t('pfb.dns.settings.top1mSource.help')} w="fit-content" maw="100%" data={sources.map((v) => ({ value: v, label: t(`pfb.dns.top1mSource.${v}`) }))} value={draft.top1mSource} error={err('top1mSource')}
+            onChange={(e) => patch({ top1mSource: e.currentTarget.value as PfbTop1mSource })} />
+          {cloudflare && <SecretField label={t('pfb.dns.settings.token')} description={t('pfb.dns.settings.token.help')} stored={draft.storedToken} value={draft.token} error={err('cloudflareToken')} onChange={(token) => patch({ token })} />}
           {draft.top1m && (
             <>
-              <NativeSelect label={t('pfb.dns.settings.top1mSource')} w="fit-content" maw="100%" data={sources.map((v) => ({ value: v, label: t(`pfb.dns.top1mSource.${v}`) }))} value={draft.top1mSource} error={err('top1mSource')}
-                onChange={(e) => patch({ top1mSource: e.currentTarget.value as PfbTop1mSource })} />
-              {cloudflare && <SecretField label={t('pfb.dns.settings.token')} description={t('pfb.dns.settings.token.help')} stored={draft.storedToken} value={draft.token} error={err('cloudflareToken')} onChange={(token) => patch({ token })} />}
               <NumberInput label={t('pfb.dns.settings.top1mCount')} description={t(cloudflare ? 'pfb.dns.settings.top1mCount.cloudflare' : 'pfb.dns.settings.top1mCount.help')} w={{ base: '100%', xs: 240 }} min={1} max={1_000_000} clampBehavior="none" allowDecimal={false} thousandSeparator readOnly={readOnly} value={draft.top1mCount} error={err('top1mCount')} onChange={(top1mCount) => patch({ top1mCount })} />
               {area('top1mTlds', t('pfb.dns.settings.top1mTlds'), t('pfb.dns.settings.top1mTlds.help'))}
             </>

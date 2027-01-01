@@ -73,6 +73,18 @@ The DNS service under **Network › DNS** answers every device that uses this fi
 - **Factory reset:** Removes all pfBlockerNG configuration and `/var/lib/andaru/pfblockerng` state cleanly with the old stateroot.
 - **Memory sizing for large IP sets:** Routine Updates via the Outpost use netlink and take very little memory (~16 MiB). Full `nftables` table reloads (on boot or firewall apply) require more memory in `nft` proportional to total set size — roughly 70 MiB for 100,000 disjoint addresses, 210 MiB for 300,000, and ~700 MiB for 1,000,000. Size your groups accordingly on memory-constrained hardware.
 
+## Users, user groups and policies
+
+By default, pfB-DNS blocks the same for everyone. A policy changes that for some clients:
+
+- **A user** (**pfBlockerNG › Users**) is a person or a device, by IP addresses, networks or MAC addresses. **A user group** has users, networks and address aliases as members.
+- **A policy** (**pfBlockerNG › Policies**) is for one or more user groups, always or while a schedule is active. It adds DNS groups and turns settings such as SafeSearch or TLD Allow on or off, or it blocks nothing for its groups.
+- **A DNS group only for policies** (**pfBlockerNG › DNS**, in the group) blocks only for the clients of the policies that name it. Without this switch, a group blocks for everyone.
+- **The policies have an order.** What a policy says nothing about is for the next policy of the client to decide, and at last for the DNS settings. Your own Custom Lists are stronger than TLD Allow and IDN Blocking, and these are stronger than feeds, whichever policy they are in.
+- **Policies work in pfB-DNS only.** They need the DNS service to be on, and change no firewall rule.
+
+A schedule starts and ends a policy on time, without an Update. A change of a policy applies with the next Update after its apply.
+
 ## What is included
 
 - **IP filtering:** IPv4 and IPv6 groups (`deny`, `permit`, `match`, `alias`, `exempt`), aggregated aliases, per-group direction/zone/address/port filters, and CIDR limits.
@@ -81,3 +93,4 @@ The DNS service under **Network › DNS** answers every device that uses this fi
 - **CrowdSec:** Blocks the addresses that a CrowdSec server elsewhere bans, in both directions (Andaru runs no CrowdSec server itself). Its rules stand where the Deny groups' rules stand, so the rule order under **IP › General** places them the same way, and a Permit group wins over a ban for traffic through the firewall. A ban of a single address ends its open connections, a ban of a range does not; an Exempt group or a temporary unlock does not lift it. Its blocks are written to the firewall log only when "Log what CrowdSec blocks" is on (off by default, as in pfBlockerNG); its row under **Firewall › Rules** then has **Logged packets** too.
 - **HAProxy:** The HAProxy add-on can ask pfBlockerNG about each client and refuse one that is in a Deny group or that CrowdSec bans (**IP › HAProxy**, then per frontend in the add-on's settings). The answer looks only at the addresses: it is the same for a Deny group that is limited to some ports or to one direction and for an Alias group whose aggregated alias is Deny, and a Permit group does not change it. To let such a client through, add its address to an Exempt group, which takes it out of the Deny groups at the firewall too; that does not help where the address is typed in a Custom List of the Deny group that holds no domain names, or while CrowdSec bans it. A temporary unlock lets the address through HAProxy too while it lasts, except where a continent's list, a Custom List or CrowdSec blocks it. While pfBlockerNG does not answer, HAProxy lets requests pass.
 - **Automation:** Scheduled and manual Updates, Starlark list scripts and Update hooks, failure notifications, and live entry/hit counters.
+- **Policies:** DNS blocking for each user group, with schedules.

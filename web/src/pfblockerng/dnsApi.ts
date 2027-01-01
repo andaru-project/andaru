@@ -16,6 +16,8 @@ export interface PfbDNSList extends PfbGroup {
   response?: PfbResponse;
   // Whether it leaves the most visited domains alone.
   top1m?: boolean;
+  // Whether it blocks only for the clients of the policies that name it.
+  policyOnly?: boolean;
 }
 
 // dnsFeedEntry is a feed as a new entry of a group.
