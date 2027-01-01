@@ -1441,13 +1441,7 @@ export interface Snapshot {
 }
 
 // What pfB-DNS blocks or changes with no DNS group on, for everyone or by a policy.
-export interface PfbBlocks {
-  tldAllow?: boolean;
-  idn?: string;
-  safeSearch?: boolean;
-  youtube?: string;
-  blockDoh?: boolean;
-}
+export type PfbBlocks = Partial<Pick<PfbPolicy, 'tldAllow' | 'idn' | 'safeSearch' | 'youtube' | 'blockDoh'>>;
 
 // An address alias: one host, network or range, or a group of other address aliases.
 export interface AddressAlias {

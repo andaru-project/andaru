@@ -4548,13 +4548,14 @@ export interface CatalogArgs {
   "pfb.policies.always": Record<never, never>;
   "pfb.policies.blockDoh": Record<never, never>;
   "pfb.policies.blockDoh.help": Record<never, never>;
-  "pfb.policies.blocks": { names: string | number };
   "pfb.policies.blocksNothing": Record<never, never>;
+  "pfb.policies.changedElsewhere": Record<never, never>;
   "pfb.policies.cnameValidation": Record<never, never>;
   "pfb.policies.cnameValidation.help": Record<never, never>;
   "pfb.policies.delete.text": Record<never, never>;
   "pfb.policies.delete.title": { name: string | number };
   "pfb.policies.deleted": { name: string | number };
+  "pfb.policies.dnsGroups": { names: string | number };
   "pfb.policies.dnsLists": Record<never, never>;
   "pfb.policies.dnsLists.help": Record<never, never>;
   "pfb.policies.dnsLists.none": Record<never, never>;
@@ -4602,7 +4603,6 @@ export interface CatalogArgs {
   "pfb.policies.nameRequired": Record<never, never>;
   "pfb.policies.next": Record<never, never>;
   "pfb.policies.noAaaa": Record<never, never>;
-  "pfb.policies.noAaaa.does": Record<never, never>;
   "pfb.policies.noAaaa.help": Record<never, never>;
   "pfb.policies.noUserGroups": Record<never, never>;
   "pfb.policies.noUserGroups.link": Record<never, never>;

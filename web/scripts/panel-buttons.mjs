@@ -8,12 +8,12 @@ const panels = {
   '/firewall/aliases': 'Add address alias', '/firewall/nat': 'Add port forward', '/firewall/rules': 'Add rule', '/firewall/schedules': 'Add schedule', '/firewall/zones': 'Add zone',
   '/network/virtual-ips': 'Add virtual IP', '/pfblockerng/ip': 'Add IPv4 group', '/pfblockerng/policies': 'Add policy', '/pfblockerng/users': 'Add user', '/vpn/ipsec': 'Add connection', '/vpn/openvpn': 'Add instance', '/vpn/wireguard': 'Add interface',
 };
-// Every request gets this one answer: an administrator's session, and a box with nothing on it but two zones.
+// Every request gets this one answer: an administrator's session, and a box with nothing on it but two zones and a user group.
 const answer = {
   account: { id: 'usr_a', login: 'admin', displayName: 'Administrator' }, csrfToken: 'csrf', expiresAt: '2099-01-01T00:00:00Z', idleTimeoutSeconds: 1800,
   capabilities: ['status.read', 'configuration.read', 'configuration.write', 'secrets.write', 'vpn.read'],
   state: 'saved', savedVersion: '1', version: '1', items: [], questions: [], notices: [], pointers: {},
-  value: { links: [], segments: [], zones: [{ id: 'zon_wan', name: 'WAN' }, { id: 'zon_lan', name: 'LAN' }] },
+  value: { links: [], segments: [], zones: [{ id: 'zon_wan', name: 'WAN' }, { id: 'zon_lan', name: 'LAN' }], pfblockerng: { userGroups: [{ id: 'pug_a', name: 'Children' }] } },
 };
 
 // scan runs in the page and returns what would take a tap in place of a button at the foot.

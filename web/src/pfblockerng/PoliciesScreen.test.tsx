@@ -47,13 +47,14 @@ it('shows the policies in their order, what each does, and the DNS settings last
   show();
   const [first, second, last, ...rest] = await rows();
   expect(first).toHaveTextContent('1');
-  expect(first).toHaveTextContent('School nightsNo gamesChildrenAll weekActiveBlocks with GamesYouTube strict · SafeSearch on · Block DNS over HTTPS off');
+  expect(first).toHaveTextContent('School nightsNo gamesChildrenAll weekActiveDNS groups: GamesYouTube strict · SafeSearch on · Block DNS over HTTPS off');
   expect(second).toHaveTextContent('GuestsVisitors and ChildrenAlwaysBlocks nothing');
   expect(within(first).getByRole('switch')).toBeChecked();
   expect(within(second).getByRole('switch')).not.toBeChecked();
   // The group for policies alone and the one that is off block for nobody else.
-  expect(last).toHaveTextContent('LastDNS settingsEveryoneAlwaysBlocks with Ads');
+  expect(last).toHaveTextContent('LastDNS settingsEveryoneAlwaysDNS groups: Ads');
   expect(rest).toEqual([]);
+  expect(screen.getByRole('heading', { level: 2, name: 'Policies' })).toBeInTheDocument();
   expect(screen.queryByText(/The DNS service is not on/)).not.toBeInTheDocument();
 });
 
@@ -135,7 +136,7 @@ it('adds a policy with a setting of each kind', async () => {
   await user.type(within(panel).getByRole('combobox', { name: /Allowed TLDs/ }), '.COM, org ');
   await choose(user, panel, 'IDN blocking', 'Names that can be confused');
   await user.click(within(panel).getByRole('checkbox', { name: 'Block suspicious names too' }));
-  await choose(user, panel, 'Hiding of IPv6 addresses', 'Off');
+  await choose(user, panel, 'Hide IPv6 addresses', 'Off');
   await choose(user, panel, 'Answer to a blocked name', 'No such name (NXDOMAIN)');
   await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -143,6 +144,47 @@ it('adds a policy with a setting of each kind', async () => {
     name: 'Homework', enabled: true, userGroups: ['pug_children'], schedule: 'sch_all', dnsLists: ['dnl_games'], response: 'nxdomain',
     safeSearch: true, blockDoh: false, tldAllow: true, tlds: ['com', 'org'], idn: 'confusable', idnSuspicious: true, noAaaa: false,
   }]);
+});
+
+it('says that somebody else changed the policies, and shows what is saved', async () => {
+  const user = userEvent.setup();
+  let items = [school, guests];
+  show({ [policies]: () => jsonResponse(200, list(...items)), [`PUT ${policies}/order`]: () => { items = [guests]; return jsonResponse(412, { error: { code: 'VERSION_CONFLICT', message: 'Stale.' } }); } });
+  await user.click(await screen.findByRole('button', { name: 'Move the policy Guests up' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed the policies meanwhile. The list shows what is saved now. Make the change again.');
+  await waitFor(() => expect(screen.queryByText('School nights')).not.toBeInTheDocument());
+});
+
+it('takes a new number of domains, and leaves wildcard blocking to the DNS settings', async () => {
+  const user = userEvent.setup();
+  const stored = { ...school, top1m: true, top1mCount: 500, top1mTlds: ['com'], wildcard: true, wildcardExclusions: ['example.org'], cnameValidation: true };
+  const { fetch, onSaved } = show({ [policies]: list(stored), [`PUT ${policies}/pol_school`]: ok });
+  const panel = await edit(user, 'School nights');
+  const count = within(panel).getByRole('textbox', { name: 'Number of domains' });
+  await user.clear(count);
+  expect(count).toHaveValue('');
+  await user.type(count, '250');
+  // No later policy decides on the DNS groups of this one.
+  await user.click(within(panel).getByRole('combobox', { name: 'Wildcard blocking' }));
+  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['As in the DNS settings', 'On', 'Off']);
+  await user.click(screen.getByRole('option', { name: 'As in the DNS settings' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  const { id: _id, wildcard, wildcardExclusions, ...rest } = stored;
+  void [_id, wildcard, wildcardExclusions];
+  expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ ...rest, top1mCount: 250 }]);
+});
+
+it('saves a policy with every setting as it was', async () => {
+  const user = userEvent.setup();
+  const stored = { ...school, response: 'nodata', wildcard: true, wildcardExclusions: ['example.org'], tldAllow: true, tlds: ['com'], top1m: true, top1mCount: 500, top1mTlds: ['org'], idn: 'confusable', idnMalicious: false, idnSuspicious: true, cnameValidation: false, blockDoh: true, dohServers: ['dns.google'], noAaaa: false };
+  const { fetch, onSaved } = show({ [policies]: list(stored), [`PUT ${policies}/pol_school`]: ok });
+  const panel = await edit(user, 'School nights');
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  const { id: _id, ...value } = stored;
+  void _id;
+  expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([value]);
 });
 
 it('takes the settings out of a policy that blocks nothing', async () => {
@@ -171,14 +213,13 @@ it('leaves out what belongs to a setting that is not on, and a setting for the n
   expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ name: 'School nights', description: 'No games', enabled: true, userGroups: ['pug_children'], dnsLists: ['dnl_games'], youtube: 'strict', blockDoh: false, top1m: false }]);
 });
 
-it('shows a refusal beside its field, also of one under More settings', async () => {
+it('shows a refusal beside its field', async () => {
   const user = userEvent.setup();
-  show({ [`PUT ${policies}/pol_school`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/dnsLists/0', message: 'The DNS group Games is off.' }, { path: '/response', message: 'Not that one.' }] } }) });
+  show({ [`PUT ${policies}/pol_school`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/dnsLists/0', message: 'The DNS group Games is off.' }, { path: '/dohServers/1', message: 'Not a name.' }] } }), [policies]: list({ ...school, blockDoh: true, dohServers: ['dns.google', 'x_y'] }) });
   const panel = await edit(user, 'School nights');
-  expect(within(panel).queryByRole('combobox', { name: 'Answer to a blocked name' })).not.toBeInTheDocument();
   await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
   await waitFor(() => expect(within(panel).getByRole('combobox', { name: 'DNS groups' })).toHaveAccessibleDescription(/The DNS group Games is off\./));
-  expect(within(panel).getByRole('combobox', { name: 'Answer to a blocked name' })).toHaveAccessibleDescription(/Not that one\./);
+  expect(within(panel).getByRole('combobox', { name: 'Servers to block' })).toHaveAccessibleDescription(/x_y: Not a name\./);
 });
 
 it('deletes a policy', async () => {
