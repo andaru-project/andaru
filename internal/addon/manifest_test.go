@@ -750,6 +750,10 @@ func TestPfBlockerNGAccess(t *testing.T) {
 	if m.PfBlockerNGAccess == nil || len(m.PfBlockerNGAccess.Reasons) != 1 || m.PfBlockerNGAccess.Reasons[0] != (Text{Literal: "Refuses listed clients."}) {
 		t.Fatalf("pfblockerngAccess = %+v", m.PfBlockerNGAccess)
 	}
+	// Any range that leaves API 1.0.0 out will do.
+	if _, err := ParseManifest([]byte(strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `">=1.1.0 <2.0.0"`, `">1.0.0"`, 1))); err != nil {
+		t.Fatalf("with the range >1.0.0: %v", err)
+	}
 	if _, err := ParseManifest([]byte(withJournalAccess(withPfbAccess(rootlessManifest(), `"Asks."`), `"Logs."`))); err != nil {
 		t.Fatalf("with journalAccess too: %v", err)
 	}

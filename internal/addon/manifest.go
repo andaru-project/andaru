@@ -914,7 +914,7 @@ func checkCompatibility(top map[string]json.RawMessage) error {
 }
 
 // extensionAPI is the version of andaru.extension-api this Andaru has. 1.1.0 added pfblockerngAccess. A new manifest
-// key raises it, and Validate refuses the key with a range that an older version meets: an Andaru that does not know
+// key raises it, and validation refuses the key with a range that an older version meets: an Andaru that does not know
 // a key refuses the whole catalog, unless the entry's range leaves that Andaru out.
 var extensionAPI = [3]int{1, 1, 0}
 
