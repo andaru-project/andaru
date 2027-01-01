@@ -876,6 +876,16 @@ because it runs HAProxy in a chroot that it gives no way to put a socket into. p
   connect is there already; it names the engine's domain, so it fits if Core runs in the same one.
 - HAProxy names it as `unix@<path>` in the backend of its SPOE filter. The add-on needs no `hostAccess` port for it.
 
+As built (andaru#1108): the socket is `/run/pfblockerng-spoa/spoa.sock`, its group `pfb-spoa`, the manifest key
+`pfblockerngAccess` with reasons, and the folder is at `/run/andaru/pfblockerng-spoa` in the container, read-only. The
+folder is tmpfiles.d's and not a runtime directory of Core's unit, which systemd would remove under the container when
+Core stops. One switch, `pfblockerng.ipSettings.haproxy`, has Core answer from the Deny lists (`spoa.enabled`) and from
+CrowdSec (`crowdsec.spoa`), as pfBlockerNG's one switch on pfSense does. Core follows it at once, so it is not part of
+the revision that starts an Update. While Core does not answer, HAProxy lets requests pass, as pfBlockerNG's own snippets
+do without AppSec's failure action `deny`. A trial with the real Core, its nft Outpost and the add-on's HAProxy image had
+a listed client and a client banned by CrowdSec refused with 403, another one served, every request served while Core was
+stopped, and the listed client refused again once Core was back, through the same mounted folder.
+
 ## Schedules and group policies
 
 pfBlockerNG is getting Users, User Groups and DNS policies per client, which can follow a Schedule of the platform
