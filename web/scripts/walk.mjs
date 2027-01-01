@@ -313,6 +313,7 @@ try {
   if (await menu('pfBlockerNG', 'General')) await step('menu: pfBlockerNG > General', '/pfblockerng/general');
   const pfblockerng = await menu('pfBlockerNG', 'IP');
   if (pfblockerng) await step('menu: pfBlockerNG > IP', '/pfblockerng/ip');
+  if (await menu('pfBlockerNG', 'Users')) await step('menu: pfBlockerNG > Users', '/pfblockerng/users');
   const netplane = await menu('Network', 'Devices');
   if (netplane) await step('menu: Network > Devices (Netplane)', '/network/devices');
   if (await menu('Network', 'Topology')) await step('menu: Network > Topology (Netplane)', '/network/topology');

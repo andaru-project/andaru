@@ -2,7 +2,7 @@ import { filenameFromDisposition } from './download';
 import { addonTexts, engineText, type EngineParam, locale, localized, t } from './i18n';
 import type { PfbCatalog } from './pfbCatalog';
 import type { PfbCountry } from './pfbCountries';
-import type { PfbCredentials, PfbCredentialsWrite, PfbFeed, PfbForced, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks } from './pfblockerng';
+import type { PfbCredentials, PfbCredentialsWrite, PfbFeed, PfbForced, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks, PfbUser, PfbUserGroup } from './pfblockerng';
 import type {
   AcmeAccount,
   AcmeAccountWrite,
@@ -714,6 +714,37 @@ export class ApiClient {
   savePfbList(list: Omit<PfbIPList, 'id'>, saved?: SavedObject<PfbIPList>, added: PfbFeed[] = []): Promise<unknown> {
     if (added.length === 0) return this.save('/api/v1/config/pfblockerng/ipLists', list, saved);
     return this.applyConfigChanges([...added.map((feed): ConfigBatchOperation => ({ op: 'create', collection: 'pfblockerng.ipFeeds', value: { ...feed } })), pfbListOperation(list, saved)]);
+  }
+
+  pfbUsers() {
+    return this.request<SavedList<PfbUser>>('/api/v1/config/pfblockerng/users');
+  }
+
+  // savePfbUser saves a user with the groups that take or leave it, all or nothing.
+  savePfbUser(user: Omit<PfbUser, 'id'>, saved: SavedObject<PfbUser> | undefined, groups: Array<{ saved: SavedObject<PfbUserGroup>; member: boolean }>) {
+    const localId = 'user';
+    const own = saved?.value.id ?? `@${localId}`;
+    return this.applyConfigChanges([
+      saved ? { op: 'replace', collection: 'pfblockerng.users', id: saved.value.id, expectedVersion: saved.version, value: { ...user } } : { op: 'create', collection: 'pfblockerng.users', localId, value: { ...user } },
+      ...groups.map(({ saved: { version, value: { id, ...group } }, member }): ConfigBatchOperation => (
+        { op: 'replace', collection: 'pfblockerng.userGroups', id, expectedVersion: version, value: { ...group, users: [...(group.users ?? []).filter((other) => other !== own), ...(member ? [own] : [])] } })),
+    ]);
+  }
+
+  deletePfbUser(id: string, version: string) {
+    return this.request(`/api/v1/config/pfblockerng/users/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }, true);
+  }
+
+  pfbUserGroups() {
+    return this.request<SavedList<PfbUserGroup>>('/api/v1/config/pfblockerng/userGroups');
+  }
+
+  savePfbUserGroup(group: Omit<PfbUserGroup, 'id'>, saved?: SavedObject<PfbUserGroup>) {
+    return this.save('/api/v1/config/pfblockerng/userGroups', group, saved);
+  }
+
+  deletePfbUserGroup(id: string, version: string) {
+    return this.request(`/api/v1/config/pfblockerng/userGroups/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }, true);
   }
 
   pfbFeeds() {

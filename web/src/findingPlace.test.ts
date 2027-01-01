@@ -12,7 +12,7 @@ const saved = {
   virtualAddresses: [{ id: 'vip_a', name: 'Shop', address: '192.0.2.7' }],
   vpn: { wireguard: [{ id: 'wg_a', name: 'Road', peers: [{ id: 'peer_a', name: 'Phone' }] }] },
   nat: { portForwards: [{ id: 'nat_a', name: 'Web' }] },
-  pfblockerng: { ipLists: [{ id: 'l4', name: 'Bad', family: 'ipv4' }, { id: 'l6', name: 'Bad', family: 'ipv6' }], ipFeeds: [{ id: 'f6', name: 'Feed', family: 'ipv6' }] },
+  pfblockerng: { ipLists: [{ id: 'l4', name: 'Bad', family: 'ipv4' }, { id: 'l6', name: 'Bad', family: 'ipv6' }], ipFeeds: [{ id: 'f6', name: 'Feed', family: 'ipv6' }], users: [{ id: 'u1', name: 'Emma' }], userGroups: [{ id: 'g1', name: 'Children' }] },
   addons: [{ id: 'org.andaru.adguard-home', settings: { rows: [{ name: 'typed by the user' }] } }],
 };
 const all = ['configuration.read', 'status.read', 'addons.read', 'users.read'];
@@ -42,6 +42,8 @@ it.each([
   ['/pfblockerng/ipLists/1/name', 'pfBlockerNG › IP › Bad', '/pfblockerng/ip?family=ipv6'],
   ['/pfblockerng/ipFeeds/0/credential', 'pfBlockerNG › Feeds › Feed', '/pfblockerng/feeds?family=ipv6'],
   ['/pfblockerng/scripts/0/content', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=general'],
+  ['/pfblockerng/users/0/identifiers/0', 'pfBlockerNG › Users › Emma', '/pfblockerng/users'],
+  ['/pfblockerng/userGroups/0/networks/0', 'pfBlockerNG › Users › Children', '/pfblockerng/users'],
   ['/pfblockerng/credentials/0', 'pfBlockerNG › Feeds', '/pfblockerng/feeds?tab=credentials'],
   ['/pfblockerng', 'pfBlockerNG › General', '/pfblockerng/general'],
   ['/vpn/ipsec/0/caId', 'VPN › IPsec', '/vpn/ipsec'],
@@ -68,7 +70,7 @@ it('says nothing for what no page has, and links to no page that the account can
   expect(at('')).toBeUndefined();
   expect(at('nftables.service')).toBeUndefined();
   expect(at('/constructor/0')).toBeUndefined();
-  for (const path of ['hooks/0/content', 'dnsLists/0', 'dnsFeeds/0/text', 'dnsSettings', 'dnsSettings/tlds', 'users/0', 'userGroups/0/networks/0', 'policies/0']) expect(at(`/pfblockerng/${path}`)).toBeUndefined();
+  for (const path of ['hooks/0/content', 'dnsLists/0', 'dnsFeeds/0/text', 'dnsSettings', 'dnsSettings/tlds', 'policies/0']) expect(at(`/pfblockerng/${path}`)).toBeUndefined();
   for (const [path, text] of [['/links/0', 'Network › Interfaces › WAN'], ['/segments/0', 'Network › Interfaces › WAN'], ['/management/ssh', 'Network › Interfaces'], ['/addons/0', 'System › Add-ons › org.andaru.adguard-home']]) {
     expect(at(path, 'X', saved, ['configuration.read'])).toEqual({ text, to: undefined });
   }
