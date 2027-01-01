@@ -47,7 +47,7 @@ export function PfbUsersScreen({ api, session, onSaved, onSessionLost }: PfbUser
 
   return (
     <Stack>
-      <div><Title order={2}>{t('page.pfblockerng.users')}</Title><Text c="dimmed">{t('pfb.users.intro')}</Text></div>
+      <div><Title order={2}>{t('pfb.users.title')}</Title><Text c="dimmed">{t('pfb.users.intro')}</Text></div>
       {notice && <Alert color="green" role="status" withCloseButton closeButtonLabel={t('common.close')} onClose={() => setNotice('')}>{notice}</Alert>}
       {failure && <Alert color="red" role="alert" title={t('common.notSaved')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setFailure('')}>{failure}</Alert>}
       <Loaded resource={resource} what={t('pfb.users.what')}>

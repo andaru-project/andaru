@@ -37,6 +37,7 @@ const refusal = (...details: object[]) => () => jsonResponse(422, { error: { cod
 
 it('shows each user with its addresses and groups, and each group with its members and policies', async () => {
   show();
+  expect(screen.getByRole('heading', { level: 2, name: 'Users' })).toBeInTheDocument();
   expect(await row('Users', 'Emma')).toHaveTextContent('Phone and tablet02:00:00:aa:bb:01, 192.0.2.10Children');
   expect(await row('Users', 'Noah')).toHaveTextContent('no group');
   expect(await row('User groups', 'Children')).toHaveTextContent('ChildrenSchoolEmma, Tablets, and 10.5.0.0/24Homework');
@@ -162,7 +163,7 @@ it('deletes only what nothing uses, and says what does', async () => {
   const { fetch, onSaved } = show({ [`DELETE ${users}/pus_noah`]: () => new Response(null, { status: 204 }) });
   await user.click(await screen.findByRole('button', { name: 'Delete the user Emma' }));
   let panel = await screen.findByRole('dialog', { name: 'Cannot delete Emma' });
-  expect(panel).toHaveTextContent('The user group Children has this user. Remove Emma from that group first.');
+  expect(panel).toHaveTextContent('Emma is in the user group Children. Remove Emma from that group first.');
   expect(within(panel).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   await user.keyboard('{Escape}');
   await user.click(screen.getByRole('button', { name: 'Delete the user group Children' }));
@@ -222,7 +223,7 @@ it('says what uses a group once the engine refused to delete it', async () => {
   });
   await user.click(await screen.findByRole('button', { name: 'Delete the user Noah' }));
   await user.click(within(await screen.findByRole('dialog', { name: 'Delete Noah?' })).getByRole('button', { name: 'Delete' }));
-  expect(await screen.findByRole('dialog', { name: 'Cannot delete Noah' })).toHaveTextContent('The user group Guests has this user. Remove Noah from that group first.');
+  expect(await screen.findByRole('dialog', { name: 'Cannot delete Noah' })).toHaveTextContent('Noah is in the user group Guests. Remove Noah from that group first.');
   expect(sent(fetch, 'DELETE')).toHaveLength(1);
 });
 
