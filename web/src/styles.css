@@ -337,10 +337,6 @@ body {
   width: 100%;
 }
 
-.weekdays .mantine-Chip-iconWrapper {
-  display: none;
-}
-
 /* A state is a word or two, and so is what a rule names: they are never cut short to fit a column. */
 .data-table td[data-column="state"] .mantine-Badge-root,
 .data-table td[data-column="kind"] .mantine-Badge-root,

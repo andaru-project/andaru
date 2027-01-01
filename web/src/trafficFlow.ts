@@ -467,12 +467,11 @@ function evaluateFilter(params: {
   linksById: Map<string, SavedLink>;
   addressesById: Map<string, Partial<AddressAlias> & { id: string; name: string }>;
   portsById: Map<string, Partial<PortAlias> & { id: string; name: string }>;
-  now: Date;
   warnings: string[];
 }): FilterDecision {
   const {
     chain, hasManagement, probe, srcIp, srcPort, effectiveDstIp, effectiveDstPort, icmpType,
-    ingressSegment, egressZoneId, matchedPortForward, snapshot, linksById, addressesById, portsById, now, warnings,
+    ingressSegment, egressZoneId, matchedPortForward, snapshot, linksById, addressesById, portsById, warnings,
   } = params;
 
   if (!hasManagement) {
@@ -614,8 +613,10 @@ function evaluateFilter(params: {
     const schedule = snapshot.schedules?.find((item) => item.id === rule.schedule);
     if (schedule) {
       const args = { number: i + 1, name: rule.name, schedule: schedule.name };
-      const active = scheduleActive(schedule.ranges, snapshot.clock?.timeZone ?? 'UTC', now);
-      warnings.push(t(active ? 'traffic.warning.scheduleActive' : 'traffic.warning.scheduleOver', args));
+      const zone = snapshot.clock?.timeZone ?? 'UTC';
+      const active = scheduleActive(schedule.ranges, zone, new Date());
+      if (active === undefined) warnings.push(t('traffic.warning.scheduleUnknown', { ...args, zone }));
+      else warnings.push(t(active ? 'traffic.warning.scheduleActive' : 'traffic.warning.scheduleOver', args));
       if (!active) continue;
     }
 
@@ -651,7 +652,7 @@ export function simulateTrafficFlow(
   probe: TrafficProbe,
   snapshot: Snapshot['value'],
   liveLinks: LinkStatus[] = [],
-  options: { now?: Date; evaluatingSavedDiffersFromLive?: boolean; liveLeases6?: Lease6[]; livePrefixes?: PrefixView; liveStatusVersionMismatch?: boolean } = {},
+  options: { evaluatingSavedDiffersFromLive?: boolean; liveLeases6?: Lease6[]; livePrefixes?: PrefixView; liveStatusVersionMismatch?: boolean } = {},
 ): TrafficSimulation {
   const srcIp = parseIp(probe.srcIp)!;
   const origDstIp = parseIp(probe.dstIp)!;
@@ -1303,7 +1304,6 @@ export function simulateTrafficFlow(
 
   // Stage 4: Firewall filter (input or forward chain)
   const filter = evaluateFilter({
-    now: options.now ?? new Date(),
     warnings,
     chain,
     hasManagement,
