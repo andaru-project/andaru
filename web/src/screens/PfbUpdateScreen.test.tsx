@@ -350,7 +350,7 @@ describe('PfbUpdateScreen', () => {
   it.each([
     ['UPDATE_RUNS', 'api.pfblockerng.runs', 'An Update is running already.'],
     ['APPLY_PENDING', 'api.pfblockerng.pending', /^An apply is in progress or waiting for confirmation\./],
-    ['PFBLOCKERNG_OFF', 'api.pfblockerng.off', 'No group is in effect, nor a DNS setting that blocks by itself. Turn one on and apply it first.'],
+    ['PFBLOCKERNG_OFF', 'api.pfblockerng.off', 'No group is in effect, nor a DNS setting that works without one, such as SafeSearch. Turn one on and apply it first.'],
   ])('explains a refused Update: %s', async (code, key, text) => {
     fetchRoutes({
       '/api/v1/pfblockerng/status': status,
@@ -378,7 +378,7 @@ describe('PfbUpdateScreen', () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': off });
     renderUpdate(['status.read']);
     expect(await screen.findByText('No group is in effect')).toBeInTheDocument();
-    expect(screen.getByText('Updates run only while a group, or a DNS setting that blocks by itself, is on in the running configuration.')).toBeInTheDocument();
+    expect(screen.getByText('Updates run only while a group, or a DNS setting that works without one, such as SafeSearch, is on in the running configuration.')).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
     expect(screen.queryByText(/scheduled feed updates/i)).toBeNull();

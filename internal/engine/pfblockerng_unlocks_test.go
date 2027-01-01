@@ -155,7 +155,7 @@ func TestPfbUnlockRefused(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	b.set = pfblockerng.FileState{Revision: 1} // of the DNS service only
-	refused(`{"address":"192.0.2.1","duration":"5m"}`, 409, "PFBLOCKERNG_OFF", "")
+	refused(`{"address":"192.0.2.1","duration":"5m"}`, 409, "PFBLOCKERNG_OFF", "No IP group is in effect")
 	if w := call("GET", pfbUnlocksPath, ""); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"enabled":false,"queued":false,"unlocks":[]}` {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}

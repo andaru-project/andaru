@@ -878,7 +878,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
   failure of what the lists share; one line takes the rest when they are more than a notification holds. The engine reads
   Core's `GetUpdateFailures` at each look, at most a minute apart, since country data gets old with no Update, and `GET /api/v1/pfblockerng/status` shows them too, with
   since when. A list keeps what it had where a failure says nothing else; the reasons that mean otherwise say so (some
-  AS numbers resolved, a name taken, a set the firewall may not have taken). Each of Core's codes for an
+  AS numbers resolved, a name taken, a set the firewall may not have taken). Each of Core's codes for a
   list has a text, and codes that mean the same to a person share one (`failures` in
   `internal/pfblockerng/failures.go`). The reason holds no URL, no header and no text of Core's or a server's, neither in
   the message nor in its arguments, because a feed's URL can hold a key: of Core's params only `status`, `kind`, `lines`

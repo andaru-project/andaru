@@ -96,7 +96,7 @@ var failures = func() map[string]*msg.Error {
 		"cancelled":                                                           msg.New(failedStopped),
 		"download_too_large local_too_large rsync_too_large xlsx_too_many_addresses": msg.New(failedTooLarge),
 		"ip_parse_failed":       msg.New(failedUnreadable),
-		"dnsbl_parse_failed":    msg.New(failedNames),
+		"dnsbl_parse_failed":    msg.New(failedFiles), // what cannot be read in a list of domains ends it with no_usable_entry
 		"dnsbl_snapshot_failed": msg.New(failedDNSLists),
 		"feed_waits_for_ram":    msg.New(failedMemory),
 		"regex_cap_exceeded":    msg.New(failedRegex),
@@ -194,10 +194,6 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 		}
 		return msg.New(failedTop1M)
 	}
-	unreadable := msg.New(failedUnreadable)
-	if strings.HasPrefix(resource, "feed/"+familyDNS+":") {
-		unreadable = msg.New(failedNames)
-	}
 	switch code {
 	case "http_status":
 		if answered {
@@ -206,7 +202,7 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 		return msg.New(failedDownload)
 	case "converter_script_needed":
 		kind, _ := params["kind"].(string)
-		if slices.Contains([]string{"html", "xml", "json"}, kind) {
+		if slices.Contains([]string{"csv", "html", "xml", "json"}, kind) {
 			return msg.New(failedScriptWanted).With(map[string]any{"kind": strings.ToUpper(kind)})
 		}
 	case "no_usable_entry":
@@ -214,7 +210,10 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 		skipped, read, absent := number("skipped")
 		switch {
 		case !ok || lines == 0 || !read && !absent || skipped > lines:
-			return unreadable
+			if strings.HasPrefix(resource, "feed/"+familyDNS+":") {
+				return msg.New(failedNames)
+			}
+			return msg.New(failedUnreadable)
 		case skipped > 0:
 			return msg.New(failedNoEntryCheck).With(map[string]any{"count": lines, "skipped": skipped})
 		}
@@ -284,8 +283,11 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 		}
 	}
 	for _, l := range s.DNSLists {
+		if !l.Enabled {
+			continue
+		}
 		for _, e := range l.Entries {
-			if i := slices.IndexFunc(s.DNSFeeds, func(f Feed) bool { return f.ID == e.Ref }); l.Enabled && e.Enabled && i >= 0 {
+			if i := slices.IndexFunc(s.DNSFeeds, func(f Feed) bool { return f.ID == e.Ref }); e.Enabled && i >= 0 {
 				f := &s.DNSFeeds[i]
 				lists["feed/"+f.CoreID()] = ListFailure{Kind: FailedFeed, ID: f.ID, Name: f.Name, Family: StatusFamilyDNS}
 			}
@@ -294,8 +296,12 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 	var out []ListFailure
 	for _, f := range failures {
 		names := strings.HasPrefix(f.resource, "dnsbl/") || f.resource == top1mDownload
-		if names && !s.blocksNames() {
+		top1m := f.resource == top1mDownload || f.resource == top1mList
+		if names && !s.blocksNames() || top1m && !s.DNSSettings.Top1M {
 			continue // of what was on before
+		}
+		if f.resource == top1mList && slices.ContainsFunc(failures, func(o Failure) bool { return o.resource == top1mDownload }) {
+			continue // it only follows from the download
 		}
 		of, ok := lists[f.resource]
 		if kind, _, _ := strings.Cut(f.resource, "/"); !ok && f.resource != "ip-set/feeds" && slices.Contains([]string{"feed", "ip-aggregate", "ip-set"}, kind) {

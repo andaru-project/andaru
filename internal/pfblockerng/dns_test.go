@@ -264,6 +264,19 @@ func TestDNSFeedCredentialsAndScripts(t *testing.T) {
 	}
 }
 
+// What failed of TOP1M is one failure, and none once TOP1M is off.
+func TestTop1MFailures(t *testing.T) {
+	s := read(t)
+	s.DNSLists = []DNSList{{Enabled: true}}
+	failures := []Failure{{"dnsbl/top1m", 1, msg.New(failedTop1M)}, {"extra/top1m", 1, msg.New(failedTop1MStatus)}}
+	for on, want := range map[bool]int{true: 1, false: 0} {
+		s.DNSSettings.Top1M = on
+		if failed := s.Failed(failures); len(failed) != want || want == 1 && failed[0].Reason.Key != failedTop1MStatus {
+			t.Errorf("%v: %+v", on, failed)
+		}
+	}
+}
+
 // What failed of the DNS lists is not shown once none is on and no setting blocks by itself.
 func TestDNSFailuresOfWhatWasOn(t *testing.T) {
 	s := read(t)

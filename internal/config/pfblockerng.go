@@ -542,6 +542,9 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		f := &s.DNSFeeds[i]
 		p := fmt.Sprintf("/pfblockerng/dnsFeeds/%d", i)
 		unique(p, f.identity, f.Name)
+		if feeds[f.ID] != nil { // the status names a feed by its ID alone
+			bad(p+"/id", msg.New(fieldIDDuplicate))
+		}
 		dnsFeeds[f.ID] = true
 		validatePfbFeed(p, f, "dnsbl_pre_", scripts, sets, bad)
 	}
