@@ -192,6 +192,9 @@ ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
 }
 
 ### /run/pfblockerng/settings.json 0640 owner=root:pfb-core secret=true sources=/dns
+### /run/pfblockerng/zoneinfo 0640 owner=root:pfb-core secret=false sources=/clock
+UTC
+
 ### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0
 [Match]
 PermanentMACAddress=52:54:00:aa:bb:01

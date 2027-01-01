@@ -247,7 +247,7 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 	if err != nil {
 		return err
 	}
-	if err := r.place(held, named); err != nil {
+	if err := r.place(held, r.withZone(named)); err != nil {
 		return err
 	}
 	return r.settle(ctx, held, target, recreateWG, reordered)

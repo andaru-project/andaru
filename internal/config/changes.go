@@ -308,6 +308,7 @@ var (
 		CollectionOneToOneNAT,
 		CollectionPfBlockerNGIPLists,
 		CollectionPfBlockerNGDNSLists,
+		CollectionPfBlockerNGPolicies,
 		CollectionPfBlockerNGHooks,
 	}
 	singletons = []Collection{
@@ -348,6 +349,8 @@ var (
 		CollectionDDNS,
 		CollectionPfBlockerNGIPFeeds,
 		CollectionPfBlockerNGDNSFeeds,
+		CollectionPfBlockerNGUsers,
+		CollectionPfBlockerNGUserGroups,
 		CollectionPfBlockerNGScripts,
 		CollectionPfBlockerNGCredentials,
 		CollectionNetplaneDevices,
@@ -405,6 +408,9 @@ var idPrefixes = map[Collection]string{
 	CollectionDDNS:                   "ddn",
 	CollectionPfBlockerNGIPLists:     "ipl",
 	CollectionPfBlockerNGDNSLists:    "dnl",
+	CollectionPfBlockerNGUsers:       "pus",
+	CollectionPfBlockerNGUserGroups:  "pug",
+	CollectionPfBlockerNGPolicies:    "pol",
 	CollectionPfBlockerNGScripts:     "lsc",
 	CollectionPfBlockerNGHooks:       "hok",
 	CollectionPfBlockerNGCredentials: "fcr",
@@ -557,6 +563,15 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	for i := range d.PfBlockerNG.DNSLists {
 		m[objectKey{CollectionPfBlockerNGDNSLists, d.PfBlockerNG.DNSLists[i].ID}] = &d.PfBlockerNG.DNSLists[i]
+	}
+	for i := range d.PfBlockerNG.Users {
+		m[objectKey{CollectionPfBlockerNGUsers, d.PfBlockerNG.Users[i].ID}] = &d.PfBlockerNG.Users[i]
+	}
+	for i := range d.PfBlockerNG.UserGroups {
+		m[objectKey{CollectionPfBlockerNGUserGroups, d.PfBlockerNG.UserGroups[i].ID}] = &d.PfBlockerNG.UserGroups[i]
+	}
+	for i := range d.PfBlockerNG.Policies {
+		m[objectKey{CollectionPfBlockerNGPolicies, d.PfBlockerNG.Policies[i].ID}] = &d.PfBlockerNG.Policies[i]
 	}
 	for i := range d.PfBlockerNG.Scripts {
 		m[objectKey{CollectionPfBlockerNGScripts, d.PfBlockerNG.Scripts[i].ID}] = &d.PfBlockerNG.Scripts[i]
@@ -1079,6 +1094,12 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	if d.PfBlockerNG.DNSFeeds, e = rewrite(d.PfBlockerNG.DNSFeeds, CollectionPfBlockerNGDNSFeeds, writes, deleted, createKeys, func(x pfbFeed) string { return x.ID }); e != nil {
 		return empty, e
 	}
+	if d.PfBlockerNG.Users, e = rewrite(d.PfBlockerNG.Users, CollectionPfBlockerNGUsers, writes, deleted, createKeys, func(x pfbUser) string { return x.ID }); e != nil {
+		return empty, e
+	}
+	if d.PfBlockerNG.UserGroups, e = rewrite(d.PfBlockerNG.UserGroups, CollectionPfBlockerNGUserGroups, writes, deleted, createKeys, func(x pfbUserGroup) string { return x.ID }); e != nil {
+		return empty, e
+	}
 	if d.PfBlockerNG.Scripts, e = rewrite(d.PfBlockerNG.Scripts, CollectionPfBlockerNGScripts, writes, deleted, createKeys, func(x pfbScript) string { return x.ID }); e != nil {
 		return empty, e
 	}
@@ -1135,6 +1156,8 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			f = rewriteOrdered(&d.PfBlockerNG.IPLists, col, func(x pfbIPList) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
 		case CollectionPfBlockerNGDNSLists:
 			f = rewriteOrdered(&d.PfBlockerNG.DNSLists, col, func(x pfbDNSList) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
+		case CollectionPfBlockerNGPolicies:
+			f = rewriteOrdered(&d.PfBlockerNG.Policies, col, func(x pfbPolicy) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
 		case CollectionPfBlockerNGHooks:
 			f = rewriteOrdered(&d.PfBlockerNG.Hooks, col, func(x pfbHook) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
 		}
@@ -1546,6 +1569,13 @@ func resolveReferences(v map[string]any, col Collection, labels map[string]strin
 				}
 			}
 		}
+	case CollectionPfBlockerNGUserGroups:
+		resolveAll(v, "users")
+		resolveAll(v, "aliases")
+	case CollectionPfBlockerNGPolicies:
+		resolveAll(v, "userGroups")
+		resolveAll(v, "dnsLists")
+		resolve(v, "schedule")
 	case CollectionPfBlockerNGIPFeeds, CollectionPfBlockerNGDNSFeeds:
 		resolve(v, "credential")
 		resolve(v, "script")
@@ -1682,6 +1712,12 @@ func owner(d *declaration, path string) (objectKey, string) {
 		id = d.PfBlockerNG.DNSFeeds[n].ID
 	case col == CollectionPfBlockerNGDNSLists && n < len(d.PfBlockerNG.DNSLists):
 		id = d.PfBlockerNG.DNSLists[n].ID
+	case col == CollectionPfBlockerNGUsers && n < len(d.PfBlockerNG.Users):
+		id = d.PfBlockerNG.Users[n].ID
+	case col == CollectionPfBlockerNGUserGroups && n < len(d.PfBlockerNG.UserGroups):
+		id = d.PfBlockerNG.UserGroups[n].ID
+	case col == CollectionPfBlockerNGPolicies && n < len(d.PfBlockerNG.Policies):
+		id = d.PfBlockerNG.Policies[n].ID
 	case col == CollectionPfBlockerNGScripts && n < len(d.PfBlockerNG.Scripts):
 		id = d.PfBlockerNG.Scripts[n].ID
 	case col == CollectionPfBlockerNGHooks && n < len(d.PfBlockerNG.Hooks):
@@ -1889,6 +1925,11 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 					if detail.Key == string(pfblockerngFeedUnknown) {
 						m = msg.New(pfblockerngUsedByList).With(map[string]any{"list": x.Name})
 					}
+				case *pfbUserGroup:
+					m = msg.New(pfblockerngUsedByUserGroup).With(map[string]any{"group": x.Name})
+				case *pfbPolicy:
+					keep = detail.Key == string(pfblockerngPolicyGroupEmpty) || detail.Key == string(pfblockerngPolicyListOff) // they name the policy
+					m = msg.New(pfblockerngUsedByPolicy).With(map[string]any{"policy": x.Name})
 				case *pfbFeed:
 					if detail.Key == string(pfblockerngCredentialUnknown) || detail.Key == string(pfblockerngScriptUnknown) {
 						m = msg.New(pfblockerngUsedByFeed).With(map[string]any{"feed": x.Name})

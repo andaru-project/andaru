@@ -103,8 +103,8 @@ func (b *coreBox) ip(args ...string) {
 	}
 }
 
-// start has Core run on the box's generation.
-func (b *coreBox) start() {
+// start has Core run on the box's generation, with more arguments.
+func (b *coreBox) start(more ...string) {
 	b.t.Helper()
 	writeFile(b.t, b.net.root+"/etc/group", "root:x:0:\npfb-core:x:195:\n")
 	files := map[string]string{"50-andaru-eth0.network": uplinkDHCP, pfblockerng.PlatformFile: b.document, pfblockerng.SettingsFile: b.settings}
@@ -120,7 +120,7 @@ func (b *coreBox) start() {
 		return run(ctx, name, args...)
 	}
 	var log bytes.Buffer
-	stop := startCore(b.t, os.Getenv("PFB_CORE"), b.net.root, &log)
+	stop := startCore(b.t, os.Getenv("PFB_CORE"), b.net.root, &log, more...)
 	b.t.Cleanup(func() {
 		stop() // it writes to log until it ended
 		if b.t.Failed() {
@@ -261,6 +261,57 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	}
 	writeFile(t, b.net.root+pfblockerng.SettingsFile, settings)
 	ready(tell())
+}
+
+// TestRealCoreFollowsPolicies has a real Core block names for some clients only, as the policies say: by an alias and a user, while
+// a Schedule is active, and by a list that no one else has.
+func TestRealCoreFollowsPolicies(t *testing.T) {
+	const member, sleeper, free = "192.0.2.50", "192.0.2.51", "192.0.2.52"
+	b := newCoreBox(t, "dhcp6", pfblockerng.DNSRecursive)
+	for _, a := range []string{coreListener4, member, sleeper, free} {
+		b.ip("address", "add", a+"/24", "dev", "lan")
+	}
+	standInUnbound(t)
+	s, err := pfblockerng.Read([]byte(`{"pfblockerng":{
+		"dnsFeeds":[{"id":"00000000-0000-4000-8000-000000000001","name":"Typed","kind":"custom","content":"domains","text":"games.example\n"}],
+		"dnsLists":[{"id":"dnl_1","name":"Games","enabled":true,"policyOnly":true,"entries":[{"kind":"feed","ref":"00000000-0000-4000-8000-000000000001","enabled":true,"action":"deny"}]}],
+		"users":[{"id":"pus_1","name":"Ana","identifiers":["` + sleeper + `"]}],
+		"userGroups":[{"id":"pug_1","name":"Alias","aliases":["adr_1"]},{"id":"pug_2","name":"User","users":["pus_1"]}],
+		"policies":[{"id":"pol_1","name":"Always","enabled":true,"userGroups":["pug_1"],"schedule":"sch_always","dnsLists":["dnl_1"]},
+			{"id":"pol_2","name":"Never","enabled":true,"userGroups":["pug_2"],"schedule":"sch_never","dnsLists":["dnl_1"]},
+			{"id":"pol_3","name":"Other","enabled":true,"userGroups":["pug_2"],"dnsLists":["dnl_1"],"response":"nodata","schedule":"sch_later","blockDoh":true}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.settings, _ = s.File(nil, pfblockerng.DNSRecursive)
+	everyDay := pfblockerng.ScheduleRanges([]int{1, 2, 3, 4, 5, 6, 7}, "00:00", "00:00")
+	document := func(later []pfblockerng.PlatformRange) string {
+		return string(pfblockerng.Platform{Listen: [][]string{{coreListener4}}, Clients: []string{"127.0.0.0/8", "192.0.2.0/24"}, Domain: "home.arpa", Aliases: map[string]pfblockerng.Alias{"adr_1": {Networks: []string{member + "/32"}}},
+			Schedules: map[string][]pfblockerng.PlatformRange{"sch_always": everyDay, "sch_never": {}, "sch_later": later}}.Document())
+	}
+	b.document = document([]pfblockerng.PlatformRange{})
+	state := b.net.root + "/state"
+	if err := errors.Join(os.MkdirAll(state+"/db", 0o700), os.MkdirAll(state+"/geoip/cc", 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	b.start("--resource-dir", state+"/resources", "--db-dir", state+"/db", "--geoip-dir", state+"/geoip", "--asn-table", state+"/geoip/asn.txt", "--update-cmd", "/bin/true", "--update-loop")
+	core := pfblockerng.Client{Socket: b.net.root + pfblockerng.CoreSocket}
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if err = core.StartUpdate(t.Context(), false, pfblockerng.DownloadNone); err == nil {
+			break
+		} else if time.Now().After(end) {
+			t.Fatal(err)
+		}
+	}
+	b.until("a member of the alias", member, coreListener4, "games.example.", dns.TypeA, "0.0.0.0")
+	b.until("a policy that is not active", sleeper, coreListener4, "games.example.", dns.TypeA, "NXDOMAIN")
+	b.until("a client without a policy", free, coreListener4, "games.example.", dns.TypeA, "NXDOMAIN")
+	// A Schedule that starts, as the document has it.
+	writeFile(t, b.net.root+pfblockerng.PlatformFile, document(everyDay))
+	if err := core.PlatformChanged(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	b.until("a policy that became active", sleeper, coreListener4, "games.example.", dns.TypeA, "0.0.0.0") // a list keeps its own answer
 }
 
 // TestRealCoreForwards has a real Core forward by the settings and a platform document that Andaru rendered. What the upstream
@@ -519,7 +570,7 @@ func mustReverse(t *testing.T, address string) string {
 }
 
 // startCore runs Core on the box at root, by its settings file, and returns what ends it.
-func startCore(t *testing.T, program, root string, log *bytes.Buffer) (stop func()) {
+func startCore(t *testing.T, program, root string, log *bytes.Buffer, more ...string) (stop func()) {
 	t.Helper()
 	for _, dir := range []string{filepath.Dir(root + pfblockerng.CoreSocket), root + "/state", root + leasesDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -531,8 +582,8 @@ func startCore(t *testing.T, program, root string, log *bytes.Buffer) (stop func
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { journal.Close() })
-	core := exec.Command(program, "--socket", root+pfblockerng.CoreSocket, "--allow-uid", "0", "--state-dir", root+"/state", "--settings-file", root+pfblockerng.SettingsFile,
-		"--dns-host", "--dns-journal", root+"/journal", "--dns-platform-file", root+pfblockerng.PlatformFile, "--dns-tls-pem", root+pfblockerng.DNSCertificateFile)
+	core := exec.Command(program, append([]string{"--socket", root + pfblockerng.CoreSocket, "--allow-uid", "0", "--state-dir", root + "/state", "--settings-file", root + pfblockerng.SettingsFile,
+		"--dns-host", "--dns-journal", root + "/journal", "--dns-platform-file", root + pfblockerng.PlatformFile, "--dns-tls-pem", root + pfblockerng.DNSCertificateFile}, more...)...)
 	core.Stdout, core.Stderr = log, log
 	core.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} // also when the test ends without its cleanup
 	if err := core.Start(); err != nil {

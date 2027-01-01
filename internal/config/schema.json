@@ -1643,6 +1643,27 @@
               },
               "maxItems": 1000
             },
+            "users": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbUserStored"
+              },
+              "maxItems": 1000
+            },
+            "userGroups": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbUserGroupStored"
+              },
+              "maxItems": 1000
+            },
+            "policies": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbPolicyStored"
+              },
+              "maxItems": 200
+            },
             "scripts": {
               "type": "array",
               "items": {
@@ -1973,6 +1994,27 @@
                 "$ref": "#/$defs/pfbDNSListStored"
               },
               "maxItems": 1000
+            },
+            "users": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbUserStored"
+              },
+              "maxItems": 1000
+            },
+            "userGroups": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbUserGroupStored"
+              },
+              "maxItems": 1000
+            },
+            "policies": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbPolicyStored"
+              },
+              "maxItems": 200
             },
             "scripts": {
               "type": "array",
@@ -3068,6 +3110,118 @@
                   },
                   "collection": {
                     "enum": [
+                      "pfblockerng.policies"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "before": {
+                    "$ref": "#/$defs/pfbPolicyID"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbPolicyWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.policies"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbPolicyWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.policies"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "order"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.policies"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/pfbPolicyID"
+                    },
+                    "maxItems": 200
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
                       "pfblockerng.hooks"
                     ]
                   },
@@ -3396,6 +3550,166 @@
                   "collection": {
                     "enum": [
                       "pfblockerng.scripts"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.users"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbUserWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.users"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbUserWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.users"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.userGroups"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbUserGroupWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.userGroups"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbUserGroupWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.userGroups"
                     ]
                   },
                   "id": {
@@ -10818,6 +11132,9 @@
             "top1m": {
               "type": "boolean"
             },
+            "policyOnly": {
+              "type": "boolean"
+            },
             "entries": {
               "type": "array",
               "items": {
@@ -11124,6 +11441,301 @@
         "feedsAtSharedSuffixes"
       ],
       "additionalProperties": false
+    },
+    "pfbUserID": {
+      "type": "string",
+      "pattern": "^pus_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "pfbUserGroupID": {
+      "type": "string",
+      "pattern": "^pug_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "pfbPolicyID": {
+      "type": "string",
+      "pattern": "^pol_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "pfbUserFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/pfbUserID"
+            },
+            "name": {
+              "pattern": "^[^\\p{C}<>\"]{1,128}$"
+            },
+            "identifiers": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "minItems": 1,
+              "maxItems": 64,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "identifiers"
+          ]
+        }
+      ]
+    },
+    "pfbUserGroupFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/pfbUserGroupID"
+            },
+            "name": {
+              "pattern": "^[^\\p{C}<>\"]{1,128}$"
+            },
+            "users": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(pus_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+              },
+              "maxItems": 1000,
+              "uniqueItems": true
+            },
+            "networks": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "maxItems": 1000,
+              "uniqueItems": true
+            },
+            "aliases": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(adr_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+              },
+              "maxItems": 100,
+              "uniqueItems": true
+            }
+          },
+          "required": []
+        }
+      ]
+    },
+    "pfbPolicyFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/pfbPolicyID"
+            },
+            "name": {
+              "pattern": "^[^\\p{C}<>\"]{1,128}$"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "userGroups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(pug_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+              },
+              "maxItems": 100,
+              "uniqueItems": true,
+              "minItems": 1
+            },
+            "schedule": {
+              "type": "string",
+              "pattern": "^(sch_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+            },
+            "bypass": {
+              "type": "boolean"
+            },
+            "dnsLists": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(dnl_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+              },
+              "maxItems": 1000,
+              "uniqueItems": true
+            },
+            "response": {
+              "enum": [
+                "null",
+                "nxdomain",
+                "nodata"
+              ]
+            },
+            "wildcard": {
+              "type": "boolean"
+            },
+            "wildcardExclusions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbDomain"
+              },
+              "maxItems": 10000,
+              "uniqueItems": true
+            },
+            "tldAllow": {
+              "type": "boolean"
+            },
+            "tlds": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbDomain"
+              },
+              "maxItems": 2000,
+              "uniqueItems": true
+            },
+            "top1m": {
+              "type": "boolean"
+            },
+            "top1mCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "top1mTlds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^[a-z0-9-]+$"
+              },
+              "maxItems": 2000,
+              "uniqueItems": true
+            },
+            "idn": {
+              "enum": [
+                "off",
+                "confusable",
+                "all"
+              ]
+            },
+            "idnMalicious": {
+              "type": "boolean"
+            },
+            "idnSuspicious": {
+              "type": "boolean"
+            },
+            "cnameValidation": {
+              "type": "boolean"
+            },
+            "safeSearch": {
+              "type": "boolean"
+            },
+            "youtube": {
+              "enum": [
+                "off",
+                "moderate",
+                "strict"
+              ]
+            },
+            "blockDoh": {
+              "type": "boolean"
+            },
+            "dohServers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbDomain"
+              },
+              "maxItems": 1000,
+              "uniqueItems": true
+            },
+            "noAaaa": {
+              "const": false
+            }
+          },
+          "required": [
+            "enabled",
+            "userGroups"
+          ]
+        }
+      ]
+    },
+    "pfbUserStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbUserFields"
+        },
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbUserWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbUserFields"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbUserGroupStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbUserGroupFields"
+        },
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbUserGroupWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbUserGroupFields"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbPolicyStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbPolicyFields"
+        },
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbPolicyWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbPolicyFields"
+        }
+      ],
+      "unevaluatedProperties": false
     },
     "pfbIPSettingsFields": {
       "type": "object",

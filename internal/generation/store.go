@@ -139,8 +139,8 @@ type Generation struct {
 
 var (
 	ownPath = regexp.MustCompile(`^/run/systemd/network/50-andaru-[^/]+\.(network|netdev|link)$`)
-	// coreFile is the settings, the platform document, the DNS service's certificate or a hook of pfBlockerNG's Core, which reads them as its group.
-	coreFile = regexp.MustCompile(`^(` + regexp.QuoteMeta(pfblockerng.SettingsFile) + `|` + regexp.QuoteMeta(pfblockerng.PlatformFile) + `|` + regexp.QuoteMeta(pfblockerng.DNSCertificateFile) + `|` + pfblockerng.HookDir + `/hook_(pre|post)_[A-Za-z0-9_]{1,64}\.star)$`)
+	// coreFile is the settings, the platform document, the DNS service's certificate, the time zone or a hook of pfBlockerNG's Core, which reads them as its group.
+	coreFile = regexp.MustCompile(`^(` + regexp.QuoteMeta(pfblockerng.SettingsFile) + `|` + regexp.QuoteMeta(pfblockerng.PlatformFile) + `|` + regexp.QuoteMeta(pfblockerng.DNSCertificateFile) + `|` + regexp.QuoteMeta(pfblockerng.ZoneFile) + `|` + pfblockerng.HookDir + `/hook_(pre|post)_[A-Za-z0-9_]{1,64}\.star)$`)
 	// A WireGuard interface's private key, and each peer's pre-shared key, beside its .netdev; networkd reads them.
 	wireguardKey = regexp.MustCompile(`^/run/systemd/network/50-andaru-wg(0|[1-9][0-9]?)(\.key|-wgp_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.psk)$`)
 	// A PPPoE session is pppd's options and the unit that runs pppd on them, named after the session's interface.

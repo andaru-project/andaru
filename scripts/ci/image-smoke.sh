@@ -246,7 +246,7 @@ for d in "/run/pfblockerng 2750 root pfb-core" "/run/pfblockerng-outpost 2750 pf
 	[ "$(stat -c "%n %a %U %G" "${d%% *}")" = "$d" ] || fail "$(stat -c "%n %a %U %G" "${d%% *}"), not $d"
 done
 for f in /usr/lib/pfblockerng/share/dnsbl_psl /usr/lib/pfblockerng/share/feeds.bundle /usr/share/licenses/pfblockerng/LICENSE \
-	/usr/bin/rsync; do
+	/usr/bin/rsync /usr/share/zoneinfo/Europe/Amsterdam; do
 	[ -e "$f" ] || fail "$f, which pfBlockerNG needs, is missing"
 done
 # The licenses that the build collected (#701).
