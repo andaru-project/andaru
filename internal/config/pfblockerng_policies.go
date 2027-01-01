@@ -83,6 +83,11 @@ func (p *pfbPolicy) blocks() bool {
 	return p.Enabled && (isOn(p.TLDAllow) || p.IDN != "" && p.IDN != "off" || isOn(p.SafeSearch) || p.YouTube != "" && p.YouTube != "off" || isOn(p.BlockDoH))
 }
 
+// pfbBlocksAlone says whether the settings or a policy block or change a name with no list on.
+func pfbBlocksAlone(s *pfbDNSSettings, policies []pfbPolicy) bool {
+	return s.blocks() || slices.ContainsFunc(policies, func(p pfbPolicy) bool { return p.blocks() })
+}
+
 // decides says whether the policy does anything, Bypass aside: what only says how a list counts does nothing by itself.
 func (p *pfbPolicy) decides() bool {
 	return len(p.DNSLists) > 0 || p.TLDAllow != nil || p.Top1M != nil || p.IDN != "" || p.CNAMEValidation != nil && !*p.CNAMEValidation ||
@@ -116,24 +121,19 @@ func clientIdentifier(s string) (string, bool) {
 	return m.String(), true
 }
 
+// foldName is name as Core compares those of users, user groups and policies.
+func foldName(name string) string { return strings.ToLower(strings.ToUpper(name)) }
+
 // validatePfbPolicies checks the users, the user groups and the policies as Core does, which would name none of them by its ID.
-func validatePfbPolicies(d *declaration, bad func(string, *msg.Error)) {
+func validatePfbPolicies(d *declaration, seen map[string]bool, unique func(string, identity, string), bad func(string, *msg.Error)) {
 	s := &d.PfBlockerNG
-	seen := map[string]bool{}
-	unique := func(p string, v identity) {
-		name := "name:" + strings.ToLower(strings.ToUpper(v.Name)) // as Core compares names
-		if seen[v.ID] {
-			bad(p+"/id", msg.New(fieldIDDuplicate))
-		}
-		if seen[name] {
-			bad(p+"/name", msg.New(fieldNameTaken))
-		}
-		seen[v.ID], seen[name] = true, true
-	}
+	clear(seen)
+	users := map[string]bool{}
 	owner := map[string]string{}
 	for i, u := range s.Users {
 		p := fmt.Sprintf("/pfblockerng/users/%d", i)
-		unique(p, u.identity)
+		unique(p, u.identity, foldName(u.Name))
+		users[u.ID] = true
 		for j, raw := range u.Identifiers {
 			id, ok := clientIdentifier(raw)
 			if other, taken := owner[id]; !ok {
@@ -145,14 +145,13 @@ func validatePfbPolicies(d *declaration, bad func(string, *msg.Error)) {
 			}
 		}
 	}
-	users := seen
-	seen = map[string]bool{}
-	members := map[string]int{}
-	names := map[string]string{}
-	for i, g := range s.UserGroups {
+	clear(seen)
+	groups := map[string]*pfbUserGroup{}
+	for i := range s.UserGroups {
+		g := &s.UserGroups[i]
 		p := fmt.Sprintf("/pfblockerng/userGroups/%d", i)
-		unique(p, g.identity)
-		members[g.ID], names[g.ID] = len(g.Users)+len(g.Networks)+len(g.Aliases), g.Name
+		unique(p, g.identity, foldName(g.Name))
+		groups[g.ID] = g
 		for j, id := range g.Users {
 			if !users[id] {
 				bad(fmt.Sprintf("%s/users/%d", p, j), msg.New(pfblockerngUserUnknown))
@@ -174,7 +173,7 @@ func validatePfbPolicies(d *declaration, bad func(string, *msg.Error)) {
 			}
 		}
 	}
-	seen = map[string]bool{}
+	clear(seen)
 	lists := map[string]*pfbDNSList{}
 	for i := range s.DNSLists {
 		lists[s.DNSLists[i].ID] = &s.DNSLists[i]
@@ -182,15 +181,15 @@ func validatePfbPolicies(d *declaration, bad func(string, *msg.Error)) {
 	for i := range s.Policies {
 		x := &s.Policies[i]
 		p := fmt.Sprintf("/pfblockerng/policies/%d", i)
-		unique(p, x.identity)
-		if strings.EqualFold(x.Name, "baseline") {
+		unique(p, x.identity, foldName(x.Name))
+		if foldName(x.Name) == "baseline" {
 			bad(p+"/name", msg.New(pfblockerngNameBaseline))
 		}
 		for j, id := range x.UserGroups {
-			if n, ok := members[id]; !ok {
+			if g := groups[id]; g == nil {
 				bad(fmt.Sprintf("%s/userGroups/%d", p, j), msg.New(pfblockerngUserGroupUnknown))
-			} else if x.Enabled && n == 0 {
-				bad(fmt.Sprintf("%s/userGroups/%d", p, j), msg.New(pfblockerngPolicyGroupEmpty).With(map[string]any{"group": names[id], "policy": x.Name}))
+			} else if x.Enabled && len(g.Users)+len(g.Networks)+len(g.Aliases) == 0 {
+				bad(fmt.Sprintf("%s/userGroups/%d", p, j), msg.New(pfblockerngPolicyGroupEmpty).With(map[string]any{"group": g.Name, "policy": x.Name}))
 			}
 		}
 		if x.Schedule != "" && !slices.ContainsFunc(d.Schedules, func(s schedule) bool { return s.ID == x.Schedule }) {

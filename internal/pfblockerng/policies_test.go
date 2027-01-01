@@ -29,6 +29,7 @@ func TestPoliciesDocument(t *testing.T) {
 	if err != nil || s == nil {
 		t.Fatal(s, err)
 	}
+	s.DNSSettings.Response = "nxdomain" // the answer of a policy that gives none
 	got := s.document(func(string) string { return "" }, DNSForward)["policy/clients"]
 	if want := []any{map[string]any{"name": "Ana", "description": "", "identifiers": items("identifier", []string{"192.0.2.10", "02:00:00:aa:bb:cc"})}}; !reflect.DeepEqual(got["users"], want) {
 		t.Errorf("users: %v", got["users"])
@@ -49,7 +50,7 @@ func TestPoliciesDocument(t *testing.T) {
 			"tldWildcard": "on", "tldExclusions": items("domain", []string{"x.example"}), "tldAllow": "on", "tldAllowList": items("tld", []string{"arpa", "com", "lan"}),
 			"top1m": "on", "top1mCount": 50, "top1mInclusions": items("tld", []string{"net"}), "idnMode": "on", "idnBlockMalicious": false, "idnEscalateSuspicious": true,
 			"cnameValidation": "on", "safeSearch": "on", "safeSearchYoutube": "Strict", "safeSearchDoh": "on", "safeSearchDohList": items("host", []string{`"dns.google"`}), "noAaaa": "off"},
-		{"id": "pol_2", "bypassAll": true, "blockResponse": "null", "safeSearch": "fallthrough", "safeSearchYoutube": "fallthrough"},
+		{"id": "pol_2", "bypassAll": true, "blockResponse": "nxdomain", "safeSearch": "fallthrough", "safeSearchYoutube": "fallthrough"},
 		{"id": "pol_3", "schedule": "", "tldWildcard": "fallthrough", "tldAllow": "fallthrough", "tldAllowList": items("tld", nil), "top1m": "fallthrough", "top1mCount": 1000, "idnMode": "fallthrough",
 			"idnBlockMalicious": true, "idnEscalateSuspicious": false, "cnameValidation": "fallthrough", "safeSearch": "off", "safeSearchDoh": "fallthrough", "safeSearchDohList": items("host", []string{"."}), "noAaaa": "fallthrough"},
 	} {
@@ -58,9 +59,6 @@ func TestPoliciesDocument(t *testing.T) {
 				t.Errorf("policy %d, %s: %v, not %v", i, name, p[name], value)
 			}
 		}
-	}
-	if aliases, schedules := s.PolicyRefs(); !slices.Equal(aliases, []string{"adr_1"}) || !slices.Equal(schedules, []string{"sch_1"}) {
-		t.Errorf("refers to %v and %v", aliases, schedules)
 	}
 }
 
@@ -86,8 +84,13 @@ func TestPoliciesAlone(t *testing.T) {
 	if revision(`"safeSearch":true`) == revision(`"safeSearch":true,"youtube":"strict"`) {
 		t.Error("a changed policy has the same revision")
 	}
-	if s, err := Read(declaration(`"safeSearch":false`)); err != nil || s != nil {
-		t.Errorf("a policy that blocks nothing runs Core: %v %v", s, err)
+	for _, policy := range []string{`"tldAllow":true,"tlds":["com"]`, `"idn":"all"`, `"youtube":"strict"`, `"blockDoh":true`} {
+		revision(policy)
+	}
+	for _, policy := range []string{`"safeSearch":false`, `"idn":"off"`, `"youtube":"off"`} {
+		if s, err := Read(declaration(policy)); err != nil || s != nil {
+			t.Errorf("a policy that blocks nothing runs Core: %s %v %v", policy, s, err)
+		}
 	}
 }
 
@@ -97,9 +100,13 @@ func TestRealCorePolicies(t *testing.T) {
 	if program == "" {
 		t.Skip("PFB_CORE names no Core")
 	}
-	r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), json.RawMessage(policiesDeclaration), nil)
-	if err != nil || r == nil || len(r.Problems) != 0 {
-		t.Fatalf("%+v %v", r, err)
+	alone := `{"pfblockerng":{"users":[{"id":"pus_1","name":"Ana","identifiers":["192.0.2.10"]}],"userGroups":[{"id":"pug_1","name":"Children","users":["pus_1"]}],
+		"policies":[{"id":"pol_1","name":"School","enabled":true,"userGroups":["pug_1"],"safeSearch":true}]}}`
+	for _, declaration := range []string{policiesDeclaration, alone} {
+		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), json.RawMessage(declaration), nil)
+		if err != nil || r == nil || len(r.Problems) != 0 {
+			t.Fatalf("%+v %v", r, err)
+		}
 	}
 	s, err := Read(json.RawMessage(strings.Replace(policiesDeclaration, `"top1m":true`, `"top1m":false`, 1))) // which would download it
 	if err != nil {

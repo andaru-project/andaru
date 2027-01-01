@@ -5394,6 +5394,15 @@
           "$ref": "#/$defs/pfbDNSListStored"
         },
         {
+          "$ref": "#/$defs/pfbUserStored"
+        },
+        {
+          "$ref": "#/$defs/pfbUserGroupStored"
+        },
+        {
+          "$ref": "#/$defs/pfbPolicyStored"
+        },
+        {
           "$ref": "#/$defs/pfbScriptStored"
         },
         {

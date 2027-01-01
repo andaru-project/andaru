@@ -1430,6 +1430,7 @@ export interface Snapshot {
       ipFeeds?: PfbFeed[];
       ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound'>>;
       dnsLists?: Array<{ id: string; name: string; enabled: boolean }>;
+      userGroups?: Array<{ id: string; name: string; aliases?: string[] }>;
       dnsSettings?: PfbBlocks;
       policies?: Array<PfbBlocks & { enabled: boolean }>;
       ipSettings?: { combined?: string[]; place?: PfbPlace; maxmind?: { account: string; licenseKey: SecretView } };

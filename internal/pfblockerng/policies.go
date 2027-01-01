@@ -65,23 +65,6 @@ func (s *Settings) BlocksByItself() bool {
 	return s.DNSSettings.Blocks() || slices.ContainsFunc(s.Policies, func(p Policy) bool { return p.Blocks() })
 }
 
-// PolicyRefs are the address aliases and the Schedules that the policies in use refer to, which Core finds in the platform
-// document.
-func (s *Settings) PolicyRefs() (aliases, schedules []string) {
-	_, groups, policies := s.policiesInUse()
-	for _, g := range groups {
-		aliases = append(aliases, g.Aliases...)
-	}
-	for _, p := range policies {
-		if p.Schedule != "" {
-			schedules = append(schedules, p.Schedule)
-		}
-	}
-	slices.Sort(aliases)
-	slices.Sort(schedules)
-	return slices.Compact(aliases), slices.Compact(schedules)
-}
-
 // policiesInUse are the policies that are on, and the user groups and users that they are for.
 func (s *Settings) policiesInUse() (users []User, groups []UserGroup, policies []Policy) {
 	refs := map[string]bool{}
@@ -109,8 +92,9 @@ func (s *Settings) policiesInUse() (users []User, groups []UserGroup, policies [
 	return users, groups, policies
 }
 
-// clients is Core's projection of whom the policies are for and what they do. Core names an alias and a Schedule in its log
-// only when the platform document lacks it, which has all of these, so no label says what the administrator calls it.
+// clients is Core's projection of whom the policies are for and what they do. No label says what the administrator
+// calls an alias or a Schedule: Core names one only when the platform document lacks it, as it can from an apply that deletes it to
+// the end of the next Update.
 func (s *Settings) clients() map[string]any {
 	const fallThrough = "fallthrough"
 	feature := func(b *bool) string {
@@ -122,21 +106,21 @@ func (s *Settings) clients() map[string]any {
 		}
 		return "off"
 	}
-	listNames, userNames := map[string]string{}, map[string]string{}
-	policyOnly := []any{}
+	names := map[string]string{} // of the lists and the users, by ID
+	var policyOnly []string
 	for _, l := range s.DNSLists {
-		listNames[l.ID] = l.Name
+		names[l.ID] = l.Name
 		if l.PolicyOnly {
-			policyOnly = append(policyOnly, map[string]any{"group": l.Name})
+			policyOnly = append(policyOnly, l.Name)
 		}
 	}
 	inUse, groups, policies := s.policiesInUse()
 	users, userGroups, out := []any{}, []any{}, []any{}
 	for _, u := range inUse {
-		userNames[u.ID] = u.Name
+		names[u.ID] = u.Name
 		users = append(users, map[string]any{"name": u.Name, "description": "", "identifiers": items("identifier", u.Identifiers)})
 	}
-	named := func(ids []string, names map[string]string) []string {
+	named := func(ids []string) []string {
 		var out []string
 		for _, id := range ids {
 			out = append(out, names[id])
@@ -148,7 +132,7 @@ func (s *Settings) clients() map[string]any {
 		for _, id := range g.Aliases {
 			aliases = append(aliases, map[string]any{"alias": id, "label": ""})
 		}
-		userGroups = append(userGroups, map[string]any{"id": g.ID, "name": g.Name, "description": "", "users": items("user", named(g.Users, userNames)),
+		userGroups = append(userGroups, map[string]any{"id": g.ID, "name": g.Name, "description": "", "users": items("user", named(g.Users)),
 			"networks": items("network", g.Networks), "aliases": aliases})
 	}
 	for _, p := range policies {
@@ -157,7 +141,7 @@ func (s *Settings) clients() map[string]any {
 			tlds = s.passedTLDs(tlds)
 		}
 		out = append(out, map[string]any{"id": p.ID, "name": p.Name, "description": "", "enabled": true, "userGroups": items("group", p.UserGroups),
-			"schedule": p.Schedule, "scheduleLabel": "", "bypassAll": p.Bypass, "dnsblGroups": items("group", named(p.DNSLists, listNames)),
+			"schedule": p.Schedule, "scheduleLabel": "", "bypassAll": p.Bypass, "dnsblGroups": items("group", named(p.DNSLists)),
 			"blockResponse": cmp.Or(p.Response, s.DNSSettings.Response), "logBlocks": false,
 			"tldWildcard": feature(p.Wildcard), "tldExclusions": items("domain", p.WildcardExclusions),
 			"tldAllow": feature(p.TLDAllow), "tldAllowList": items("tld", tlds),
@@ -168,7 +152,7 @@ func (s *Settings) clients() map[string]any {
 			"safeSearchDoh": feature(p.BlockDoH), "safeSearchDohList": items("host", dohLines(p.DoHServers)),
 			"ztaMode": fallThrough, "ztaExempt": ""})
 	}
-	return map[string]any{"users": users, "userGroups": userGroups, "policies": out, "policyOnlyGroups": policyOnly}
+	return map[string]any{"users": users, "userGroups": userGroups, "policies": out, "policyOnlyGroups": items("group", policyOnly)}
 }
 
 // PlatformRange is a time range of a Schedule, as Core reads it.

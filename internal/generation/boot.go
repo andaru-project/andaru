@@ -258,7 +258,11 @@ func (r Realizer) restore(ctx context.Context) (filtered bool, result error) {
 			continue
 		}
 		r.renameMetrics(ctx, g, set)
-		if err := r.place([]placed{catchAll}, set); err != nil {
+		live, err := r.withLiveData(set)
+		if err != nil {
+			slog.Error("bring the platform document up to date", "error", err)
+		}
+		if err := r.place([]placed{catchAll}, live); err != nil {
 			return ok, err // its filter stays, and the catch-all, for the ports whose files are missing
 		}
 		// udev set what the files declare; the rest as a verb would, LRO off included, before anything forwards.

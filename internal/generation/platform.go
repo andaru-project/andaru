@@ -50,56 +50,57 @@ func leaseNames(conf string) (static, leases []pfblockerng.Name) {
 	return static, leases
 }
 
-// withLeaseNames is set with what no generation holds of its platform document: the names of the lease sync's file, of the DHCP
-// clients and of static leases in a delegated prefix, and the members of the aliases that a source fills.
-func (r Realizer) withLeaseNames(set []placed) ([]placed, error) {
+// utcZone is UTC as a file of the time zone database.
+const utcZone = "TZif" + zeros16 + zeros16 + "\x00\x00\x00\x01\x00\x00\x00\x04" + "\x00\x00\x00\x00\x00\x00" + "UTC\x00"
+
+const zeros16 = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+
+// withLiveData is set with what no generation holds. Its platform document gets the names of the lease sync's file, of the DHCP
+// clients and of static leases in a delegated prefix, and the members of the aliases that a source fills. Its ZoneFile, which has
+// a time zone's name, gets that zone, or UTC when it does not read: without a zone each Update fails. With an error the document
+// is as it was.
+func (r Realizer) withLiveData(set []placed) ([]placed, error) {
+	set = slices.Clone(set)
+	if i := slices.IndexFunc(set, func(f placed) bool { return f.path == pfblockerng.ZoneFile }); i >= 0 {
+		name := strings.TrimSpace(string(set[i].data))
+		data, err := os.ReadFile(r.Root + zoneDir + "/" + name)
+		if err == nil {
+			_, err = time.LoadLocationFromTZData(name, data)
+		}
+		if err != nil {
+			slog.Warn("pfBlockerNG goes by UTC: the time zone does not read", "zone", name, "error", err)
+			data = []byte(utcZone)
+		}
+		set[i].sha256, set[i].data = "", data
+	}
 	i := slices.IndexFunc(set, func(f placed) bool { return f.path == pfblockerng.PlatformFile })
 	if i < 0 {
 		return set, nil
 	}
 	conf, err := os.ReadFile(r.Root + leaseNamesFile)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
+		return set, err
 	}
-	set = slices.Clone(set)
-	set[i].sha256 = ""
 	static, leases := leaseNames(string(conf))
-	set[i].data, err = pfblockerng.Placed(set[i].data, static, leases, func(alias, source string) []string {
+	document, err := pfblockerng.Placed(set[i].data, static, leases, func(alias, source string) []string {
 		v4, v6 := readMembers(r.StateDir, alias, source)
 		return slices.Concat(v4, v6)
 	})
-	return set, err
-}
-
-// withZone is set with the time zone that its ZoneFile names in place of the name. Without one that reads the file is left out,
-// and Core goes by UTC.
-func (r Realizer) withZone(set []placed) []placed {
-	i := slices.IndexFunc(set, func(f placed) bool { return f.path == pfblockerng.ZoneFile })
-	if i < 0 {
-		return set
-	}
-	name := strings.TrimSpace(string(set[i].data))
-	set = slices.Clone(set)
-	data, err := os.ReadFile(r.Root + zoneDir + "/" + name)
-	if err == nil {
-		_, err = time.LoadLocationFromTZData(name, data)
-	}
 	if err != nil {
-		slog.Warn("pfBlockerNG goes by UTC: the time zone does not read", "zone", name, "error", err)
-		return slices.Delete(set, i, i+1)
+		return set, err
 	}
-	set[i].sha256, set[i].data = "", data
-	return set
+	set[i].sha256, set[i].data = "", document
+	return set, nil
 }
 
-// placePlatform brings the platform document of set, a generation's files, up to date with the names of withLeaseNames, and
+// placePlatform brings the platform document of set, a generation's files, up to date with the names of withLiveData, and
 // says whether set has one. The caller holds the lock.
 func (r Realizer) placePlatform(set []placed) (bool, error) {
 	f, ok := find(set, pfblockerng.PlatformFile)
 	if !ok {
 		return false, nil
 	}
-	set, err := r.withLeaseNames([]placed{f})
+	set, err := r.withLiveData([]placed{f})
 	if err != nil {
 		return true, err
 	}
@@ -132,7 +133,7 @@ func (r Realizer) tellPlatform(ctx context.Context) {
 	}
 }
 
-// followPlatform keeps the live generation's platform document, and Core, up to date with the names of withLeaseNames and
+// followPlatform keeps the live generation's platform document, and Core, up to date with the names of withLiveData and
 // the box's addresses.
 func (r Realizer) followPlatform(ctx context.Context) error {
 	if _, err := os.Stat(r.Root + pfblockerng.PlatformFile); errors.Is(err, fs.ErrNotExist) {

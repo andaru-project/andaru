@@ -734,7 +734,7 @@ func realized(value json.RawMessage) []byte {
 		}
 		delete(d, "pfblockerng")
 		// With no list on and no setting that blocks by itself, pfBlockerNG has no settings file and does not run.
-		if p.DNSSettings.blocks() || slices.ContainsFunc(p.Policies, func(x pfbPolicy) bool { return x.blocks() }) ||
+		if pfbBlocksAlone(p.DNSSettings, p.Policies) ||
 			slices.ContainsFunc(slices.Concat(p.IPLists, p.DNSLists), func(l map[string]any) bool { return l["enabled"] == true }) {
 			for _, o := range slices.Concat(p.IPFeeds, p.IPLists, p.DNSFeeds, p.DNSLists, p.Users, p.UserGroups, p.Scripts, p.Hooks, p.Credentials) {
 				delete(o, "description")

@@ -264,7 +264,7 @@ func TestRealCoreFollowsPolicies(t *testing.T) {
 	s, err := pfblockerng.Read([]byte(`{"pfblockerng":{
 		"dnsFeeds":[{"id":"00000000-0000-4000-8000-000000000001","name":"Typed","kind":"custom","content":"domains","text":"games.example\n"}],
 		"dnsLists":[{"id":"dnl_1","name":"Games","enabled":true,"policyOnly":true,"entries":[{"kind":"feed","ref":"00000000-0000-4000-8000-000000000001","enabled":true,"action":"deny"}]}],
-		"users":[{"id":"pus_1","name":"Ana","identifiers":["`+sleeper+`"]}],
+		"users":[{"id":"pus_1","name":"Ana","identifiers":["` + sleeper + `"]}],
 		"userGroups":[{"id":"pug_1","name":"Alias","aliases":["adr_1"]},{"id":"pug_2","name":"User","users":["pus_1"]}],
 		"policies":[{"id":"pol_1","name":"Always","enabled":true,"userGroups":["pug_1"],"schedule":"sch_always","dnsLists":["dnl_1"]},
 			{"id":"pol_2","name":"Never","enabled":true,"userGroups":["pug_2"],"schedule":"sch_never","dnsLists":["dnl_1"]},

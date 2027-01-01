@@ -91,6 +91,8 @@ func TestPfBlockerNGPoliciesRefused(t *testing.T) {
 		"a list not there":            {policy: map[string]any{"dnsLists": []any{"dnl_" + other}}, path: policy + "/dnsLists/0", key: pfblockerngPolicyListUnknown},
 		"a list that is off":          {policy: map[string]any{"dnsLists": []any{pfbDNSList2}}, path: policy + "/dnsLists/0", key: pfblockerngPolicyListOff},
 		"Core's own name":             {policy: map[string]any{"name": "Baseline"}, path: policy + "/name", key: pfblockerngNameBaseline},
+		"Core's own name, otherwise":  {policy: map[string]any{"name": "basel\u0131ne"}, path: policy + "/name", key: pfblockerngNameBaseline},
+		"CNAME Validation alone":      {policy: map[string]any{"safeSearch": nil, "cnameValidation": true}, path: policy + "/dnsLists", key: pfblockerngPolicyEmpty},
 		"nothing to do":               {policy: map[string]any{"safeSearch": nil, "response": "nodata"}, path: policy + "/dnsLists", key: pfblockerngPolicyEmpty},
 		"bypass and more":             {policy: map[string]any{"bypass": true}, path: policy + "/bypass", key: pfblockerngPolicyBypassAlone},
 		"TLD Allow of nothing":        {policy: map[string]any{"tldAllow": true}, path: policy + "/tlds", key: pfblockerngTLDsEmpty},
@@ -107,8 +109,52 @@ func TestPfBlockerNGPoliciesRefused(t *testing.T) {
 	d := pfbPolicyFixture(t, pfbPolicyMap(nil), pfbPolicyMap(map[string]any{"id": pfbPolicy2, "name": "SCHOOL"}))
 	refusedKey(t, d, "/pfblockerng/policies/1/name", fieldNameTaken)
 	d = pfbPolicyFixture(t)
-	d["pfblockerng"].(map[string]any)["users"] = []any{pfbUserMap(nil), pfbUserMap(map[string]any{"id": pfbUser2, "name": "Ben"})}
+	section := d["pfblockerng"].(map[string]any)
+	section["users"] = []any{pfbUserMap(nil), pfbUserMap(map[string]any{"id": pfbUser2, "name": "ana"})}
+	section["userGroups"] = []any{pfbGroupMap(nil), pfbGroupMap(map[string]any{"id": pfbGroup2, "name": "CHILDREN"})}
 	refusedKey(t, d, "/pfblockerng/users/1/identifiers/0", pfblockerngIdentifierTaken)
+	refusedKey(t, d, "/pfblockerng/users/1/name", fieldNameTaken)
+	refusedKey(t, d, "/pfblockerng/userGroups/1/name", fieldNameTaken)
+}
+
+// A name or an address that another has is refused at the change that gives it, whichever of the two comes first.
+func TestPfBlockerNGTakenByAnother(t *testing.T) {
+	s := seededState(t)
+	d := accepted(t, pfbPolicyFixture(t, pfbPolicyMap(nil), pfbPolicyMap(map[string]any{"id": pfbPolicy2, "name": "Guests"})))
+	p := &s.Config.PfBlockerNG
+	*p = d.PfBlockerNG
+	p.Users = append(p.Users, pfbUser{identity: identity{ID: pfbUser2, Name: "Ben"}, Identifiers: []string{"192.0.2.11"}})
+	p.UserGroups = append(p.UserGroups, pfbUserGroup{identity: identity{ID: pfbGroup2, Name: "Visitors"}, Users: []string{pfbUser2}})
+	p.DNSLists[1].Name = "Zeta"
+	for _, key := range []objectKey{{CollectionPfBlockerNGUsers, pfbUser1}, {CollectionPfBlockerNGUserGroups, pfbGroup1}, {CollectionPfBlockerNGPolicies, pfbPolicy1}, {CollectionPfBlockerNGDNSLists, pfbDNSList1}} {
+		s.Versions[key] = objectVersion{Version: "1"}
+	}
+	list := pfbDNSListMap(map[string]any{"policyOnly": true, "name": "Zeta"})
+	for name, c := range map[string]struct {
+		collection Collection
+		value      map[string]any
+		path       string
+		key        msg.Key
+	}{
+		"a user's name":    {CollectionPfBlockerNGUsers, pfbUserMap(map[string]any{"name": "BEN"}), "/name", fieldNameTaken},
+		"a user's address": {CollectionPfBlockerNGUsers, pfbUserMap(map[string]any{"identifiers": []any{"192.0.2.10", "192.0.2.11/32"}}), "/identifiers/1", pfblockerngIdentifierTaken},
+		"a group's name":   {CollectionPfBlockerNGUserGroups, pfbGroupMap(map[string]any{"name": "visitors"}), "/name", fieldNameTaken},
+		"a policy's name":  {CollectionPfBlockerNGPolicies, pfbPolicyMap(map[string]any{"name": "Guests"}), "/name", fieldNameTaken},
+		"a list's name":    {CollectionPfBlockerNGDNSLists, list, "/name", fieldNameTaken},
+	} {
+		id := c.value["id"].(string)
+		raw, err := json.Marshal(with(c.value, map[string]any{"id": nil}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = run(t, &s, `{"operations":[{"op":"replace","collection":"`+string(c.collection)+`","id":"`+id+`","expectedVersion":"1","value":`+string(raw)+`}]}`)
+		f, _ := err.(*Fault)
+		if f == nil || len(f.Details) != 1 || f.Details[0].Path != "/operations/0/value"+c.path || f.Details[0].Key != string(c.key) {
+			t.Errorf("%s: %s", name, faultText(err))
+		} else if c.key == pfblockerngIdentifierTaken && f.Details[0].Params["user"] != "Ben" {
+			t.Errorf("%s: %v", name, f.Details[0].Params)
+		}
+	}
 }
 
 // A change set makes a policy with all that it refers to at once, in order, and what is in use stays.
@@ -196,6 +242,20 @@ func TestPfBlockerNGPoliciesRealized(t *testing.T) {
 	}
 	if !bytes.Equal(base, view(with(night, map[string]any{"description": "x"}), "Europe/Paris", "06:00")) || !bytes.Equal(view(nil, "UTC", "06:00"), view(nil, "UTC", "07:00")) {
 		t.Error("a description, or a Schedule that nothing uses, waits for an apply")
+	}
+	listed := func(end string) []byte {
+		raw, err := json.Marshal(map[string]any{"schedules": []any{map[string]any{"id": pfbNight, "ranges": []any{map[string]any{"weekdays": []any{1}, "start": "22:00", "end": end}}}},
+			"pfblockerng": map[string]any{"dnsLists": []any{map[string]any{"enabled": true}}, "policies": []any{pfbPolicyMap(map[string]any{"enabled": false, "schedule": pfbNight})}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return realized(raw)
+	}
+	if !bytes.Equal(listed("06:00"), listed("07:00")) {
+		t.Error("the Schedule of a policy that is off waits for an apply")
+	}
+	if on := (&pfbSettings{Policies: []pfbPolicy{{Enabled: true, YouTube: "strict"}}}); !on.realized() {
+		t.Error("the secrets that Core holds for a policy alone count as unused")
 	}
 	for name, off := range map[string]map[string]any{"off": {"enabled": false}, "no blocking": {"safeSearch": false}} {
 		if !bytes.Equal(view(off, "Europe/Paris", "06:00"), realized(json.RawMessage(`{}`))) {

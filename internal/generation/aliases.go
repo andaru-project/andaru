@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/aliasfeed"
-	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // dynamicSet is a set the filter declares without elements for an address alias fed from a URL or from host names,
@@ -41,7 +40,7 @@ func feedSets(stateDir string, script []byte) []feedSet {
 }
 
 // LiveFeeds returns the hashes of the sources the live generation's filter fills its alias sets from, by alias, for
-// those with a state file, and of those that its policies for DNS clients use: none without a live generation.
+// those with a state file: none without a live generation, or one without a filter.
 func LiveFeeds(stateDir string) (map[string][]string, error) {
 	dir := Dir(stateDir)
 	p, err := readPointers(dir)
@@ -54,20 +53,12 @@ func LiveFeeds(stateDir string) (map[string][]string, error) {
 	}
 	out := map[string][]string{}
 	for _, f := range g.Files {
-		if f.Path != filterEntry && f.Path != pfblockerng.PlatformFile {
+		if f.Path != filterEntry {
 			continue
 		}
 		data, err := g.content(dir, f)
 		if err != nil {
 			return nil, err
-		}
-		if f.Path == pfblockerng.PlatformFile {
-			for id, hash := range pfblockerng.Feeds(data) {
-				if !slices.Contains(out[id], hash) {
-					out[id] = append(out[id], hash)
-				}
-			}
-			continue
 		}
 		for _, s := range feedSets(stateDir, data) {
 			if s.id != "" && !slices.Contains(out[s.id], s.hash) {

@@ -531,6 +531,7 @@
   "aliases.use.oneToOne": "One-to-one NAT {name}",
   "aliases.use.portForward": "Port forward {name}",
   "aliases.use.rule": "Rule {position}, {name}",
+  "aliases.use.userGroup": "pfBlockerNG user group {name}",
   "aliases.usedBy.count.one": "{count} use",
   "aliases.usedBy.count.other": "{count} uses",
   "aliases.usedBy.nothing": "nothing",

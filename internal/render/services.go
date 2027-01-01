@@ -339,7 +339,7 @@ func (r *renderer) services() {
 	}
 	r.policyRefs(&platform)
 	r.result.Files = append(r.result.Files, File{Path: pfblockerng.PlatformFile, Mode: "0640", Owner: "root:pfb-core",
-		Content: string(platform.Document()), Sources: []string{"/dhcp", "/dhcp6", "/dns"}})
+		Content: string(platform.Document()), Sources: []string{"/dhcp", "/dhcp6", "/dns", "/pfblockerng", "/aliases", "/schedules"}})
 
 	// The firewall resolves through the DNS service; links stop taking servers from DHCP.
 	resolve := []string{"DNS=127.0.0.1 ::1"}

@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/andaru-project/andaru/internal/aliasfeed"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
@@ -329,29 +328,18 @@ func (f *filter) listsOutput(tag string) []string {
 	return append(out, before...)
 }
 
-// policyRefs gives p the address aliases and the Schedules that the policies for DNS clients refer to.
+// policyRefs gives p the address aliases and the Schedules, which the policies for DNS clients refer to. They are all there, in use or
+// not: until the next Update is done Core goes by the policies it has, and leaves one out whose alias or Schedule is missing.
 func (r *renderer) policyRefs(p *pfblockerng.Platform) {
-	s, err := pfblockerng.Read(r.In.Declaration)
-	if err != nil || s == nil {
-		return // pfblockerng has said why
+	if s, err := pfblockerng.Read(r.In.Declaration); err != nil || s == nil || len(s.Policies) == 0 {
+		return // pfblockerng has said why it does not read
 	}
-	aliases, schedules := s.PolicyRefs()
 	p.Aliases, p.Schedules = map[string]pfblockerng.Alias{}, map[string][]pfblockerng.PlatformRange{}
 	for _, a := range r.d.Aliases.Addresses {
-		if !slices.Contains(aliases, a.ID) {
-			continue
-		}
 		elements := r.aliasElements(a)
-		alias := pfblockerng.Alias{Networks: pfblockerng.Networks(slices.Concat(elements[4], elements[6]))}
-		if a.Kind == "url" || a.Kind == "hostnames" {
-			alias.Feed = aliasfeed.Hash(a.Kind, a.URL, a.Names)
-		}
-		p.Aliases[a.ID] = alias
+		p.Aliases[a.ID] = pfblockerng.Alias{Networks: pfblockerng.Networks(slices.Concat(elements[4], elements[6])), Feed: a.source()}
 	}
 	for _, x := range r.d.Schedules {
-		if !slices.Contains(schedules, x.ID) {
-			continue
-		}
 		for _, t := range x.Ranges {
 			p.Schedules[x.ID] = append(p.Schedules[x.ID], pfblockerng.ScheduleRanges(t.Weekdays, t.Start, t.End)...)
 		}
