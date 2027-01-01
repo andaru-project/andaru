@@ -5000,7 +5000,6 @@ export interface CatalogArgs {
   "pfb.policies.what": Record<never, never>;
   "pfb.policies.when": Record<never, never>;
   "pfb.policies.when.help": Record<never, never>;
-  "pfb.policies.when.link": Record<never, never>;
   "pfb.policies.wildcard.help": Record<never, never>;
   "pfb.policies.wildcardExclusions.help": Record<never, never>;
   "pfb.policies.youtube.does.moderate": Record<never, never>;

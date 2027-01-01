@@ -100,9 +100,12 @@ func (s *Store) checkPfBlockerNG(ctx context.Context, old *pfbSettings, d *decla
 // unknownDoHServers are the DNS over HTTPS servers that settings add to those of old and that Core's list lacks: Core would block
 // nothing for them. One of old stays, as Core may have known it before. A list that does not read refuses none.
 func (s *Store) unknownDoHServers(ctx context.Context, old, settings *pfbSettings) (out []FieldError) {
-	saved := slices.Collect(maps.Values(old.dohServers()))
+	saved := map[string]bool{}
+	for _, server := range old.dohServers() {
+		saved[server] = true
+	}
 	added := settings.dohServers()
-	maps.DeleteFunc(added, func(_, server string) bool { return slices.Contains(saved, server) })
+	maps.DeleteFunc(added, func(_, server string) bool { return saved[server] })
 	if len(added) == 0 {
 		return nil
 	}

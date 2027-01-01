@@ -150,7 +150,8 @@ it('leaves it to the engine to refuse no domains at all', async () => {
   const user = userEvent.setup();
   const { fetch } = show({ [policies]: list({ ...school, top1m: true, top1mTlds: ['com'] }), [`PUT ${policies}/pol_school`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/top1mCount', message: 'At least 1.' }] } }) });
   const panel = await edit(user, 'School nights');
-  await user.type(within(panel).getByRole('textbox', { name: 'Number of domains' }), '0{Enter}');
+  await user.type(within(panel).getByRole('textbox', { name: 'Number of domains' }), '0');
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
   await waitFor(() => expect(within(panel).getByRole('textbox', { name: 'Number of domains' })).toHaveAccessibleDescription(/At least 1\./));
   expect(sent(fetch, 'PUT').map(({ body }) => body.top1mCount)).toEqual([0]);
 });
@@ -160,7 +161,7 @@ it('says that somebody else changed the policies, and shows what is saved', asyn
   let items = [school, guests];
   show({ [policies]: () => jsonResponse(200, list(...items)), [`PUT ${policies}/order`]: () => { items = [guests]; return jsonResponse(412, { error: { code: 'VERSION_CONFLICT', message: 'Stale.' } }); } });
   await user.click(await screen.findByRole('button', { name: 'Move the policy Guests up' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed the policies meanwhile. The list shows what is saved now. Make the change again.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed the policies meanwhile. Check the list, then make the change again.');
   await waitFor(() => expect(screen.queryByText('School nights')).not.toBeInTheDocument());
 });
 
@@ -174,7 +175,7 @@ it('takes one change of the list at a time, and the next goes by what the last s
   });
   await user.click(await screen.findByRole('button', { name: 'Move the policy Guests up' }));
   await waitFor(() => expect(screen.getByRole('switch', { name: 'The policy Guests is on' })).toBeDisabled());
-  expect(screen.getByRole('button', { name: 'Move the policy Guests up' })).toBeDisabled();
+  for (const name of ['Move the policy Guests up', 'Edit the policy Guests', 'Delete the policy Guests', 'Add policy']) expect(screen.getByRole('button', { name })).toBeDisabled();
   answer();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Move the policy Guests up' })).toBeEnabled());
   await user.click(screen.getByRole('button', { name: 'Move the policy Guests up' }));
@@ -224,8 +225,8 @@ it('takes a new number of domains, and leaves wildcard blocking to the DNS setti
   await user.click(screen.getByRole('option', { name: 'As in DNS › Settings' }));
   await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
-  const { id: _id, wildcard, wildcardExclusions, ...rest } = stored;
-  void [_id, wildcard, wildcardExclusions];
+  const { id: _id, wildcard, ...rest } = stored;
+  void [_id, wildcard];
   expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ ...rest, top1mCount: 2000 }]);
 });
 
@@ -252,19 +253,39 @@ it('takes the settings out of a policy that blocks nothing', async () => {
   expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ name: 'School nights', description: 'No games', enabled: true, userGroups: ['pug_children'], schedule: 'sch_all', bypass: true }]);
 });
 
-it('leaves out what belongs to a setting that is not on, and a setting for the next policy to decide', async () => {
+it('keeps what belongs to a setting that is not on as it was saved, and leaves out a setting for the next policy to decide', async () => {
   const user = userEvent.setup();
   const top = { ...school, top1m: true, top1mCount: 500, top1mTlds: ['com'], tldAllow: true, tlds: ['com'], idn: 'confusable', idnMalicious: false, blockDoh: true, dohServers: ['dns.google'] };
   const { fetch, onSaved } = show({ [policies]: list(top, guests), [`PUT ${policies}/pol_school`]: ok });
   const panel = await edit(user, 'School nights');
   // What is set shows without a click on More settings.
   expect(within(panel).getByRole('textbox', { name: 'Number of domains' })).toHaveValue('500');
+  await user.type(within(panel).getByRole('combobox', { name: 'Servers to block' }), '{Backspace}');
   for (const name of ['TOP1M', 'TLD Allow', 'IDN Blocking', 'Block DNS over HTTPS Servers']) await choose(user, panel, name, 'Off');
   await choose(user, panel, 'SafeSearch', 'Next policy decides');
   await choose(user, panel, 'When', 'Always');
   await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
-  expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ name: 'School nights', description: 'No games', enabled: true, userGroups: ['pug_children'], dnsLists: ['dnl_games'], youtube: 'strict', blockDoh: false, top1m: false, tldAllow: false, idn: 'off' }]);
+  expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ name: 'School nights', description: 'No games', enabled: true, userGroups: ['pug_children'], dnsLists: ['dnl_games'], youtube: 'strict', blockDoh: false, dohServers: ['dns.google'], top1m: false, top1mCount: 500, top1mTlds: ['com'], tldAllow: false, tlds: ['com'], idn: 'off', idnMalicious: false }]);
+});
+
+it('moves a policy down, and takes its description, its switch and no number of domains', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ [policies]: list({ ...school, top1m: true, top1mCount: 500, top1mTlds: ['com'] }, guests), [`PUT ${policies}/order`]: ok, [`PUT ${policies}/pol_school`]: ok });
+  await user.click(await screen.findByRole('button', { name: 'Move the policy School nights down' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  expect(sent(fetch, 'PUT')[0]!.body).toEqual(['pol_guests', 'pol_school']);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit the policy School nights' })).toBeEnabled());
+  const panel = await edit(user, 'School nights');
+  await user.clear(within(panel).getByRole('textbox', { name: 'Description' }));
+  await user.type(within(panel).getByRole('textbox', { name: 'Description' }), 'Until seven');
+  await user.click(within(panel).getByRole('switch', { name: 'On' }));
+  await user.clear(within(panel).getByRole('textbox', { name: 'Number of domains' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
+  const { body } = sent(fetch, 'PUT')[1]!;
+  expect(body).toMatchObject({ description: 'Until seven', enabled: false, top1m: true });
+  expect(body).not.toHaveProperty('top1mCount');
 });
 
 it('shows a refusal beside its field', async () => {

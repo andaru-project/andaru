@@ -65,7 +65,10 @@ export function PfbPoliciesScreen({ api, session, onSaved, onSessionLost }: PfbP
   const now = useMinute();
   const [notice, setNotice] = useState('');
   const [failure, setFailure] = useState('');
-  const [busy, setBusy] = useState(false);
+  // changing: a change of the list is being saved. reading: the list is being read again after a save.
+  const [changing, setChanging] = useState(false);
+  const [reading, setReading] = useState(false);
+  const busy = changing || reading;
   const [editing, setEditing] = useState<SavedPolicy | 'new'>();
   const [deleting, setDeleting] = useState<SavedPolicy>();
 
@@ -87,25 +90,26 @@ export function PfbPoliciesScreen({ api, session, onSaved, onSessionLost }: PfbP
     setNotice(message);
     setFailure('');
     onSaved();
-    setBusy(true);
-    void resource.reload().finally(() => setBusy(false));
+    setReading(true);
+    void resource.reload().finally(() => setReading(false));
   }
 
   // A change in the list itself. The list waits for it, so that each one goes by what the last one saved.
   async function change(run: () => Promise<unknown>, message: string) {
-    setBusy(true);
+    setChanging(true);
     setNotice('');
     setFailure('');
     try {
       await run();
-      return saved(message);
+      saved(message);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       const stale = error instanceof ApiError && [404, 412].includes(error.status);
       setFailure(stale ? t('pfb.policies.changedElsewhere') : saveFailure(error, new Map(), t('pfb.policies.noun')));
+      setReading(true);
+      void resource.reload().finally(() => setReading(false));
     }
-    await resource.reload();
-    setBusy(false);
+    setChanging(false);
   }
 
   const panel = { api, onSaved: saved, onRefused: () => void resource.reload(), onAbandoned: (message: string) => { setNotice(''); setFailure(message); }, onSessionLost };
@@ -114,7 +118,7 @@ export function PfbPoliciesScreen({ api, session, onSaved, onSessionLost }: PfbP
     <Stack>
       <Group justify="space-between" align="flex-end">
         <div><Title order={2}>{t('pfb.policies.title')}</Title><Text c="dimmed">{t('pfb.policies.intro')}</Text></div>
-        {canWrite && resource.data && resource.data.userGroups.length > 0 && <Button size="xs" onClick={() => setEditing('new')}>{t('pfb.policies.add')}</Button>}
+        {canWrite && resource.data && resource.data.userGroups.length > 0 && <Button size="xs" disabled={changing} onClick={() => setEditing('new')}>{t('pfb.policies.add')}</Button>}
       </Group>
       {notice && <Alert color="green" role="status" withCloseButton closeButtonLabel={t('common.close')} onClose={() => setNotice('')}>{notice}</Alert>}
       {failure && <Alert color="red" role="alert" title={t('common.notSaved')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setFailure('')}>{failure}</Alert>}
@@ -141,7 +145,7 @@ export function PfbPoliciesScreen({ api, session, onSaved, onSessionLost }: PfbP
                       const schedule = schedules.find((one) => one.id === policy.schedule);
                       return (
                         <Table.Tr key={id}>
-                          <Table.Td className="beside" data-label={t('pfb.policies.order')}>
+                          <Table.Td className={canWrite ? 'beside' : 'labelled'} data-label={t('pfb.policies.order')}>
                             <Group gap={4} wrap="nowrap">
                               <Text size="sm">{index + 1}</Text>
                               {canWrite && <ActionIcon size="sm" variant="subtle" aria-label={t('pfb.policies.row.up', { name })} disabled={busy || index === 0} onClick={() => move(name, index, index - 1)}>↑</ActionIcon>}
@@ -162,8 +166,8 @@ export function PfbPoliciesScreen({ api, session, onSaved, onSessionLost }: PfbP
                           {canWrite && (
                             <Table.Td className="row-actions">
                               <Group gap="xs" wrap="nowrap">
-                                <Button size="compact-xs" variant="default" aria-label={t('pfb.policies.row.edit', { name })} onClick={() => setEditing(item)}>{t('common.edit')}</Button>
-                                <Button size="compact-xs" variant="subtle" color="red" aria-label={t('pfb.policies.row.delete', { name })} onClick={() => setDeleting(item)}>{t('common.delete')}</Button>
+                                <Button size="compact-xs" variant="default" disabled={changing} aria-label={t('pfb.policies.row.edit', { name })} onClick={() => setEditing(item)}>{t('common.edit')}</Button>
+                                <Button size="compact-xs" variant="subtle" color="red" disabled={changing} aria-label={t('pfb.policies.row.delete', { name })} onClick={() => setDeleting(item)}>{t('common.delete')}</Button>
                               </Group>
                             </Table.Td>
                           )}
@@ -227,18 +231,17 @@ function Feature({ label, description, unset = t('pfb.policies.next'), value, ch
 const field = /^\/(name|description|userGroups|schedule|dnsLists|top1mCount|(?:tlds|top1mTlds|wildcardExclusions|dohServers)(?:\/\d+)?)(?:\/|$)/;
 const moreSettings = ['tldAllow', 'idn', 'cnameValidation', 'wildcard', 'top1m', 'noAaaa', 'response'] as const;
 
-// written is the policy to save: what belongs to a setting goes with it, and a policy that blocks nothing has no settings.
-function written(p: Omit<PfbPolicy, 'id'>): Omit<PfbPolicy, 'id'> {
+// written is the policy to save. What belongs to a setting that is not on stays as it was saved, and a policy that blocks nothing has
+// no settings.
+function written(p: Omit<PfbPolicy, 'id'>, saved?: PfbPolicy): Omit<PfbPolicy, 'id'> {
   const head = { name: p.name.trim(), description: p.description?.trim() || undefined, enabled: p.enabled, userGroups: p.userGroups, schedule: p.schedule };
   if (p.bypass) return { ...head, bypass: true };
+  const [wildcard, tlds, top1m, idn, doh] = [p.wildcard, p.tldAllow, p.top1m, p.idn === 'confusable', p.blockDoh].map((on) => (on ? p : saved));
   // JSON leaves out what is undefined.
   return {
     ...p, ...head, bypass: undefined,
-    wildcardExclusions: p.wildcard ? p.wildcardExclusions : undefined,
-    tlds: p.tldAllow ? p.tlds : undefined,
-    top1mCount: p.top1m ? p.top1mCount : undefined, top1mTlds: p.top1m ? p.top1mTlds : undefined,
-    idnMalicious: p.idn === 'confusable' ? p.idnMalicious : undefined, idnSuspicious: p.idn === 'confusable' ? p.idnSuspicious : undefined,
-    dohServers: p.blockDoh ? p.dohServers : undefined,
+    wildcardExclusions: wildcard?.wildcardExclusions, tlds: tlds?.tlds, top1mCount: top1m?.top1mCount, top1mTlds: top1m?.top1mTlds,
+    idnMalicious: idn?.idnMalicious, idnSuspicious: idn?.idnSuspicious, dohServers: doh?.dohServers,
   };
 }
 
@@ -259,7 +262,7 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
     if (!policy.bypass && policy.tldAllow && !policy.tlds?.length) missing.set('tlds', t('pfb.policies.tldsRequired'));
     if (!policy.bypass && policy.top1m && !policy.top1mTlds?.length) missing.set('top1mTlds', t('pfb.policies.tldsRequired'));
     if (missing.size > 0) return refuse(missing);
-    const value = written({ ...policy, top1mCount: count === '' ? undefined : Number(count) });
+    const value = written({ ...policy, top1mCount: count === '' ? undefined : Number(count) }, saved?.value);
     void save(() => api.savePfbPolicy(value, saved), t('pfb.policies.saved', { name: value.name }));
   }
 
@@ -286,7 +289,7 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
       <Textarea autosize label={t('common.description')} maxLength={4096} minRows={1} maxRows={4} value={policy.description ?? ''} error={errors.get('description')} onChange={(event) => set({ description: event.currentTarget.value })} />
       <Switch label={t('pfb.policies.enabled')} checked={policy.enabled} onChange={(event) => set({ enabled: event.currentTarget.checked })} />
       <MultiSelect label={t('pfb.groups.title')} description={t('pfb.policies.for.help')} required searchable clearable data={options(userGroups)} nothingFoundMessage={t('pfb.groups.noneFound')} value={policy.userGroups} error={errors.get('userGroups')} onChange={(chosen) => set({ userGroups: chosen })} />
-      <Select label={t('pfb.policies.when')} description={<>{t('pfb.policies.when.help')} <Anchor component={Link} to="/firewall/schedules" size="xs">{t('pfb.policies.when.link')}</Anchor></>} searchable allowDeselect={false} data={[{ value: '', label: t('pfb.policies.always') }, ...options(schedules)]} value={policy.schedule ?? ''} error={errors.get('schedule')} onChange={(chosen) => set({ schedule: chosen || undefined })} />
+      <Select label={t('pfb.policies.when')} description={t('pfb.policies.when.help')} searchable allowDeselect={false} data={[{ value: '', label: t('pfb.policies.always') }, ...options(schedules)]} value={policy.schedule ?? ''} error={errors.get('schedule')} onChange={(chosen) => set({ schedule: chosen || undefined })} />
       <Radio.Group label={t('pfb.policies.kind')} value={policy.bypass ? 'nothing' : 'change'} onChange={(chosen) => set({ bypass: chosen === 'nothing' })}>
         <Stack gap="xs" mt={4}>
           <Radio value="change" label={t('pfb.policies.kind.change')} />
@@ -315,7 +318,7 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
               {feature('wildcard', tags('wildcardExclusions'))}
               {feature('top1m', (
                 <>
-                  <NumberInput label={t('pfb.dns.settings.top1mCount')} min={1} max={1_000_000} allowDecimal={false} allowNegative={false} placeholder="1000" value={count} error={errors.get('top1mCount')} onChange={(value) => { setCount(value); setErrors(without(errors, 'top1mCount')); }} />
+                  <NumberInput label={t('pfb.dns.settings.top1mCount')} min={1} max={1_000_000} clampBehavior="none" allowDecimal={false} allowNegative={false} placeholder="1000" value={count} error={errors.get('top1mCount')} onChange={(value) => { setCount(value); setErrors(without(errors, 'top1mCount')); }} />
                   {tags('top1mTlds', true)}
                 </>
               ))}
