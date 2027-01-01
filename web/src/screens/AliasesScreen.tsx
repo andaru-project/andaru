@@ -143,6 +143,7 @@ function uses(id: string, rows: Row[], snapshot: Snapshot): Usage[] {
   if (snapshot.value.management?.allowedSources?.includes(id)) found.push({ label: t('aliases.use.management'), to: '/network/interfaces' });
   for (const forward of snapshot.value.nat?.portForwards ?? []) if (forward.from?.includes(id) || forward.to?.address === id) found.push({ label: t('aliases.use.portForward', { name: forward.name }) });
   for (const entry of snapshot.value.nat?.oneToOne ?? []) if (entry.destination?.includes(id)) found.push({ label: t('aliases.use.oneToOne', { name: entry.name }) });
+  for (const group of snapshot.value.pfblockerng?.userGroups ?? []) if (group.aliases?.includes(id)) found.push({ label: t('aliases.use.userGroup', { name: group.name }) });
   return found;
 }
 

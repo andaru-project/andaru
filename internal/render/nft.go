@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/addon"
-	"github.com/andaru-project/andaru/internal/aliasfeed"
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
@@ -759,10 +758,10 @@ func (f *filter) addresses() {
 	for _, a := range f.R.d.Aliases.Addresses {
 		elements := f.R.aliasElements(a)
 		comment := ""
-		if a.Kind == "url" || a.Kind == "hostnames" {
+		if source := a.source(); source != "" {
 			// Filled after each load from the last list fetched from this source; one never fetched matches nothing.
 			elements[4], elements[6] = []string{}, []string{}
-			comment = "feed:" + aliasfeed.Hash(a.Kind, a.URL, a.Names)
+			comment = "feed:" + source
 		}
 		f.families[a.ID] = elements
 		for _, fam := range []family{4, 6} {

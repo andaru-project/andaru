@@ -1770,6 +1770,14 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 			return x.Family + " " + x.Name
 		case *pfbIPList:
 			return x.Family + " " + x.Name
+		case *pfbDNSList:
+			return x.Name
+		case *pfbUser:
+			return foldName(x.Name)
+		case *pfbUserGroup:
+			return foldName(x.Name)
+		case *pfbPolicy:
+			return foldName(x.Name)
 		case *pfbScript:
 			return x.Name
 		case *pfbHook:
@@ -1800,6 +1808,24 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 				if candidate.Collection == key.Collection && name != "" && nameOf(index[candidate]) == name && (i < 0 || op < i) {
 					i = op
 					path = input.path(op, "/name", true)
+				}
+			}
+		} else if i < 0 && detail.Key == string(pfblockerngIdentifierTaken) {
+			if existing, ok := index[key].(*pfbUser); ok {
+				for candidate, op := range origins {
+					u, ok := index[candidate].(*pfbUser)
+					if !ok || i >= 0 && op >= i {
+						continue
+					}
+					if j := slices.IndexFunc(u.Identifiers, func(raw string) bool {
+						id, _ := clientIdentifier(raw) // the submitted one may have another form
+						return tail == "/identifiers/"+strconv.Itoa(slices.Index(existing.Identifiers, id))
+					}); j >= 0 {
+						i = op
+						path = input.path(op, fmt.Sprintf("/identifiers/%d", j), true)
+						m := msg.New(pfblockerngIdentifierTaken).With(map[string]any{"user": existing.Name})
+						detail.Message, detail.Params = m.Error(), m.Params
+					}
 				}
 			}
 		} else if i < 0 && key.Collection == CollectionRoutes && tail == "/destination" {

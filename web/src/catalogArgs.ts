@@ -524,6 +524,7 @@ export interface CatalogArgs {
   "aliases.use.oneToOne": { name: string | number };
   "aliases.use.portForward": { name: string | number };
   "aliases.use.rule": { name: string | number; position: string | number };
+  "aliases.use.userGroup": { name: string | number };
   "aliases.usedBy.count": { count: number };
   "aliases.usedBy.nothing": Record<never, never>;
   "aliases.what": Record<never, never>;

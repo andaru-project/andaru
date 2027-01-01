@@ -6,7 +6,7 @@ server:
 	local-zone: "home.arpa." static
 	prefer-ip4: yes
 
-### /run/pfblockerng/dns_platform.json 0640 owner=root:pfb-core secret=false sources=/dhcp,/dhcp6,/dns
+### /run/pfblockerng/dns_platform.json 0640 owner=root:pfb-core secret=false sources=/dhcp,/dhcp6,/dns,/pfblockerng,/aliases,/schedules
 {
   "version": 1,
   "dns": {

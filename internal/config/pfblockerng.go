@@ -350,7 +350,7 @@ func (p *pfbSettings) listOn() bool {
 
 // realized says whether Core has the section: a list or CrowdSec is on, or a setting that blocks by itself. Core may run without, for DNS alone.
 func (p *pfbSettings) realized() bool {
-	return p.DNSSettings.blocks() || slices.ContainsFunc(p.Policies, func(x pfbPolicy) bool { return x.blocks() }) || p.listOn() || slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled }) ||
+	return pfbBlocksAlone(p.DNSSettings, p.Policies) || p.listOn() || slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled }) ||
 		p.IPSettings != nil && p.IPSettings.CrowdSec != nil && p.IPSettings.CrowdSec.Enabled
 }
 
@@ -578,7 +578,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			held[e.Ref] = true
 		}
 	}
-	validatePfbPolicies(d, bad)
+	validatePfbPolicies(d, seen, unique, bad)
 	if d := s.DNSSettings; d != nil {
 		if d.TLDAllow && len(d.TLDs) == 0 {
 			bad("/pfblockerng/dnsSettings/tlds", msg.New(pfblockerngTLDsEmpty))

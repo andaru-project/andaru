@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
@@ -350,7 +351,7 @@ func TestDNSCertificateSync(t *testing.T) {
 	sync("the same again", "NEW", "NEW", false)
 }
 
-// The policies for DNS clients follow the members of the aliases that a source fills, and the sources of both are in use.
+// The policies for DNS clients follow the members of the aliases that a source fills.
 func TestPlatformDocumentFollowsAliases(t *testing.T) {
 	b := newBench(t)
 	b.aliasState("adr_0001-aa", liveFeed, "198.51.100.0/24")
@@ -375,13 +376,10 @@ func TestPlatformDocumentFollowsAliases(t *testing.T) {
 	placed("198.51.100.0/24")
 	b.aliasState("adr_0001-aa", liveFeed, "192.0.2.7")
 	placed("192.0.2.7/32")
-	feeds, err := LiveFeeds(b.r.StateDir)
-	if err != nil || !slices.Equal(feeds["adr_0001-aa"], []string{liveFeed}) {
-		t.Fatalf("%v %v", feeds, err)
-	}
 }
 
-// Core gets the time zone itself where a generation has its name, and nothing for one that does not read.
+// Core gets the time zone itself where a generation has its name, also after a boot, and UTC for one that does not read: without
+// a file that reads, each Update of it fails.
 func TestZoneFile(t *testing.T) {
 	b := newBench(t)
 	zone, err := os.ReadFile("/usr/share/zoneinfo/Europe/Paris")
@@ -402,10 +400,25 @@ func TestZoneFile(t *testing.T) {
 	if got, err := os.ReadFile(b.net.root + pfblockerng.ZoneFile); err != nil || string(got) != string(zone) {
 		t.Fatalf("%q %v", got, err)
 	}
+	// A reboot empties /run.
+	if err := errors.Join(os.Remove(b.net.root+pfblockerng.ZoneFile), b.r.Boot(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(b.net.root + pfblockerng.ZoneFile); err != nil || string(got) != string(zone) {
+		t.Fatalf("after a boot: %q %v", got, err)
+	}
 	for _, name := range []string{"Broken", "Gone"} {
 		activate(name)
-		if _, err := os.Stat(b.net.root + pfblockerng.ZoneFile); !os.IsNotExist(err) {
+		got, err := os.ReadFile(b.net.root + pfblockerng.ZoneFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		utc, err := time.LoadLocationFromTZData(name, got)
+		if err != nil {
 			t.Fatalf("%s: %v", name, err)
+		}
+		if abbreviation, offset := time.Date(2027, 7, 1, 0, 0, 0, 0, utc).Zone(); abbreviation != "UTC" || offset != 0 {
+			t.Fatalf("%s: %s %d", name, abbreviation, offset)
 		}
 	}
 }

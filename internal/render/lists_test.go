@@ -314,7 +314,7 @@ func TestDNSListsWithoutDNS(t *testing.T) {
 // Core finds in the platform document what its policies for DNS clients refer to, and no more: the networks of an alias, the source
 // of one that is fetched, and the times of a Schedule. Its zone is the Schedules'.
 func TestPolicyReferences(t *testing.T) {
-	policies := func(enabled bool) Input {
+	input := func(policies ...any) Input {
 		return change(t, fixture(t, "services-recursive"), func(d map[string]any) {
 			d["clock"] = map[string]any{"timeZone": "Europe/Paris"}
 			d["aliases"] = map[string]any{"ports": []any{}, "addresses": []any{
@@ -326,7 +326,7 @@ func TestPolicyReferences(t *testing.T) {
 				map[string]any{"id": "sch_unused", "ranges": []any{map[string]any{"weekdays": []any{1}, "start": "08:00", "end": "09:00"}}}}
 			d["pfblockerng"] = map[string]any{"dnsSettings": map[string]any{"idn": "off", "youtube": "off", "safeSearch": true},
 				"userGroups": []any{map[string]any{"id": "pug_1", "name": "Children", "aliases": []any{"adr_group", "adr_names"}}},
-				"policies":   []any{map[string]any{"id": "pol_1", "name": "Night", "enabled": enabled, "userGroups": []any{"pug_1"}, "schedule": "sch_night", "bypass": true}}}
+				"policies":   policies}
 		})
 	}
 	file := func(in Input, path string) string {
@@ -345,24 +345,25 @@ func TestPolicyReferences(t *testing.T) {
 		Schedules map[string][]pfblockerng.PlatformRange
 	}
 	var d struct{ Aliases, Schedules section }
-	document := file(policies(true), pfblockerng.PlatformFile)
+	night := map[string]any{"id": "pol_1", "name": "Night", "enabled": true, "userGroups": []any{"pug_1"}, "schedule": "sch_night", "bypass": true}
+	document := file(input(night), pfblockerng.PlatformFile)
 	if err := json.Unmarshal([]byte(document), &d); err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string][]string{"adr_group": {"192.0.2.9/32", "10.0.0.0/8", "192.0.2.4/31", "2001:db8::/64"}, "adr_names": {}}; d.Aliases.State != "loaded" || !reflect.DeepEqual(d.Aliases.Aliases, want) {
+	if want := map[string][]string{"adr_group": {"192.0.2.9/32", "10.0.0.0/8", "192.0.2.4/31", "2001:db8::/64"}, "adr_names": {}, "adr_host": {"192.0.2.9/32"}, "adr_unused": {"192.0.2.10/32"}}; d.Aliases.State != "loaded" || !reflect.DeepEqual(d.Aliases.Aliases, want) {
 		t.Errorf("aliases: %+v", d.Aliases)
 	}
 	if feeds := pfblockerng.Feeds([]byte(document)); len(feeds) != 1 || feeds["adr_names"] != aliasfeed.Hash("hostnames", "", []string{"laptop.example"}) {
 		t.Errorf("sources: %v", feeds)
 	}
-	if want := map[string][]pfblockerng.PlatformRange{"sch_night": {{Position: "5", Hour: "22:00-24:00"}, {Position: "6", Hour: "0:00-06:00"}, {Position: "7", Hour: "22:00-24:00"}, {Position: "1", Hour: "0:00-06:00"}}}; d.Schedules.State != "loaded" || !reflect.DeepEqual(d.Schedules.Schedules, want) {
+	if want := map[string][]pfblockerng.PlatformRange{"sch_night": {{Position: "5", Hour: "22:00-24:00"}, {Position: "6", Hour: "0:00-06:00"}, {Position: "7", Hour: "22:00-24:00"}, {Position: "1", Hour: "0:00-06:00"}}, "sch_unused": {{Position: "1", Hour: "08:00-09:00"}}}; d.Schedules.State != "loaded" || !reflect.DeepEqual(d.Schedules.Schedules, want) {
 		t.Errorf("schedules: %+v", d.Schedules)
 	}
-	if got := file(policies(true), pfblockerng.ZoneFile); got != "Europe/Paris\n" {
+	if got := file(input(night), pfblockerng.ZoneFile); got != "Europe/Paris\n" {
 		t.Errorf("the zone is %q", got)
 	}
-	if got := file(policies(false), pfblockerng.PlatformFile); strings.Contains(got, "adr_") || strings.Contains(got, "sch_") {
-		t.Errorf("a policy that is off: %s", got)
+	if got := file(input(), pfblockerng.PlatformFile); strings.Contains(got, "adr_") || strings.Contains(got, "sch_") {
+		t.Errorf("no policy: %s", got)
 	}
 }
 

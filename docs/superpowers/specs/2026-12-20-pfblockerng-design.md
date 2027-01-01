@@ -424,11 +424,13 @@ addresses, each of one user only. **A user group** (`pfblockerng.userGroups`, ID
   checks the lists, and follows a change in the next Update.
 - **TLD Allow, IDN Blocking, SafeSearch, YouTube and DNS over HTTPS in a policy block by themselves,** as in the DNS settings: with one
   on, Core runs without any list.
-- **An alias and a Schedule go to Core by their IDs, in the platform document,** and only those that a policy in use refers to.
+- **An alias and a Schedule go to Core by their IDs, in the platform document.** With a policy, all address aliases and Schedules are
+  there. Until the next Update is done, Core goes by the policies it has, and leaves one out whose alias or Schedule is missing. So a
+  policy that used one which the same apply deletes does nothing until then.
   The members of an alias that is fetched or resolved are known to no generation. The document of a generation holds the hash of
   their source, and `andaru realize` puts the members in when it places the file, and again when they change.
 - **The time zone** of the Schedules is a file for Core too, `/run/pfblockerng/zoneinfo`, whose place in a generation holds the
-  zone's name. Core reads the times of its Updates in it as well. Where the zone does not read, Core goes by UTC.
+  zone's name. Core reads the times of its Updates in it as well. A zone that does not read is given as UTC.
 - **A MAC address** is found through the Outpost, which asks the kernel's table of neighbours. It identifies a device only on
   a network that the box itself is in.
 - **Left out:** the log switch of a policy, as no block is logged; Zero Trust, which Andaru does not use yet.

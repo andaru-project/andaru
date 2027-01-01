@@ -47,7 +47,7 @@ type Platform struct {
 	// Upstreams are the servers to forward to, all over one protocol; no server is recursive mode, which asks Unbound.
 	Upstreams []Upstream
 	Static    []Name // the static leases' names
-	// Aliases and Schedules are those that a policy refers to, by their IDs.
+	// Aliases and Schedules are those that a policy may refer to, by their IDs.
 	Aliases   map[string]Alias
 	Schedules map[string][]PlatformRange
 }

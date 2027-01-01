@@ -738,7 +738,7 @@ func realized(value json.RawMessage) []byte {
 		if crowdsec["enabled"] != true {
 			delete(p.IPSettings, "crowdsec") // Core is given nothing of one that is off
 		}
-		if p.DNSSettings.blocks() || slices.ContainsFunc(p.Policies, func(x pfbPolicy) bool { return x.blocks() }) ||
+		if pfbBlocksAlone(p.DNSSettings, p.Policies) ||
 			slices.ContainsFunc(slices.Concat(p.IPLists, p.DNSLists), func(l map[string]any) bool { return l["enabled"] == true }) || crowdsec["enabled"] == true {
 			for _, o := range slices.Concat(p.IPFeeds, p.IPLists, p.DNSFeeds, p.DNSLists, p.Users, p.UserGroups, p.Scripts, p.Hooks, p.Credentials) {
 				delete(o, "description")

@@ -1452,6 +1452,7 @@ export interface Snapshot {
       ipFeeds?: PfbFeed[];
       ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound' | 'log'>>;
       dnsLists?: Array<{ id: string; name: string; enabled: boolean }>;
+      userGroups?: Array<{ id: string; name: string; aliases?: string[] }>;
       dnsSettings?: PfbBlocks;
       policies?: Array<PfbBlocks & { enabled: boolean }>;
       ipSettings?: Partial<PfbIPSettings>;
