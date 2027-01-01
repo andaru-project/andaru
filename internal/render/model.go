@@ -131,6 +131,23 @@ type rule struct {
 	Enabled, Log bool
 	From, To     ruleSide
 	Ports        []string
+	// Schedule is the Schedule the rule follows; CutConnections, unless false, ends its connections with it.
+	Schedule       string
+	CutConnections *bool
+}
+
+// cuts reports that the rule's Schedule also ends connections that are open.
+func (r rule) cuts() bool {
+	return r.Enabled && r.Schedule != "" && (r.CutConnections == nil || *r.CutConnections)
+}
+
+// schedule is a named set of weekly times; an End that is not after Start is on the next day.
+type schedule struct {
+	ID     string
+	Ranges []struct {
+		Weekdays   []int
+		Start, End string
+	}
 }
 type declaration struct {
 	Links    []link    `json:"links"`
@@ -142,8 +159,12 @@ type declaration struct {
 		Addresses []address `json:"addresses"`
 		Ports     []service `json:"ports"`
 	} `json:"aliases"`
-	Rules []rule `json:"rules"`
-	NAT   struct {
+	Rules     []rule     `json:"rules"`
+	Schedules []schedule `json:"schedules"`
+	Clock     struct {
+		TimeZone string `json:"timeZone"`
+	} `json:"clock"`
+	NAT struct {
 		Outbound struct {
 			Mode string `json:"mode"`
 		} `json:"outbound"`

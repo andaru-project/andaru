@@ -358,6 +358,13 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	fed := make(chan struct{})
 	go func() { defer close(fed); feeds.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-fed }()
+	scheduled := make(chan struct{})
+	go func() {
+		defer close(scheduled)
+		(&scheduleSwitch{state: func() (string, error) { return generation.ScheduleState(stateDir, time.Now()) },
+			realize: func(ctx context.Context) error { return runner.Realize(ctx, "schedules", 0) }}).run(lifetime)
+	}()
+	defer func() { cancel(context.Canceled); <-scheduled }()
 	listed := make(chan struct{})
 	go func() { defer close(listed); lists.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-listed }()

@@ -123,6 +123,11 @@ func readMembers(stateDir, id, hash string) (v4, v6 []string) {
 // filter's sets, in one transaction. Unless the live generation's filter is the one loaded (not a deny-all or factory
 // filter standing in for it), there is nothing to fill.
 func (r Realizer) FillAliases(ctx context.Context) error {
+	return r.fillLive(ctx, func(script []byte) []byte { return aliasFill(r.StateDir, script) })
+}
+
+// fillLive loads what fill returns for the live generation's filter, if that filter is the one loaded.
+func (r Realizer) fillLive(ctx context.Context, fill func(script []byte) []byte) error {
 	unlock, err := r.lock()
 	if err != nil {
 		return err
@@ -135,11 +140,11 @@ func (r Realizer) FillAliases(ctx context.Context) error {
 	if loaded, err := r.loadedComment(ctx); err != nil || loaded != comment {
 		return err
 	}
-	fill := aliasFill(r.StateDir, data)
-	if len(fill) == 0 {
+	commands := fill(data)
+	if len(commands) == 0 {
 		return nil
 	}
-	return r.loadScript(ctx, fill)
+	return r.loadScript(ctx, commands)
 }
 
 // loadScript runs nft -f on a script written under /run: a boot also restores from a disk that takes no writes.

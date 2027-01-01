@@ -1,0 +1,49 @@
+package engine
+
+import (
+	"context"
+	"log/slog"
+	"time"
+)
+
+// scheduleSwitch turns the Schedules of the live packet filter on and off as time passes. A load of the filter sets them
+// as they are then.
+type scheduleSwitch struct {
+	// state names the live generation and its active Schedules, "" without one; realize runs andaru realize schedules.
+	state   func() (string, error)
+	realize func(context.Context) error
+	// done is the state that was last loaded.
+	done string
+}
+
+// run looks at the start and at each full minute, when a Schedule can start or end.
+func (s *scheduleSwitch) run(ctx context.Context) {
+	for {
+		s.look(ctx)
+		now := time.Now()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(now.Truncate(time.Minute).Add(time.Minute).Sub(now)):
+		}
+	}
+}
+
+// look loads the Schedules when their state is not the one last loaded.
+func (s *scheduleSwitch) look(ctx context.Context) {
+	state, err := s.state()
+	if err != nil {
+		slog.Warn("read the Schedules of the live packet filter", "error", err)
+		return
+	}
+	if state == "" || state == s.done {
+		return
+	}
+	if err := s.realize(ctx); err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("the Schedules are not switched yet; tried again in a minute", "error", err)
+		}
+		return
+	}
+	s.done = state
+}

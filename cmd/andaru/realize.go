@@ -35,6 +35,7 @@ type realizeVerbs interface {
 	SyncLeases(ctx context.Context) error
 	SyncPrefixes(ctx context.Context) error
 	FillAliases(ctx context.Context) error
+	FillSchedules(ctx context.Context) error
 	FillLists(ctx context.Context) error
 	FollowLists(ctx context.Context, id int) error
 	ReleaseAddonsHold(ctx context.Context) error
@@ -138,7 +139,7 @@ func serialArg(s string) bool {
 
 // realizeArgs are the verbs, each with how many arguments it takes, -1 for one or more.
 var realizeArgs = map[string]int{
-	"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "lists": 0, "lists-follow": 1, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-cleanup": 0,
+	"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "schedules": 0, "lists": 0, "lists-follow": 1, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-cleanup": 0,
 	"addon-stage": 2, "addon-unstage": 3, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-event": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "rule-counters": 1, "rule-counters-save": 0, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
 	"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "update-trial": 0, "update-baseline": 0, "set-hostname": 1, "console-password": 0,
 }
@@ -304,6 +305,8 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		err = verbs.SyncPrefixes(ctx)
 	case "aliases":
 		err = verbs.FillAliases(ctx)
+	case "schedules":
+		err = verbs.FillSchedules(ctx)
 	case "lists":
 		err = verbs.FillLists(ctx)
 	case "lists-follow":

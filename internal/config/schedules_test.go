@@ -130,10 +130,40 @@ func TestClock(t *testing.T) {
 	}
 }
 
-// Nothing in a generation reads a Schedule or the time zone yet, so saving one leaves no change to apply.
-func TestSchedulesAreNotRealized(t *testing.T) {
-	raw, _ := json.Marshal(map[string]any{"schedules": []any{weekly(schA, "Work", hours("09:00", "17:00", 1))}, "clock": map[string]any{"timeZone": "Europe/Amsterdam"}, "links": []any{}})
-	if got := string(realized(raw)); got != `{"links":[]}` {
-		t.Fatalf("realized %s", got)
+// Only a Schedule that an enabled rule names, and the time zone with it, are part of a generation.
+func TestScheduleSameRealization(t *testing.T) {
+	doc := func(rule, zone, used, unused string) RealizationInput {
+		return RealizationInput{Value: json.RawMessage(`{"links":[],"rules":[` + rule + `],"schedules":[{"id":"a","name":"` + used + `","ranges":[]},{"id":"b","name":"x","ranges":[` + unused + `]}],"clock":{"timeZone":"` + zone + `"}}`)}
+	}
+	const on, off, always = `{"id":"r","enabled":true,"schedule":"a"}`, `{"id":"r","enabled":false,"schedule":"a"}`, `{"id":"r","enabled":true}`
+	for _, c := range []struct {
+		name string
+		a, b RealizationInput
+		same bool
+	}{
+		{"the zone of a Schedule in use", doc(on, "UTC", "x", ""), doc(on, "Europe/Amsterdam", "x", ""), false},
+		{"the zone for a rule that is off", doc(off, "UTC", "x", ""), doc(off, "Europe/Amsterdam", "x", ""), true},
+		{"the zone without a Schedule", doc(always, "UTC", "x", ""), doc(always, "Europe/Amsterdam", "x", ""), true},
+		{"a Schedule's name", doc(on, "UTC", "x", ""), doc(on, "UTC", "y", ""), true},
+		{"a Schedule no rule names", doc(on, "UTC", "x", ""), doc(on, "UTC", "x", "1"), true},
+	} {
+		if got := SameRealization(c.a, c.b); got != c.same {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func TestRuleSchedule(t *testing.T) {
+	s := seededState(t)
+	p := mustRun(t, &s, `{"operations":[{"op":"create","collection":"schedules","localId":"s","value":{"name":"Work","ranges":[{"weekdays":[1],"start":"09:00","end":"17:00"}]}},`+
+		`{"op":"create","collection":"rules","localId":"r","value":{"name":"timed","enabled":false,"action":"accept","from":{"zones":[],"addresses":[]},"to":{"zones":[],"addresses":[]},"ports":[],"log":false,"schedule":"@s","cutConnections":false}}]}`)
+	id := p.Created["s"]
+	r := s.Config.Rules[slices.IndexFunc(s.Config.Rules, func(r rule) bool { return r.ID == p.Created["r"] })]
+	if r.Schedule != id || r.CutConnections == nil || *r.CutConnections {
+		t.Fatalf("rule %+v", r)
+	}
+	_, err := run(t, &s, `{"operations":[{"op":"delete","collection":"schedules","id":"`+id+`","expectedVersion":"`+string(s.Version)+`"}]}`)
+	if f := requireFault(t, err, "VALIDATION_FAILED"); len(f.Details) != 1 || f.Details[0].Key != string(changesObjectStillReferenced) {
+		t.Fatalf("a Schedule in use was deleted: %+v", f.Details)
 	}
 }
