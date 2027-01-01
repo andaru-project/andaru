@@ -66,5 +66,5 @@ Important details:
 
 - **IP filtering:** IPv4 and IPv6 groups (`deny`, `permit`, `match`, `alias`, `exempt`), aggregated aliases, per-group direction/zone/address/port filters, and CIDR limits.
 - **Feeds & enrichment:** Curated feeds catalog, shared feeds, Custom Lists, local `file://` feeds, GeoIP country selection, Reputation, Kill States, and Temporary Unlocks.
-- **CrowdSec:** Blocks the addresses that a CrowdSec server elsewhere bans, in both directions (Andaru runs no CrowdSec server itself). A ban ends the open connections of its address; a temporary unlock does not lift it.
+- **CrowdSec:** Blocks the addresses that a CrowdSec server elsewhere bans, in both directions (Andaru runs no CrowdSec server itself). Its rules stand where the Deny groups' rules stand, so the rule order under **IP › General** places them the same way, and a Permit group wins over a ban for traffic through the firewall. A ban ends the open connections of its address; an Exempt group or a temporary unlock does not lift it.
 - **Automation:** Scheduled and manual Updates, Starlark list scripts and Update hooks, failure notifications, and live entry/hit counters.
