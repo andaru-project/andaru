@@ -325,7 +325,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			}
 			// An add-on install or update: the catalog entry the administrator saw, and the grants of it they confirmed.
 			// A replace moves the add-on to that entry.
-			if q := r.URL.Query(); e == nil && collection == config.CollectionAddons && (q.Has("manifest") || q.Has("grants")) && r.Method != "DELETE" {
+			if q := r.URL.Query(); e == nil && collection == config.CollectionAddons && (q.Has("manifest") || q.Has("grants")) {
 				var grants []string
 				if q.Get("grants") != "" {
 					grants = strings.Split(q.Get("grants"), ",")

@@ -613,7 +613,7 @@ func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Change
 		if op[0].Op == OpCreate {
 			var created struct{ ID string }
 			_ = json.Unmarshal(op[0].Value, &created) // an id that the catalog does not list is refused below
-			id = created.ID
+			id = strings.TrimSpace(created.ID)
 		}
 		if m, ok := p.live.ByID(id); !ok || m.Digest() != input.addonUpdate {
 			return nil, fault("PRECONDITION_FAILED", "", msg.New(addonsUpdateWithdrawn))

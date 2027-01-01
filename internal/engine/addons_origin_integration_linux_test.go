@@ -464,10 +464,15 @@ func TestConfigAPIAddonGrants(t *testing.T) {
 	var saved struct {
 		Version string `json:"version"`
 	}
+	pad := "" // after the id in the body: input is stripped before it is looked up
 	save := func(method, target string) *httptest.ResponseRecorder {
 		t.Helper()
-		req := withActor(httptest.NewRequest(method, "/api/v1/config/addons"+target, strings.NewReader(`{"id":"`+id+`","enabled":false}`)), authz.ConfigurationWrite)
-		if method == http.MethodPut {
+		body := `{"id":"` + id + pad + `","enabled":false}`
+		if method == http.MethodDelete {
+			body = ""
+		}
+		req := withActor(httptest.NewRequest(method, "/api/v1/config/addons"+target, strings.NewReader(body)), authz.ConfigurationWrite)
+		if method != http.MethodPost {
 			req.Header.Set("If-Match", `"`+id+`.`+saved.Version+`"`)
 		}
 		rec := httptest.NewRecorder()
@@ -500,8 +505,19 @@ func TestConfigAPIAddonGrants(t *testing.T) {
 			body.Error.Key != "common.requestInvalid" || len(body.Error.Details) != 1 || body.Error.Details[0].Key != "config.addons.grantsNotConfirmed" {
 			t.Fatalf("%s %s without the grant = %d %s (%v), not 428 common.requestInvalid with config.addons.grantsNotConfirmed", step.method, step.target, refused.Code, refused.Body, err)
 		}
-		if rec := save(step.method, step.target+"&grants="+step.grant); rec.Code != step.saved {
+		if step.method == http.MethodPost {
+			pad = " "
+		}
+		rec := save(step.method, step.target+"&grants="+step.grant)
+		pad = ""
+		if rec.Code != step.saved {
 			t.Fatalf("%s %s with %s = %d, not %d: %s", step.method, step.target, step.grant, rec.Code, step.saved, rec.Body)
+		}
+	}
+	// A confirmation belongs to an install or an update: an uninstall that carries one is refused, not carried out.
+	for _, stray := range []string{"&manifest=" + bothDigest, "&grants=journalAccess"} {
+		if rec := save(http.MethodDelete, "/"+id+"?settings=delete"+stray); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "config.changes.manifestOnlyForAddonReplace") {
+			t.Fatalf("DELETE with %s = %d, not 400 config.changes.manifestOnlyForAddonReplace: %s", stray, rec.Code, rec.Body)
 		}
 	}
 }
