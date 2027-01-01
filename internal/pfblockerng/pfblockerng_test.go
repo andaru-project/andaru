@@ -149,6 +149,9 @@ func TestRevision(t *testing.T) {
 	if revision(declaration, secrets) != was || revision(declaration, map[string]secret.SecretValue{"ft": "changed"}) != was {
 		t.Error("the revision depends on more than the configuration")
 	}
+	if revision(strings.Replace(declaration, `"id":"ipl_1"`, `"log":true,"id":"ipl_1"`, 1), secrets) != was {
+		t.Error("a list's log, which is the firewall's alone, starts an Update")
+	}
 	for what, change := range map[string][2]string{"a secret's version": {`"ft","version":"4"`, `"ft","version":"5"`}, "another secret": {`"secret":"ft"`, `"secret":"other"`}, "a line of a Custom List": {"198.51.100.0", "198.51.101.0"}, "an entry": {"AS64500", "AS64501"}} {
 		if revision(strings.Replace(declaration, change[0], change[1], 1), secrets) == was {
 			t.Errorf("the revision does not follow %s", what)

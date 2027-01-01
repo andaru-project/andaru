@@ -73,6 +73,8 @@ type pfbIPList struct {
 	CIDRLimit int `json:"cidrLimit,omitempty"`
 	// KillStates says whether Kill States ends the connections of the list's addresses; nil is yes.
 	KillStates *bool `json:"killStates,omitempty"`
+	// Log has the list's rules write what they match to the firewall log.
+	Log bool `json:"log,omitempty"`
 }
 
 // pfbEntry is one source of a list's addresses: Ref is the ID of a feed, the two-letter code of a country or an AS number
@@ -371,6 +373,8 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			bad(p+"/cidrLimit", msg.New(pfblockerngExemptSetting))
 		case exempt && l.KillStates != nil && !*l.KillStates:
 			bad(p+"/killStates", msg.New(pfblockerngExemptSetting))
+		case exempt && l.Log:
+			bad(p+"/log", msg.New(pfblockerngExemptSetting))
 		case l.Action == "alias" && (l.Inbound != nil || l.Outbound != nil):
 			bad(p+"/action", msg.New(pfblockerngAliasRule))
 		case hasRule && l.Inbound == nil && l.Outbound == nil:

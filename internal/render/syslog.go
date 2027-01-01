@@ -81,7 +81,7 @@ func syslogAndaru() string {
 // internal/engine/logs_api.go), in rsyslog's script over imjournal's fields, in the screen's order. The entries are in
 // the journal that the rsyslog of conf reads; the DNS source has some in two.
 var syslogSources = []struct{ name, conf, match string }{
-	{"firewall", SyslogFirewallConf, syslogUnit("andaru-firewall-log.service")},
+	{"firewall", SyslogFirewallConf, syslogUnit("andaru-firewall-log.service", "pfblockerng-core.service")},
 	{"dhcp", SyslogConf, syslogUnit("kea-dhcp4.service", "kea-dhcp6.service")},
 	{"dns", SyslogConf, syslogUnit("unbound.service")},
 	{"dns", SyslogDNSConf, syslogUnit("pfblockerng-core.service")},

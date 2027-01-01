@@ -172,7 +172,8 @@ ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
     }
   },
   "firewall": {
-    "state": "absent"
+    "state": "loaded",
+    "clients": {}
   },
   "aliases": {
     "state": "absent"
