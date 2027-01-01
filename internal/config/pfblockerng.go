@@ -200,7 +200,7 @@ func (c *pfbCredentials) stored() map[string]*secretReference {
 	return c.Secrets
 }
 
-// pfbIPSettings are the settings of all IP lists.
+// pfbIPSettings are the settings of all IP lists. Those of the downloads hold for the feeds of the DNS lists too.
 type pfbIPSettings struct {
 	Place             string           `json:"place"`
 	Combined          []string         `json:"combined,omitempty"`

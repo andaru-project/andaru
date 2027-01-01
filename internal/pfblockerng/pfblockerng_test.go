@@ -289,7 +289,7 @@ func TestWithToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f, err := ReadFile(first); err != nil || f != (FileState{Revision: was.Revision, Token: strconv.FormatUint(was.Revision, 10), Lists: true}) {
+	if f, err := ReadFile(first); err != nil || f != (FileState{Revision: was.Revision, Token: strconv.FormatUint(was.Revision, 10), Lists: true, IPLists: true}) {
 		t.Fatalf("%+v %v", f, err)
 	}
 	if again, err := WithToken(first); err != nil || string(again) != string(first) {
@@ -762,6 +762,11 @@ func TestCheckWhileOff(t *testing.T) {
 		if err != nil || r == nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng/ipFeeds/0/text" || r.Problems[0].Message.Key != typedAsNumber {
 			t.Errorf("%s: %+v %v", section, r, err)
 		}
+	}
+	// A feed of DNS lists is judged before a list has it, as one of IP lists is.
+	names, _ := fake(t, `echo '{"fieldErrors":[{"field":"feeds/dnsbl.feeds[0].text","message":"x","code":"typed_line","params":{"line":1,"value":"no such"}}]}'; exit 1`)
+	if r, err := names.Check(t.Context(), json.RawMessage(`{"pfblockerng":{"dnsFeeds":[{"id":"1","name":"a","kind":"custom","content":"domains","text":"no such"}]}}`), nil); err != nil || r == nil || len(r.Problems) != 1 {
+		t.Errorf("a feed of DNS lists alone: %+v %v", r, err)
 	}
 	takes, root := fake(t, `echo '{"sets":[]}'`)
 	if r, err := takes.Check(t.Context(), json.RawMessage(`{"pfblockerng":{`+list+`}}`), nil); r != nil || err != nil {

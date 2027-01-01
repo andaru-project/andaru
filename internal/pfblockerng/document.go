@@ -385,8 +385,8 @@ type FileState struct {
 	Token string `json:"pendingToken"`
 	// ServesDNS says that Core answers DNS by the file.
 	ServesDNS bool `json:"-"`
-	// Lists says that a list is on.
-	Lists bool `json:"-"`
+	// Lists says that a list is on, and IPLists that an IP list is.
+	Lists, IPLists bool `json:"-"`
 }
 
 // ReadFile is the state of a settings file. Its error says nothing of the content, which holds secrets.
@@ -409,7 +409,8 @@ func ReadFile(content []byte) (FileState, error) {
 		return FileState{}, errors.New("pfBlockerNG's settings file does not read")
 	}
 	f.ServesDNS = f.Projections.DNS.Values.PfbDNSEnabled
-	f.Lists = len(f.Projections.IPv4.Values.Groups)+len(f.Projections.IPv6.Values.Groups)+len(f.Projections.Names.Values.Groups) > 0
+	f.IPLists = len(f.Projections.IPv4.Values.Groups)+len(f.Projections.IPv6.Values.Groups) > 0
+	f.Lists = f.IPLists || len(f.Projections.Names.Values.Groups) > 0
 	return f.FileState, nil
 }
 

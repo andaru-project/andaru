@@ -65,6 +65,16 @@ func TestDNSLists(t *testing.T) {
 			t.Errorf("logs each block, or does not answer with the null address: %v", g)
 		}
 	}
+	// Core finds a list's row by its name, and logs the blocks of one without.
+	for i, name := range []string{"Ads", "IPv4_only", "Off"} {
+		if g := policy["groups"].([]any)[i].(map[string]any); g["name"] != name {
+			t.Errorf("the row of %s: %v", name, g)
+		}
+	}
+	s.DNSLists[0].Entries[1].Enabled = false
+	if e := s.document(func(string) string { return "" }, DNSOff)["feeds/dnsbl"]["groups"].([]any)[0].(map[string]any)["entries"].([]any)[1].(map[string]any); e["enabled"] != false {
+		t.Errorf("an entry that is off: %v", e)
+	}
 	if policy := read(t).document(func(string) string { return "" }, DNSForward)["policy/dnsbl"]; policy["enabled"] != false {
 		t.Errorf("without a DNS list: %v", policy)
 	}
@@ -106,6 +116,26 @@ func TestDNSListsRevision(t *testing.T) {
 		if (revision(DNSForward, c.change) != was) != c.follows {
 			t.Errorf("%s: the revision follows it is %v", what, !c.follows)
 		}
+	}
+}
+
+// A feed that only an entry that is off names is in no list, so its text starts no Update.
+func TestDNSRevisionOfEntryOff(t *testing.T) {
+	revision := func(text string) uint64 {
+		s, err := Read(json.RawMessage(namesDeclaration))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.DNSLists[0].Entries[0].Enabled, s.DNSFeeds[0].Text = false, text
+		content, _ := s.File(nil, DNSForward)
+		f, err := ReadFile([]byte(content))
+		if err != nil || f.IPLists {
+			t.Fatalf("%+v %v", f, err)
+		}
+		return f.Revision
+	}
+	if revision("a.example") != revision("b.example") {
+		t.Error("the revision follows the feed of an entry that is off")
 	}
 }
 
@@ -175,8 +205,10 @@ func TestRealCoreDNSLists(t *testing.T) {
 		t.Errorf("%+v %v", failures, err)
 	}
 	// What pfB-DNS blocks by, which Core makes only when it answers DNS and a DNS list is on.
-	if made, err := filepath.Glob(filepath.Join(filepath.Dir(core.Socket), "resources", "dnsbl~feed-*")); err != nil || len(made) == 0 {
-		t.Errorf("no DNS list was made: %v", err)
+	for _, feed := range []string{"Ads", "Patterns", "Zones", "Allowed", "Four"} {
+		if made, err := filepath.Glob(filepath.Join(filepath.Dir(core.Socket), "resources", "dnsbl~feed-"+feed+"*")); err != nil || len(made) == 0 {
+			t.Errorf("the feed %s was not made: %v", feed, err)
+		}
 	}
 	for _, wrong := range []struct {
 		from, to, path string

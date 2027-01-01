@@ -6729,6 +6729,7 @@
     "/api/v1/config/pfblockerng/ipLists": {
       "get": {
         "operationId": "listSavedObjectsPfBlockerNGIPLists",
+        "x-required-capability": "configuration.read",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -6803,6 +6804,7 @@
       },
       "head": {
         "operationId": "headListSavedObjectsPfBlockerNGIPLists",
+        "x-required-capability": "configuration.read",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -6869,6 +6871,7 @@
       },
       "post": {
         "operationId": "createSavedObjectPfBlockerNGIPLists",
+        "x-required-capability": "configuration.write",
         "responses": {
           "201": {
             "description": "Saved state; never applied networking",
@@ -7007,6 +7010,7 @@
     "/api/v1/config/pfblockerng/ipLists/order": {
       "put": {
         "operationId": "orderPfBlockerNGIPLists",
+        "x-required-capability": "configuration.write",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -7157,6 +7161,7 @@
     "/api/v1/config/pfblockerng/ipLists/{id}": {
       "get": {
         "operationId": "getSavedObjectPfBlockerNGIPList",
+        "x-required-capability": "configuration.read",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -7235,6 +7240,7 @@
       },
       "head": {
         "operationId": "headGetSavedObjectPfBlockerNGIPList",
+        "x-required-capability": "configuration.read",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -7306,6 +7312,7 @@
       },
       "put": {
         "operationId": "replaceSavedObjectPfBlockerNGIPList",
+        "x-required-capability": "configuration.write",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -7442,6 +7449,7 @@
       },
       "delete": {
         "operationId": "deleteSavedObjectPfBlockerNGIPList",
+        "x-required-capability": "configuration.write",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -7580,6 +7588,7 @@
     "/api/v1/config/pfblockerng/dnsLists": {
       "get": {
         "operationId": "listSavedObjectsPfBlockerNGDNSLists",
+        "x-required-capability": "configuration.read",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -7654,6 +7663,7 @@
       },
       "head": {
         "operationId": "headListSavedObjectsPfBlockerNGDNSLists",
+        "x-required-capability": "configuration.read",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -7720,6 +7730,7 @@
       },
       "post": {
         "operationId": "createSavedObjectPfBlockerNGDNSLists",
+        "x-required-capability": "configuration.write",
         "responses": {
           "201": {
             "description": "Saved state; never applied networking",
@@ -7858,6 +7869,7 @@
     "/api/v1/config/pfblockerng/dnsLists/order": {
       "put": {
         "operationId": "orderPfBlockerNGDNSLists",
+        "x-required-capability": "configuration.write",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -8008,6 +8020,7 @@
     "/api/v1/config/pfblockerng/dnsLists/{id}": {
       "get": {
         "operationId": "getSavedObjectPfBlockerNGDNSList",
+        "x-required-capability": "configuration.read",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -8086,6 +8099,7 @@
       },
       "head": {
         "operationId": "headGetSavedObjectPfBlockerNGDNSList",
+        "x-required-capability": "configuration.read",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -8157,6 +8171,7 @@
       },
       "put": {
         "operationId": "replaceSavedObjectPfBlockerNGDNSList",
+        "x-required-capability": "configuration.write",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -8293,6 +8308,7 @@
       },
       "delete": {
         "operationId": "deleteSavedObjectPfBlockerNGDNSList",
+        "x-required-capability": "configuration.write",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -11495,6 +11511,7 @@
     "/api/v1/config/pfblockerng/ipSettings": {
       "get": {
         "operationId": "getSavedObjectPfBlockerNGIPSettings",
+        "x-required-capability": "configuration.read",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking. While unset: a null value at version 0, the version a first save names",
@@ -11574,6 +11591,7 @@
       },
       "head": {
         "operationId": "headGetSavedObjectPfBlockerNGIPSettings",
+        "x-required-capability": "configuration.read",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking. While unset: a null value at version 0, the version a first save names",
@@ -11646,6 +11664,7 @@
       },
       "put": {
         "operationId": "replaceSavedObjectPfBlockerNGIPSettings",
+        "x-required-capability": "configuration.write",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -11783,6 +11802,7 @@
       },
       "delete": {
         "operationId": "deleteSavedObjectPfBlockerNGIPSettings",
+        "x-required-capability": "configuration.write",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",

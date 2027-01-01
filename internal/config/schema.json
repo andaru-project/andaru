@@ -10513,6 +10513,10 @@
         {
           "type": "object",
           "properties": {
+            "name": {
+              "maxLength": 117,
+              "pattern": "^(0[A-Za-z0-9_]+|[A-Za-z1-9_][A-Za-z0-9_]*)$"
+            },
             "format": {
               "enum": [
                 "auto",
