@@ -29,11 +29,12 @@ export function SchedulesScreen({ api, session, onSaved, onSessionLost }: Schedu
 
   function saved(message: string) {
     setNotice(message);
+    setFailure('');
     onSaved();
     void resource.reload();
   }
 
-  const panel = { api, onSaved: saved, onRefused: () => void resource.reload(), onAbandoned: setFailure, onSessionLost };
+  const panel = { api, onSaved: saved, onRefused: () => void resource.reload(), onAbandoned: (message: string) => { setNotice(''); setFailure(message); }, onSessionLost };
 
   return (
     <Stack>
@@ -148,7 +149,7 @@ function useSave(field: RegExp, noun: string, { onClose, onSaved, onRefused, onA
   }
   const refuse = (next: Map<string, string>) => { setErrors(next); setFailure(''); setRefusals((count) => count + 1); };
   const alert = failure && <Alert color="red" role="alert" title={t('schedules.notSaved')}>{failure}</Alert>;
-  return { form, errors, alert, busy, save, refuse, clear: () => setErrors(new Map()) };
+  return { form, errors, alert, busy, save, refuse, setErrors };
 }
 
 const field = /^\/(name|description|ranges(?:\/\d+\/(?:weekdays|start|end))?)(?:\/|$)/;
@@ -158,13 +159,22 @@ type RangeRow = ScheduleRange & { key: number; all: boolean };
 const rangeOf = ({ weekdays: days, start, end, all }: RangeRow): ScheduleRange => ({ weekdays: days.toSorted((a, b) => a - b), ...(all ? { start: '00:00', end: '00:00' } : { start, end }) });
 const rangeRow = (range: ScheduleRange = { weekdays: [], start: '', end: '' }): RangeRow => ({ ...range, ...(allDay(range) ? { start: '', end: '' } : {}), all: allDay(range), key: newRowKey() });
 
+// withoutTimes takes the errors of the times at index away, and those after them move up.
+function withoutTimes(errors: Map<string, string>, index: number) {
+  return new Map([...errors].flatMap(([path, message]): Array<[string, string]> => {
+    const [, at, rest] = /^ranges\/(\d+)(\/.*)$/.exec(path) ?? [];
+    if (at === undefined || Number(at) < index) return [[path, message]];
+    return Number(at) === index ? [] : [[`ranges/${Number(at) - 1}${rest}`, message]];
+  }));
+}
+
 function ScheduleEditor({ zone, saved, ...panel }: PanelProps & { zone: string; saved?: SavedObject<Schedule> }) {
   const { api, onClose } = panel;
   const [name, setName] = useState(saved?.value.name ?? '');
   const [description, setDescription] = useState(saved?.value.description ?? '');
   const [ranges, setRanges] = useState(() => saved?.value.ranges.map(rangeRow) ?? [rangeRow()]);
   const id = useId();
-  const { form, errors, alert, busy, save, refuse, clear } = useSave(field, t('schedules.noun'), panel);
+  const { form, errors, alert, busy, save, refuse, setErrors } = useSave(field, t('schedules.noun'), panel);
   const change = (key: number, next: Partial<RangeRow>) => setRanges((all) => all.map((range) => (range.key === key ? { ...range, ...next } : range)));
 
   function submit(event: FormEvent) {
@@ -208,7 +218,7 @@ function ScheduleEditor({ zone, saved, ...panel }: PanelProps & { zone: string; 
                       </div>
                       <Group justify="space-between">
                         <Switch styles={{ body: { alignItems: 'center' } }} label={t('schedules.editor.allDay')} checked={row.all} onChange={(event) => change(row.key, { all: event.currentTarget.checked })} />
-                        {ranges.length > 1 && <Button size="compact-xs" variant="subtle" color="red" aria-label={t('schedules.editor.removeNumber', { number: index + 1 })} onClick={() => { clear(); setRanges((all) => all.filter((other) => other.key !== row.key)); }}>{t('common.remove')}</Button>}
+                        {ranges.length > 1 && <Button size="compact-xs" variant="subtle" color="red" aria-label={t('schedules.editor.removeNumber', { number: index + 1 })} onClick={() => { setErrors(withoutTimes(errors, index)); setRanges((all) => all.filter((other) => other.key !== row.key)); }}>{t('common.remove')}</Button>}
                       </Group>
                       {!row.all && (
                         <SimpleGrid minColWidth="8.5rem">
@@ -239,12 +249,14 @@ function ZoneEditor({ clock, ...panel }: PanelProps & { clock: SavedObject<Clock
   const here = browserTimeZone();
   // The engine takes UTC and the names with an area.
   const named = (name: string) => name === 'UTC' || name.includes('/');
+  // The version that the panel opened on: the page may read a newer one behind it.
+  const [version] = useState(clock?.version ?? '0');
   const [zone, setZone] = useState(clock?.value.timeZone ?? (named(here) ? here : 'UTC'));
   const { form, errors, alert, busy, save } = useSave(/^\/(?:clock\/)?(timeZone)$/, t('schedules.zone.noun'), panel);
   const zones = timeZoneOptions(zone).filter(({ value }) => named(value));
   return (
     <Drawer opened onClose={onClose} position="right" size="md" title={t('schedules.zone.title')} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
-      <form ref={form} noValidate onSubmit={(event) => { event.preventDefault(); void save(() => api.saveClock({ timeZone: zone }, clock?.version ?? '0'), t('schedules.zone.saved', { zone })); }}>
+      <form ref={form} noValidate onSubmit={(event) => { event.preventDefault(); void save(() => api.saveClock({ timeZone: zone }, version), t('schedules.zone.saved', { zone })); }}>
         <Stack>
           {alert}
           {zone !== here && zones.some(({ value }) => value === here) && <Group><Button size="xs" variant="default" disabled={busy} onClick={() => setZone(here)}>{t('schedules.zone.useBrowser', { zone: here })}</Button></Group>}

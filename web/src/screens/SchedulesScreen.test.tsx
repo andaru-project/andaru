@@ -170,12 +170,16 @@ it('takes the errors of times away with them', async () => {
   show();
   await user.click(await screen.findByRole('button', { name: 'Edit the schedule Work' }));
   const panel = await screen.findByRole('dialog', { name: 'Edit Work' });
+  await user.clear(within(panel).getByRole('textbox', { name: /Name/ }));
+  await user.click(within(within(panel).getByRole('group', { name: 'Times 2' })).getByRole('checkbox', { name: 'Saturday' }));
   for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']) await user.click(within(within(panel).getByRole('group', { name: 'Times 1' })).getByRole('checkbox', { name: day }));
   await user.click(within(panel).getByRole('button', { name: 'Save schedule' }));
-  expect(within(panel).getByText('Choose at least one day.')).toBeInTheDocument();
+  expect(within(panel).getAllByText('Choose at least one day.')).toHaveLength(2);
   await user.click(within(panel).getByRole('button', { name: 'Remove times 1' }));
-  expect(within(panel).queryByText('Choose at least one day.')).not.toBeInTheDocument();
-  expect(within(panel).getByText('Sat, all day')).toBeInTheDocument();
+  // The errors of the other fields stay, those of the second times with them.
+  expect(within(panel).getByText('Choose at least one day.')).toBeInTheDocument();
+  expect(within(panel).getByText('Enter a name.')).toBeInTheDocument();
+  expect(within(panel).getByRole('switch', { name: 'All day' })).toBeChecked();
   expect(within(panel).queryByRole('button', { name: /^Remove times/ })).not.toBeInTheDocument();
 });
 
@@ -200,6 +204,11 @@ it('leaves the next panel open when a save of a closed one is answered, and repo
   await saveAndLeave();
   await act(async () => { answers[1]!(jsonResponse(400, { error: { code: 'VALIDATION_FAILED', message: 'Name already exists.', details: [] } })); });
   expect(await screen.findByRole('alert')).toHaveTextContent('Name already exists.');
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  await saveAndLeave();
+  await act(async () => { answers[2]!(jsonResponse(200, { value: night, version: '6' })); });
+  expect(await screen.findByRole('status')).toHaveTextContent('is saved.');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('reads the Schedules again after a refusal, so the panel opens on what is saved', async () => {
@@ -232,4 +241,18 @@ it('names the rule that began to use a schedule while its delete was asked', asy
   await waitFor(() => expect(dialog).toHaveTextContent('The firewall rule Office hours uses this schedule.'));
   expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
   expect(within(dialog).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+});
+
+it('refuses a time zone again that somebody else changed while the panel is open', async () => {
+  const user = userEvent.setup();
+  let saved = clock;
+  const { fetch } = show({ '/api/v1/config/clock': () => jsonResponse(200, saved), 'PUT /api/v1/config/clock': () => jsonResponse(412, { error: { code: 'VERSION_CONFLICT', message: 'Changed.' } }) });
+  await user.click(await screen.findByRole('button', { name: 'Change time zone' }));
+  const panel = await screen.findByRole('dialog', { name: 'Time zone' });
+  saved = { value: { timeZone: 'Asia/Tokyo' }, version: '5' };
+  await user.click(within(panel).getByRole('button', { name: 'Save time zone' }));
+  expect(await screen.findByText(/^Schedules follow Asia\/Tokyo/)).toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'Save time zone' }));
+  await waitFor(() => expect(sent(fetch, 'PUT')).toHaveLength(2));
+  expect(sent(fetch, 'PUT').map(({ match }) => match)).toEqual(['"clock.4"', '"clock.4"']);
 });
