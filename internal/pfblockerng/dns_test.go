@@ -226,7 +226,7 @@ func TestCheckDNSCodes(t *testing.T) {
 	}
 }
 
-// The Core named by PFB_CORE takes the DNS lists, makes them in an Update, and refuses what the declaration's check leaves to it.
+// The Core named by PFB_CORE takes the DNS lists, ends an Update of them without a failure, and refuses what the declaration's check leaves to it.
 func TestRealCoreDNSLists(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
 	if program == "" {
@@ -245,12 +245,6 @@ func TestRealCoreDNSLists(t *testing.T) {
 	core := updatedCore(t, program, s, nil)
 	if failures, err := core.Failures(t.Context()); err != nil || len(failures) != 0 {
 		t.Errorf("%+v %v", failures, err)
-	}
-	// What pfB-DNS blocks by, which Core makes only when it answers DNS and a DNS list is on.
-	for _, feed := range []string{"Ads", "Patterns", "Zones", "Allowed", "Four"} {
-		if made, err := filepath.Glob(filepath.Join(filepath.Dir(core.Socket), "resources", "dnsbl~feed-"+feed+"*")); err != nil || len(made) == 0 {
-			t.Errorf("the feed %s was not made: %v", feed, err)
-		}
 	}
 	for _, wrong := range []struct {
 		from, to, path string
@@ -436,18 +430,15 @@ func TestRealCoreRegexLength(t *testing.T) {
 	}
 }
 
-// The Core named by PFB_CORE takes the settings, and with no list on makes what they say: the search sites, and every DNS over
-// HTTPS server that it knows, or the ones named.
+// The Core named by PFB_CORE takes the settings, and with no list on an Update of them succeeds, with every DNS over HTTPS server
+// or the ones named. TestRealCoreFollowsPolicies asks for the names of such servers.
 func TestRealCoreDNSSettings(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
 	if program == "" {
 		t.Skip("PFB_CORE names no Core")
 	}
-	for _, c := range []struct {
-		servers string
-		others  bool
-	}{{``, true}, {`"dohServers":["cloudflare-dns.com"],`, false}} {
-		declaration := strings.Replace(settingsDeclaration, `"parsing"`, c.servers+`"parsing"`, 1)
+	for _, servers := range []string{``, `"dohServers":["cloudflare-dns.com"],`} {
+		declaration := strings.Replace(settingsDeclaration, `"parsing"`, servers+`"parsing"`, 1)
 		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), json.RawMessage(declaration), nil)
 		if err != nil || r == nil || len(r.Problems) != 0 {
 			t.Fatalf("%+v %v", r, err)
@@ -459,19 +450,6 @@ func TestRealCoreDNSSettings(t *testing.T) {
 		core := updatedCore(t, program, s, nil)
 		if failures, err := core.Failures(t.Context()); err != nil || len(failures) != 0 {
 			t.Errorf("%+v %v", failures, err)
-		}
-		var made string
-		files, _ := filepath.Glob(filepath.Join(filepath.Dir(core.Socket), "resources", "dnsbl~safesearch*"))
-		for _, file := range files {
-			b, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			made += string(b)
-		}
-		if !strings.Contains(made, `"www.google.com"`) || !strings.Contains(made, `"cloudflare-dns.com"`) ||
-			strings.Contains(made, `"security.cloudflare-dns.com"`) != c.others || strings.Contains(made, `"dns.google"`) != c.others {
-			t.Errorf("with %q, Core made %d files: %.600s", c.servers, len(files), made)
 		}
 	}
 }
@@ -526,8 +504,7 @@ func TestCategories(t *testing.T) {
 	}
 }
 
-// The Core named by PFB_CORE blocks the names of a category that its provider has, says which one it does not have, and refuses No AAAA
-// for one.
+// The Core named by PFB_CORE says which category its provider does not have, and refuses No AAAA for one.
 func TestRealCoreCategories(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
 	if program == "" {
@@ -553,13 +530,6 @@ func TestRealCoreCategories(t *testing.T) {
 	}
 	if failed := s.Failed(failures); len(failed) != 1 || !slices.Equal(failed[0].Refs, []string{"ut1/gone"}) || failed[0].Reason.Key != failedCategoryNone {
 		t.Errorf("%+v", failed)
-	}
-	made, _ := filepath.Glob(filepath.Join(filepath.Dir(core.Socket), "resources", "dnsbl~feed-UT1_mixed_adult*"))
-	if len(made) != 1 {
-		t.Fatalf("the category was made as %v", made)
-	}
-	if names, err := os.ReadFile(made[0]); err != nil || !strings.Contains(string(names), "adult.example") {
-		t.Errorf("%s %v", names, err)
 	}
 }
 

@@ -264,14 +264,14 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 }
 
 // TestRealCoreFollowsPolicies has a real Core block names for some clients only, as the policies say: by an alias and a user, while
-// a Schedule is active, and by a list that no one else has.
+// a Schedule is active, by a list that no one else has, and by the name of a DNS over HTTPS server.
 func TestRealCoreFollowsPolicies(t *testing.T) {
 	const member, sleeper, free = "192.0.2.50", "192.0.2.51", "192.0.2.52"
 	b := newCoreBox(t, "dhcp6", pfblockerng.DNSRecursive)
 	for _, a := range []string{coreListener4, member, sleeper, free} {
 		b.ip("address", "add", a+"/24", "dev", "lan")
 	}
-	standInUnbound(t)
+	asked, _ := standInUnbound(t)
 	s, err := pfblockerng.Read([]byte(`{"pfblockerng":{
 		"dnsFeeds":[{"id":"00000000-0000-4000-8000-000000000001","name":"Typed","kind":"custom","content":"domains","text":"games.example\n"}],
 		"dnsLists":[{"id":"dnl_1","name":"Games","enabled":true,"policyOnly":true,"entries":[{"kind":"feed","ref":"00000000-0000-4000-8000-000000000001","enabled":true,"action":"deny"}]}],
@@ -279,7 +279,7 @@ func TestRealCoreFollowsPolicies(t *testing.T) {
 		"userGroups":[{"id":"pug_1","name":"Alias","aliases":["adr_1"]},{"id":"pug_2","name":"User","users":["pus_1"]}],
 		"policies":[{"id":"pol_1","name":"Always","enabled":true,"userGroups":["pug_1"],"schedule":"sch_always","dnsLists":["dnl_1"]},
 			{"id":"pol_2","name":"Never","enabled":true,"userGroups":["pug_2"],"schedule":"sch_never","dnsLists":["dnl_1"]},
-			{"id":"pol_3","name":"Other","enabled":true,"userGroups":["pug_2"],"dnsLists":["dnl_1"],"response":"nodata","schedule":"sch_later","blockDoh":true}]}}`))
+			{"id":"pol_3","name":"Other","enabled":true,"userGroups":["pug_2"],"dnsLists":["dnl_1"],"response":"nodata","schedule":"sch_later","blockDoh":true,"dohServers":["dns.google"]}]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,6 +312,16 @@ func TestRealCoreFollowsPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.until("a policy that became active", sleeper, coreListener4, "games.example.", dns.TypeA, "0.0.0.0") // a list keeps its own answer
+	// Of the DNS over HTTPS servers, the one that the policy names is blocked, and Unbound is not asked for it.
+	asked()
+	for _, server := range []string{"dns.google.", "cloudflare-dns.com."} {
+		if _, err := b.ask(sleeper, coreListener4, server, dns.TypeA); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := asked(); !slices.Equal(got, []string{sleeper + " cloudflare-dns.com."}) {
+		t.Errorf("Unbound was asked %q", got)
+	}
 }
 
 // TestRealCoreForwards has a real Core forward by the settings and a platform document that Andaru rendered. What the upstream
