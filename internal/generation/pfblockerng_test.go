@@ -243,6 +243,52 @@ func TestPfBlockerNGLifecycle(t *testing.T) {
 	step("still none", one, "")
 }
 
+func TestPfBlockerNGUnchangedInputsKeepTheirPlacement(t *testing.T) {
+	r := Realizer{Root: t.TempDir(), Chown: os.Chown}
+	settings := placed{path: pfblockerng.SettingsFile, mode: 0o640, uid: os.Geteuid(), gid: os.Getegid(), data: []byte("settings")}
+	hook := settings
+	hook.path, hook.data = pfblockerng.HookDir+"/hook_pre_test.star", []byte("hook")
+	target := []placed{settings, hook}
+	if err := r.place(nil, target); err != nil {
+		t.Fatal(err)
+	}
+	held, err := r.held(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat := func(name string) os.FileInfo {
+		t.Helper()
+		info, err := os.Stat(r.Root + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	settingsBefore, hookBefore := stat(settings.path), stat(hook.path)
+	hooksBefore := stat(pfblockerng.HookDir)
+	network := placed{path: "/run/systemd/network/50-andaru-eth0.network", mode: 0o644, uid: -1, gid: -1, data: []byte("changed network")}
+	if err := r.place(held, append(target, network)); err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(settingsBefore, stat(settings.path)) || !os.SameFile(hookBefore, stat(hook.path)) || !hooksBefore.ModTime().Equal(stat(pfblockerng.HookDir).ModTime()) {
+		t.Fatal("an unrelated network change replaced the settings or hook")
+	}
+	if err := os.Chmod(r.Root+settings.path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held, err = r.held(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook.data = []byte("changed hook")
+	if err := r.place(held, []placed{settings, hook}); err != nil {
+		t.Fatal(err)
+	}
+	if stat(settings.path).Mode().Perm() != settings.mode || os.SameFile(hookBefore, stat(hook.path)) {
+		t.Fatal("a wrong mode was not repaired or a changed hook was not replaced")
+	}
+}
+
 // The hooks are root's files that Core's group reads, beside the settings. A hook changed alone tells Core nothing: it reads
 // the file at the Update. One that is gone is removed, and a rollback puts the one before back.
 func TestPfBlockerNGHooks(t *testing.T) {

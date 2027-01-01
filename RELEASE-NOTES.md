@@ -58,6 +58,8 @@ A segment's addresses now stay in the order in which you enter them, and the fir
 
 The traffic simulator (Diagnostics › Traffic simulator) now evaluates traffic on the firewall instead of in the browser, including pfBlockerNG IP lists and domain or URL targets. Domain names are looked up through pfB-DNS, and when pfBlockerNG Core cannot answer or a list is not yet applied, the simulator reports an unknown result rather than showing traffic as allowed. **Simulate**, on a row of Diagnostics › Connections, the firewall log or the DNS log, opens it with that traffic filled in.
 
+When the traffic simulator can show how to allow or block a target, choose **Not what you expected? Click here.** below the result. The suggestions link to the rule, list or setting to change.
+
 Behind another router, UPnP can now find the public address by itself: choose "Find it" under Services > UPnP & NAT-PMP. The firewall then asks stun.nextcloud.com for it.
 
 A firewall rule can now follow a schedule, such as school nights from 21:00 to 07:00, and applies only while the schedule is active. Add schedules under Firewall › Schedules, and choose one on the rule. Open connections are closed with it too, unless you turn that off on the rule. Schedules follow the time zone set on their page, and UTC until you set one.

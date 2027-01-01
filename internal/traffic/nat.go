@@ -429,7 +429,7 @@ func (sc *simContext) buildEgressRules(fam uint8) []fwsim.Rule {
 	// 2. Hairpin NAT reflection masquerade (nft.go:124-131).
 	if sc.reflectionEnabled {
 		for _, e := range sc.usablePrefixes {
-			if !e.staticIPv4 || isUplink(e.segment, sc.linksByID) {
+			if !e.staticIPv4 || isUplink(e.segment, sc.linksByID[e.segment.Link]) {
 				continue
 			}
 			id := "hairpin:" + e.segment.ID + ":" + e.prefix.Masked().String()

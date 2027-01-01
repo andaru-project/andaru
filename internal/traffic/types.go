@@ -112,6 +112,7 @@ const (
 type CoreClient interface {
 	LookupListed(ctx context.Context, addresses []netip.Addr) ([]pfblockerng.ListedAddress, error)
 	SimulateDNS(ctx context.Context, req pfblockerng.DNSSimulateRequest) (pfblockerng.DNSSimulateResult, error)
+	AddressChanges(ctx context.Context, client, target netip.Addr) ([]pfblockerng.Change, error)
 	Update(ctx context.Context) (pfblockerng.UpdateState, error)
 }
 
@@ -139,7 +140,11 @@ type Input struct {
 	SavedDiffersFromLive bool
 	// PfbWaiting says the engine has an unconfirmed apply or a pfBlockerNG settings file Core
 	// has not yet been notified to follow, so live sets are not authoritative.
-	PfbWaiting       bool
+	PfbWaiting bool
+	// ComparePfbSets reports the Core sets that can be used to simulate the saved settings.
+	ComparePfbSets func(context.Context, *pfblockerng.Settings, *pfblockerng.Settings) map[string]bool
+	// SuggestChanges permits advice for an account authorized to write the configuration.
+	SuggestChanges   bool
 	LiveLinks        []host.LinkStatus
 	LiveLeases6      []generation.Lease6View
 	Leases6Available bool
@@ -148,15 +153,28 @@ type Input struct {
 	Core CoreClient
 	// Now is the time by which a rule's Schedule is active or not.
 	Now time.Time
+
+	// held is whether the sets of some tables hold the address heldAddr, whatever Core says: a change that is tried out.
+	held            map[string]bool
+	heldAddr        netip.Addr
+	unchangedTables map[string]bool
 }
+
+// ReferenceCollection names the saved collection or simulator component an object reference points to.
+type ReferenceCollection string
+
+const (
+	refDefaultPolicy ReferenceCollection = "policy"
+	refCrowdSec      ReferenceCollection = "pfblockerng.crowdsec"
+)
 
 // ObjectRef identifies the configuration object or system component that decided a step.
 type ObjectRef struct {
-	Collection string `json:"collection"`
-	ID         string `json:"id,omitempty"`
-	Name       string `json:"name,omitempty"`
-	Number     int    `json:"number,omitempty"`
-	Kind       string `json:"kind,omitempty"`
+	Collection ReferenceCollection `json:"collection"`
+	ID         string              `json:"id,omitempty"`
+	Name       string              `json:"name,omitempty"`
+	Number     int                 `json:"number,omitempty"`
+	Kind       string              `json:"kind,omitempty"`
 }
 
 // ZoneBadge describes a zone badge shown beside an ingress or routing step.
@@ -217,6 +235,9 @@ type Response struct {
 	Warnings      []Note        `json:"warnings"`
 	Steps         []Step        `json:"steps"`
 	Targets       []TargetTrace `json:"targets,omitempty"`
+	// Changes turn the result around, the one with the narrowest effect first. Each works alone, but for
+	// a target that is blocked at two layers, dns and another: it takes one of each.
+	Changes []Change `json:"changes,omitempty"`
 }
 
 // ValidationIssue is a structured validation error for a single request field.
@@ -278,8 +299,11 @@ type declaration struct {
 			Port    int  `json:"port"`
 		} `json:"ssh"`
 	} `json:"management"`
-	DHCP             []dhcpEntry      `json:"dhcp"`
-	DHCP6            []dhcp6Entry     `json:"dhcp6"`
+	DHCP  []dhcpEntry  `json:"dhcp"`
+	DHCP6 []dhcp6Entry `json:"dhcp6"`
+	DNS   *struct {
+		Segments []string `json:"segments"`
+	} `json:"dns"`
 	VirtualAddresses []virtualAddress `json:"virtualAddresses"`
 	Routes           []staticRoute    `json:"routes"`
 	VPN              vpnSettings      `json:"vpn"`

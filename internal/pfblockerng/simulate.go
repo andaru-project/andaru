@@ -81,223 +81,6 @@ func CombinedTable(class string, family int) string {
 	return "pfB_" + c + "_Aggregated_v" + strconv.Itoa(family)
 }
 
-// UnchangedTables returns the firewall table names whose Core-defining inputs are identical
-// between s (saved) and live. Any difference in global ingest/policy/extras/hooks/scripts/secrets
-// invalidates all tables but CrowdSec's, so the simulator never treats stale live sets as authoritative.
-func (s *Settings) UnchangedTables(live *Settings) map[string]bool {
-	out := map[string]bool{}
-	if s == nil || live == nil {
-		return out
-	}
-	// Only the LAPI server and its credential determine the IP tables while CrowdSec is on.
-	if s.CrowdSec() && live.CrowdSec() {
-		saved, running := s.IPSettings.CrowdSec, live.IPSettings.CrowdSec
-		if saved.URL == running.URL && saved.Key == running.Key {
-			out[CrowdSecTable(4)], out[CrowdSecTable(6)] = true, true
-		}
-	}
-	if globalSetKey(s) != globalSetKey(live) {
-		return out
-	}
-
-	reputationOn := s.IPSettings.Reputation.Max || s.IPSettings.Reputation.PMax || s.IPSettings.Reputation.DMax
-	for _, fam := range []string{"ipv4", "ipv6"} {
-		famNum := 4
-		if fam == "ipv6" {
-			famNum = 6
-		}
-		savedLists := enabledFamilyLists(s, fam)
-		liveLists := enabledFamilyLists(live, fam)
-
-		// Any change to exempt lists in a family can alter set membership across that family.
-		if !slices.Equal(exemptKeys(s, savedLists), exemptKeys(live, liveLists)) {
-			continue
-		}
-		// Reputation aggregates /24s across IPv4 lists, so any IPv4 list change can alter IPv4 sets.
-		if fam == "ipv4" && reputationOn && !slices.Equal(allListKeys(s, savedLists), allListKeys(live, liveLists)) {
-			continue
-		}
-
-		// Index live non-exempt lists by name and track per-class ordered non-alias sequences.
-		liveByName := make(map[string]string, len(liveLists))
-		liveNonAlias := map[string][]string{}
-		liveByClass := map[string][]string{}
-		for i := range liveLists {
-			l := &liveLists[i]
-			if !l.HasSet() {
-				continue
-			}
-			k := listSetKey(live, l)
-			liveByName[l.Name] = k
-			cls := l.class()
-			liveByClass[cls] = append(liveByClass[cls], k)
-			if !strings.HasPrefix(l.action(), "Alias_") {
-				liveNonAlias[cls] = append(liveNonAlias[cls], k)
-			}
-		}
-
-		savedNonAliasIdx := map[string]int{}
-		classDirty := map[string]bool{}
-		savedByClass := map[string][]string{}
-		for i := range savedLists {
-			l := &savedLists[i]
-			if !l.HasSet() {
-				continue
-			}
-			k := listSetKey(s, l)
-			cls := l.class()
-			savedByClass[cls] = append(savedByClass[cls], k)
-			if strings.HasPrefix(l.action(), "Alias_") {
-				if lk, ok := liveByName[l.Name]; ok && lk == k {
-					out[l.Table()] = true
-				}
-				continue
-			}
-			idx := savedNonAliasIdx[cls]
-			savedNonAliasIdx[cls] = idx + 1
-			liveSeq := liveNonAlias[cls]
-			if !classDirty[cls] && idx < len(liveSeq) && liveSeq[idx] == k {
-				out[l.Table()] = true
-			} else {
-				classDirty[cls] = true
-			}
-		}
-
-		for _, cls := range s.IPSettings.Combined {
-			if slices.Equal(savedByClass[cls], liveByClass[cls]) {
-				if tbl := CombinedTable(cls, famNum); tbl != "" {
-					out[tbl] = true
-				}
-			}
-		}
-	}
-	return out
-}
-
-func globalSetKey(s *Settings) string {
-	const redacted = "<redacted>"
-	hide := func(string) string { return redacted }
-	used := s.inUse()
-	doc := used.document(hide, DNSOff)
-
-	// killStates does not affect set membership.
-	policyIP := make(map[string]any, len(doc["policy/ip"]))
-	for k, v := range doc["policy/ip"] {
-		if k != "killStates" {
-			policyIP[k] = v
-		}
-	}
-
-	scripts := map[string]string{}
-	for _, own := range used.Scripts {
-		scripts[own.Name] = own.Content
-	}
-
-	var enabledHooks []Hook
-	for _, h := range s.Hooks {
-		if h.Enabled {
-			enabledHooks = append(enabledHooks, h)
-		}
-	}
-
-	// Global secret versions (the proxy's password, and the access of the sources).
-	globalRefs := map[string]Secret{}
-	for path, ref := range used.Refs() {
-		if strings.HasPrefix(path, "/pfblockerng/ipSettings/") {
-			globalRefs[path] = ref
-		}
-	}
-
-	return encode([]any{
-		doc["ingest"],
-		policyIP,
-		doc["extras"],
-		scripts,
-		enabledHooks,
-		globalRefs,
-	})
-}
-
-func enabledFamilyLists(s *Settings, fam string) []IPList {
-	var out []IPList
-	for _, l := range s.IPLists {
-		if l.Enabled && l.Family == fam {
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
-func exemptKeys(s *Settings, lists []IPList) []string {
-	var out []string
-	for i := range lists {
-		if lists[i].Action == "exempt" {
-			out = append(out, listSetKey(s, &lists[i]))
-		}
-	}
-	return out
-}
-
-func allListKeys(s *Settings, lists []IPList) []string {
-	out := make([]string, len(lists))
-	for i := range lists {
-		out[i] = listSetKey(s, &lists[i])
-	}
-	return out
-}
-
-// listSetKey hashes every Core-visible input of one enabled list (entries, Core action/class,
-// per-list cidrLimit, referenced feeds via s.feed, and referenced credential secret versions).
-func listSetKey(s *Settings, l *IPList) string {
-	const redacted = "<redacted>"
-	hide := func(string) string { return redacted }
-
-	lCopy := *l
-	lCopy.Entries = slices.DeleteFunc(slices.Clone(l.Entries), func(e Entry) bool { return !e.Enabled })
-
-	type feedProjection struct {
-		Feed    map[string]any    `json:"feed"`
-		Secrets map[string]Secret `json:"secrets,omitempty"`
-	}
-	feeds := map[string]feedProjection{}
-	for _, e := range lCopy.Entries {
-		if e.Kind != "feed" {
-			continue
-		}
-		if _, done := feeds[e.Ref]; done {
-			continue
-		}
-		for _, f := range s.IPFeeds {
-			if f.ID != e.Ref {
-				continue
-			}
-			var sec map[string]Secret
-			if f.Credential != "" {
-				sec = s.set(f.Credential).Secrets
-			}
-			feeds[e.Ref] = feedProjection{
-				Feed:    s.feed(f, hide),
-				Secrets: sec,
-			}
-			break
-		}
-	}
-
-	cidrLimit := 0
-	if l.Family == "ipv4" {
-		cidrLimit = l.CIDRLimit
-	}
-	return encode([]any{
-		l.Name,
-		l.Family,
-		l.action(),
-		l.class(),
-		cidrLimit,
-		s.entries(&lCopy),
-		feeds,
-	})
-}
-
 type rawListedFeed struct {
 	Feed  string `json:"feed"`
 	Entry string `json:"entry"`
@@ -476,6 +259,55 @@ type DNSSimulateResult struct {
 	Addresses      []netip.Addr
 	AddressesKnown bool
 	Listed         []ListedAddress
+	Changes        []Change
+}
+
+// ChangeLayer is what a change works on: the answer to a name, or what the lists say of an address.
+type ChangeLayer string
+
+const (
+	ChangeDNS ChangeLayer = "dns"
+	ChangeIP  ChangeLayer = "ip"
+)
+
+// ChangeCode is what a change does.
+type ChangeCode string
+
+const (
+	ChangeAdd     ChangeCode = "add_entry"
+	ChangeRemove  ChangeCode = "remove_entry"
+	ChangeTurnOff ChangeCode = "turn_off"
+)
+
+// ChangeAction is the action of the group that ChangeAdd adds an entry to.
+type ChangeAction string
+
+const (
+	ChangePermit ChangeAction = "permit"
+	ChangeDeny   ChangeAction = "deny"
+	ChangeExempt ChangeAction = "exempt"
+)
+
+// Change is one change of the settings that turns around what Core says of a target, as SimulateTraffic names it.
+type Change struct {
+	Layer    ChangeLayer  `json:"layer"`
+	Code     ChangeCode   `json:"code"`
+	Action   ChangeAction `json:"action"`
+	List     string       `json:"list"`     // the ID of the Custom List; "" when one has to be made
+	Group    string       `json:"group"`    // the name of its group; "" when that has to be made too
+	Policy   string       `json:"policy"`   // of ChangeTurnOff: its ID, "" for the settings of all clients
+	Feature  string       `json:"feature"`  // of ChangeTurnOff
+	Entry    string       `json:"entry"`    // what to add or remove
+	Policies []string     `json:"policies"` // the IDs of those whose clients it affects; none is every client
+}
+
+// AddressChanges asks Core which changes of the settings let client reach target, which the lists block, or block it.
+func (c Client) AddressChanges(ctx context.Context, client, target netip.Addr) ([]Change, error) {
+	var answer struct {
+		Changes []Change `json:"changes"`
+	}
+	err := c.call(ctx, "SimulateTraffic", map[string]any{"target": target.String(), "client": client.String(), "direction": "egress"}, &answer)
+	return answer.Changes, err
 }
 
 // SimulateDNS asks Core's SimulateTraffic for a domain/URL and maps Core's codes into Andaru's own vocabulary.
@@ -516,6 +348,7 @@ func (c Client) SimulateDNS(ctx context.Context, req DNSSimulateRequest) (DNSSim
 			Params  map[string]string `json:"params"`
 			Details json.RawMessage   `json:"details"`
 		} `json:"segments"`
+		Changes []Change `json:"changes"`
 	}
 	if err := c.call(ctx, "SimulateTraffic", params, &raw); err != nil {
 		return DNSSimulateResult{}, err
@@ -525,8 +358,9 @@ func (c Client) SimulateDNS(ctx context.Context, req DNSSimulateRequest) (DNSSim
 	}
 
 	out := DNSSimulateResult{
-		Target: raw.Input.Target,
-		Qtype:  raw.Input.Qtype,
+		Target:  raw.Input.Target,
+		Qtype:   raw.Input.Qtype,
+		Changes: raw.Changes,
 	}
 	if out.Target == "" {
 		out.Target = req.Target

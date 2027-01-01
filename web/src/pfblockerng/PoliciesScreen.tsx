@@ -144,7 +144,7 @@ export function PfbPoliciesScreen({ api, session, onSaved, onSessionLost }: PfbP
                       const { id, name } = policy;
                       const schedule = schedules.find((one) => one.id === policy.schedule);
                       return (
-                        <Table.Tr key={id}>
+                        <Table.Tr key={id} id={id} className="rule">
                           <Table.Td className={canWrite ? 'beside' : 'labelled'} data-label={t('pfb.policies.order')}>
                             <Group gap={4} wrap="nowrap">
                               <Text size="sm">{index + 1}</Text>

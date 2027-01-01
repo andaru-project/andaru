@@ -704,6 +704,32 @@ func TestCheckSets(t *testing.T) {
 	}
 }
 
+func TestCompareSetsReadsCoreVerdict(t *testing.T) {
+	for name, answer := range map[string]string{
+		"reported": `echo '{"sets":[{"name":"known","unchanged":true},{"name":"changed","unchanged":false},{"name":"old"}],"crowdsecUnchanged":true}'`,
+		"no proof": `echo '{"sets":[{"name":"known"}]}'`,
+		"refused":  `echo '{"sets":[{"name":"known","unchanged":true}]}'; exit 1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, root := fake(t, answer)
+			settings := read(t)
+			current, _ := settings.File(secrets, DNSOff)
+			got := c.CompareSets(t.Context(), settings, secrets, []byte(current))
+			if name == "reported" {
+				if len(got.Tables) != 1 || !got.Tables["known"] || !got.CrowdSec {
+					t.Fatalf("comparison: %+v", got)
+				}
+			} else if len(got.Tables) != 0 || got.CrowdSec {
+				t.Fatalf("unconfirmed sets: %+v", got)
+			}
+			sent, err := os.ReadFile(filepath.Join(root, "current"))
+			if err != nil || len(sent) == 0 || strings.Contains(string(sent), `"projections"`) {
+				t.Fatalf("current projections were not sent: %v", err)
+			}
+		})
+	}
+}
+
 func TestCheckRefuses(t *testing.T) {
 	c, _ := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.feeds[0].url","message":"no s3cret-token here","code":"from_the_future"},
 		{"field":"feeds/ipv4.feeds[1].credential","message":"x","code":"reserved_header","params":{"header":"s3cret-token"}},

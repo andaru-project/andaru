@@ -73,6 +73,13 @@ describe('the DNS page of pfBlockerNG', () => {
   beforeEach(() => setTimeZone('UTC'));
   afterEach(() => vi.unstubAllGlobals());
 
+  it('opens the group named by a link', async () => {
+    routes();
+    renderDns(allCaps, '/pfblockerng/dns?list=dnl_2');
+    const editor = within(await screen.findByRole('dialog'));
+    expect(editor.getByRole('textbox', { name: 'Name' })).toHaveValue('Mine');
+  });
+
   it('lists the groups in order with what they hold and what failed', async () => {
     routes();
     renderDns();

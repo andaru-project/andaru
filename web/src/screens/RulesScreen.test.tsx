@@ -41,6 +41,8 @@ it('lists the rules in execution order, each as a sentence of names', async () =
   show();
   await screen.findByText('LAN out, except the printers');
   expect(rows().map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(['1', '2', '3']);
+  // The simulator's result links to a rule by its ID.
+  expect(rows().map((row) => row.id)).toEqual(saved.map((rule) => rule.id));
   const first = within(rows()[0]).getAllByRole('cell');
   expect(first[2]).toHaveTextContent('accept');
   // "From lan, not the printers, to wan, HTTPS": the word "not", never a colour alone.

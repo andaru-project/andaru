@@ -19,6 +19,22 @@ type fakeCore struct {
 	dnsErr      error
 	dnsCalls    []pfblockerng.DNSSimulateRequest
 	lookupCalls int
+	changes     []pfblockerng.Change
+	changesErr  error
+}
+
+func unchanged(names ...string) func(context.Context, *pfblockerng.Settings, *pfblockerng.Settings) map[string]bool {
+	return func(context.Context, *pfblockerng.Settings, *pfblockerng.Settings) map[string]bool {
+		sets := make(map[string]bool, len(names))
+		for _, name := range names {
+			sets[name] = true
+		}
+		return sets
+	}
+}
+
+func (f *fakeCore) AddressChanges(context.Context, netip.Addr, netip.Addr) ([]pfblockerng.Change, error) {
+	return f.changes, f.changesErr
 }
 
 func (f *fakeCore) Update(context.Context) (pfblockerng.UpdateState, error) {
@@ -333,9 +349,28 @@ func TestPfBlockerNGUnknownNeverSaysNotBlocked(t *testing.T) {
 	rSame := sim(t, cfg, reqSaved, func(in *traffic.Input) {
 		in.Core = &fakeCore{listed: map[netip.Addr]pfblockerng.ListedAddress{dst: {Address: dst}}}
 		in.LiveDeclaration = mustJSON(t, cfg)
+		in.ComparePfbSets = unchanged("pfB_BadIPs_v4")
 	})
 	if rSame.Verdict != traffic.VerdictAccept || rSame.DecidedBy.ID != "rul_lan_out" {
 		t.Fatalf("unchanged saved list should evaluate via Core: %+v", rSame)
+	}
+	other := pfbConfig("ownFirst", []any{denyOut})
+	// The firewall order can change without altering a table's contents. Use only Core's verdict for that table.
+	rCompared := sim(t, cfg, reqSaved, func(in *traffic.Input) {
+		in.Core = &fakeCore{listed: map[netip.Addr]pfblockerng.ListedAddress{dst: {Address: dst}}}
+		in.LiveDeclaration = mustJSON(t, other)
+		in.ComparePfbSets = unchanged("pfB_BadIPs_v4")
+	})
+	if rCompared.Verdict != traffic.VerdictAccept || rCompared.DecidedBy.ID != "rul_lan_out" {
+		t.Fatalf("table confirmed by Core should evaluate: %+v", rCompared)
+	}
+	withoutProof := sim(t, cfg, reqSaved, func(in *traffic.Input) {
+		in.Core = &fakeCore{listed: map[netip.Addr]pfblockerng.ListedAddress{dst: {Address: dst}}}
+		in.LiveDeclaration = in.Declaration
+		in.ComparePfbSets = unchanged()
+	})
+	if withoutProof.Verdict != traffic.VerdictUnknown {
+		t.Fatalf("the same declarations must still have verified applied inputs: %+v", withoutProof)
 	}
 }
 
@@ -898,6 +933,9 @@ func TestCrowdSec(t *testing.T) {
 				in.Core = tc.core
 				if tc.live != nil {
 					in.LiveDeclaration = mustJSON(t, tc.live)
+				}
+				if tc.name == "saved as it runs" {
+					in.ComparePfbSets = unchanged("pfB_Trusted_v4", "crowdsec_v4", "crowdsec_v6")
 				}
 			})
 			step := findStep(r, traffic.StageFilter)

@@ -98,6 +98,37 @@ func (b *pfbBench) followed() {
 	b.after(2*time.Minute, "")
 }
 
+func TestPfbUpdateObserverRetainsSimulatorProof(t *testing.T) {
+	previous := systemRoot
+	systemRoot = t.TempDir()
+	t.Cleanup(func() { systemRoot = previous })
+	b := newPfbBench(t)
+	b.followed()
+	path := systemRoot + pfblockerng.SettingsFile
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"format":1,"revision":7,"pendingToken":"7"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	placed := b.clock.Add(-time.Second)
+	if err := os.Chtimes(path, placed, placed); err != nil {
+		t.Fatal(err)
+	}
+	b.starts(pfblockerng.UpdateApply)
+	b.ends(pfblockerng.Succeeded)
+	b.starts("scheduled")
+	b.ends(pfblockerng.Succeeded)
+	_, _, inputs, err := readPfbListInputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := b.pfbUpdates.core.Update(t.Context())
+	if err != nil || state.Trigger != "scheduled" || !b.listProof.reusable(inputs, state) {
+		t.Fatalf("the observer did not retain the full Update's proof across scheduled work: %+v, %v", state, err)
+	}
+}
+
 // Core is told once of a confirmed change, and starts its Update itself: the engine asks for none.
 func TestPfbFollow(t *testing.T) {
 	b := newPfbBench(t)

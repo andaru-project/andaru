@@ -29,6 +29,63 @@ type fakeTrafficStore struct {
 	versions map[config.Version]json.RawMessage
 }
 
+func TestTrafficSetComparisonRequiresAppliedInputs(t *testing.T) {
+	placed := time.Date(2027, time.January, 1, 0, 0, 0, 500, time.UTC)
+	valid := pfblockerng.UpdateState{Scope: pfblockerng.UpdateBoth, Trigger: pfblockerng.UpdateManual, Result: pfblockerng.Succeeded, Started: placed.Unix() + 1}
+	for name, change := range map[string]func(*pfblockerng.UpdateState){
+		"partial":       func(u *pfblockerng.UpdateState) { u.Scope = "dnsbl" },
+		"scheduled":     func(u *pfblockerng.UpdateState) { u.Trigger = "scheduled" },
+		"still running": func(u *pfblockerng.UpdateState) { u.Running = true },
+		"apply pending": func(u *pfblockerng.UpdateState) { u.PendingApply = true },
+		"older inputs":  func(u *pfblockerng.UpdateState) { u.Started = placed.Unix() - 1 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			other := valid
+			change(&other)
+			if updateUsesInstalledInputs(other, placed, placed) {
+				t.Fatal("accepted an Update that does not prove which inputs were applied")
+			}
+		})
+	}
+	if !updateUsesInstalledInputs(valid, placed, placed) {
+		t.Fatal("rejected a full Update of the installed inputs")
+	}
+	sameSecond := valid
+	sameSecond.Started = placed.Unix()
+	if !updateUsesInstalledInputs(sameSecond, placed, time.Time{}) || updateUsesInstalledInputs(sameSecond, placed, placed) {
+		t.Fatal("same-second ordering is established by the settings token only")
+	}
+}
+
+func TestTrafficSetComparisonRetainsObservedFullUpdate(t *testing.T) {
+	placed := time.Date(2027, time.January, 1, 0, 0, 0, 500, time.UTC)
+	inputs := pfbListInputs{token: "revision-one", settingsAt: placed, hooksAt: placed}
+	full := pfblockerng.UpdateState{Scope: pfblockerng.UpdateBoth, Trigger: pfblockerng.UpdateManual, Result: pfblockerng.Succeeded, Started: placed.Unix() + 1}
+	scheduled := full
+	scheduled.Trigger, scheduled.Started = "scheduled", full.Started+1
+	var proof pfbListProof
+	if proof.reusable(inputs, scheduled) || !proof.reusable(inputs, full) || !proof.reusable(inputs, scheduled) {
+		t.Fatal("scheduled work should preserve an observed full rebuild without establishing one")
+	}
+	for name, change := range map[string]func(*pfbListInputs, *pfblockerng.UpdateState){
+		"changed token":    func(i *pfbListInputs, _ *pfblockerng.UpdateState) { i.token = "revision-two" },
+		"replaced file":    func(i *pfbListInputs, _ *pfblockerng.UpdateState) { i.settingsAt = placed.Add(time.Second) },
+		"changed hook":     func(i *pfbListInputs, _ *pfblockerng.UpdateState) { i.hooksAt = placed.Add(time.Second) },
+		"pending settings": func(_ *pfbListInputs, u *pfblockerng.UpdateState) { u.PendingApply = true },
+		"running Update":   func(_ *pfbListInputs, u *pfblockerng.UpdateState) { u.Running = true },
+		"partial Update":   func(_ *pfbListInputs, u *pfblockerng.UpdateState) { u.Scope = "dnsbl" },
+		"failed Update":    func(_ *pfbListInputs, u *pfblockerng.UpdateState) { u.Result = pfblockerng.Failed },
+	} {
+		t.Run(name, func(t *testing.T) {
+			nextInputs, nextUpdate := inputs, scheduled
+			change(&nextInputs, &nextUpdate)
+			if proof.reusable(nextInputs, nextUpdate) {
+				t.Fatal("used old proof for different inputs or an unsettled Update")
+			}
+		})
+	}
+}
+
 func (f *fakeTrafficStore) Snapshot(context.Context) (config.SnapshotView, error) {
 	return config.SnapshotView{SavedVersion: f.head, Value: f.versions[f.head]}, nil
 }
@@ -223,7 +280,8 @@ func TestTrafficSimulateAPI(t *testing.T) {
 	}
 
 	// 5. Saved mode evaluates savedDecl ("2", which drops TCP/443).
-	wSaved := call(http.MethodPost, trafficSimulatePath, `{"mode":"saved","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","srcPort":50000,"destination":"1.1.1.1","dstPort":443}`, authz.ConfigurationRead)
+	const savedProbe = `{"mode":"saved","ingressSegmentId":"` + segLAN + `","protocol":"tcp","srcIp":"192.168.1.50","srcPort":50000,"destination":"1.1.1.1","dstPort":443}`
+	wSaved := call(http.MethodPost, trafficSimulatePath, savedProbe, authz.ConfigurationRead)
 	if wSaved.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d %s", wSaved.Code, wSaved.Body)
 	}
@@ -234,6 +292,15 @@ func TestTrafficSimulateAPI(t *testing.T) {
 	}
 	if savedRes.Verdict != trafficsim.VerdictDrop || savedRes.Version != string(verSaved) || savedRes.DecidedBy == nil || savedRes.DecidedBy.ID != "rul_drop" {
 		t.Fatalf("saved mode must evaluate savedDecl (drop, version %q), got: %+v", verSaved, savedRes)
+	}
+	if len(savedRes.Changes) != 0 {
+		t.Fatal("read-only simulation returned change advice")
+	}
+	wWriter := call(http.MethodPost, trafficSimulatePath, savedProbe, authz.ConfigurationRead, authz.ConfigurationWrite)
+	assertTrafficSchema(t, respSchema, wWriter.Body.Bytes())
+	var writerRes trafficsim.Response
+	if err := json.Unmarshal(wWriter.Body.Bytes(), &writerRes); err != nil || len(writerRes.Changes) != 1 || writerRes.Changes[0].Destination != "1.1.1.1" {
+		t.Fatalf("writer should get a rule for the tested destination: %+v, %v", writerRes, err)
 	}
 
 	// 6. Create live generation pointing to verLive ("1", which accepts TCP/443), while saved head stays "2".

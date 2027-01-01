@@ -355,7 +355,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     '/services/upnp': <UpnpScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/vpn/openvpn': <OpenVPNScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/diagnostics/connections': <ConnectionsScreen api={api} canReadConfig={canReadChanges} onSessionLost={onSessionLost} />,
-    [trafficSimulatorPath]: <TrafficFlowScreen api={api} prefill={trafficPrefill} onSessionLost={onSessionLost} />,
+    [trafficSimulatorPath]: <TrafficFlowScreen api={api} prefill={trafficPrefill} canWrite={capabilities.has('configuration.write')} onSessionLost={onSessionLost} />,
     '/changes': <ChangesScreen api={api} session={session} state={changes.data} stateError={changes.error} connected={connected} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/system/details': <SystemDetailsScreen system={system} api={api} canRename={capabilities.has('configuration.apply')} onSessionLost={onSessionLost} />,
     '/system/certificates': <CertificatesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,

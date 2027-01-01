@@ -366,6 +366,13 @@ func (r Realizer) place(from, to []placed) error {
 			}
 			continue
 		}
+		// Saved traffic simulations use placement times to establish which settings and hooks Core applied.
+		if f.path == pfblockerng.SettingsFile || strings.HasPrefix(f.path, pfblockerng.HookDir+"/") {
+			if old, ok := find(from, f.path); ok && old.sha256 != "" && old.sha256 == placedDigest(f) &&
+				old.mode == f.mode && old.uid == f.uid && old.gid == f.gid {
+				continue
+			}
+		}
 		dirMode := fs.FileMode(0o755)
 		if strings.HasPrefix(f.path, ipsecDir+"/") {
 			if err := os.MkdirAll(r.Root+ipsecDir, 0o700); err != nil {

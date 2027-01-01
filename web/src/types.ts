@@ -2467,4 +2467,21 @@ export interface TrafficSimulateResponse {
   warnings: TrafficNote[];
   steps: TrafficStep[];
   targets?: TrafficTargetTrace[];
+  changes?: TrafficChange[];
+}
+
+// TrafficChange is one change of the settings that turns the result around. Each works alone, but for a target that is blocked at two
+// layers, dns and another: it takes one of each.
+export interface TrafficChange {
+  layer: 'dns' | 'ip' | 'rules';
+  code: 'add_entry' | 'remove_entry' | 'turn_off' | 'add_rule';
+  action?: 'permit' | 'deny' | 'exempt' | 'accept' | 'drop';
+  entry?: string;
+  destination?: string;
+  feed?: TrafficObjectRef;
+  group?: TrafficObjectRef;
+  policy?: TrafficObjectRef;
+  feature?: string;
+  policies?: TrafficObjectRef[];
+  above?: TrafficObjectRef;
 }

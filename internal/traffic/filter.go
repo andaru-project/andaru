@@ -9,6 +9,7 @@ import (
 
 	"github.com/pfBlockerNG/pfBlockerNG/go/fwsim"
 
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
@@ -45,14 +46,14 @@ func (sc *simContext) buildRuleset(fam uint8) *fwsim.Ruleset {
 	sc.meta["policy:input"] = ruleMeta{
 		code:           "filter.defaultPolicy",
 		params:         map[string]any{"chain": string(ChainInput)},
-		ref:            &ObjectRef{Collection: "policy", ID: "input", Kind: "defaultPolicy"},
+		ref:            &ObjectRef{Collection: refDefaultPolicy, ID: "input", Kind: "defaultPolicy"},
 		logged:         defaultLog,
 		afterUserRules: true,
 	}
 	sc.meta["policy:forward"] = ruleMeta{
 		code:           "filter.defaultPolicy",
 		params:         map[string]any{"chain": string(ChainForward)},
-		ref:            &ObjectRef{Collection: "policy", ID: "forward", Kind: "defaultPolicy"},
+		ref:            &ObjectRef{Collection: refDefaultPolicy, ID: "forward", Kind: "defaultPolicy"},
 		logged:         defaultLog,
 		afterUserRules: true,
 	}
@@ -457,10 +458,10 @@ func (sc *simContext) buildPfbRules(fam uint8, inbound, outbound, allowPermit bo
 			}
 
 			id := "pfb:" + s.ID + ":" + side.direction
-			collection := "pfblockerng.ipLists"
+			collection := ReferenceCollection(config.CollectionPfBlockerNGIPLists)
 			kind := ""
 			if s.ID == pfblockerng.CrowdSecID {
-				collection = "pfblockerng.crowdsec"
+				collection = refCrowdSec
 			} else if s.Family == 6 {
 				kind = "ipv6"
 			} else {
@@ -602,7 +603,7 @@ func (sc *simContext) buildUserRules(fam uint8, isInput bool) []fwsim.Rule {
 		id := "rule:" + r.ID
 		sc.meta[id] = ruleMeta{
 			params:       map[string]any{"number": i + 1, "name": r.Name},
-			ref:          &ObjectRef{Collection: "rules", ID: r.ID, Name: r.Name, Number: i + 1},
+			ref:          &ObjectRef{Collection: ReferenceCollection(config.CollectionRules), ID: r.ID, Name: r.Name, Number: i + 1},
 			logged:       r.Log,
 			ruleIndex:    i,
 			scheduleName: sched.name,

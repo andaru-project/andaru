@@ -46,6 +46,7 @@ async function edit(user: ReturnType<typeof userEvent.setup>, name: string) {
 it('shows the policies in their order, what each does, and the DNS settings last', async () => {
   show();
   const [first, second, last, ...rest] = await rows();
+  expect(first).toHaveAttribute('id', school.id);
   expect(first).toHaveTextContent('1');
   expect(first).toHaveTextContent('School nightsNo gamesChildrenAll weekActiveDNS groups: GamesYouTube strict · SafeSearch on · Block DNS over HTTPS Servers off');
   expect(second).toHaveTextContent('GuestsVisitors and ChildrenAlwaysBlocks nothing');

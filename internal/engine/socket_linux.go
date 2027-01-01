@@ -481,7 +481,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 				head, err := store.Snapshot(ctx)
 				return head.Value, err
 			}},
-		trafficAPI:      &trafficAPI{store: store, stateDir: stateDir, readLinks: host.ReadLinks, core: pfblockerng.Client{Socket: systemRoot + pfblockerng.CoreSocket}, pfbWaiting: pfbLists.waiting},
+		trafficAPI:      &trafficAPI{store: store, stateDir: stateDir, readLinks: host.ReadLinks, core: pfblockerng.Client{Socket: systemRoot + pfblockerng.CoreSocket}, pfbWaiting: pfbLists.waiting, setInputs: store.RealizationInput, listProof: &pfbLists.listProof},
 		retentionAPI:    pruner,
 		syncAPI:         &syncAPI{sync: settingsRepository, audits: audits, backups: backups, locked: coordinator.withAuthorizationLock, reconcile: reconcileAccounts, toStandby: applies.applyStandby, applyView: applies.view, unlessAwaiting: applies.unlessAwaiting},
 		addonsAPI:       addonsHandler,

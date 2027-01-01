@@ -63,11 +63,11 @@ const sampleOneToOne: OneToOneNat = {
   destination: [],
 };
 
-function renderNat(caps = rwCaps, onSaved = vi.fn()) {
+function renderNat(caps = rwCaps, onSaved = vi.fn(), at = '/') {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[at]}>
       <NatScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={vi.fn()} />
     </MemoryRouter>,
   );
@@ -76,6 +76,18 @@ function renderNat(caps = rwCaps, onSaved = vi.fn()) {
 describe('NatScreen', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('opens on the tab and has the entry that a link of another page names', async () => {
+    fetchRoutes({
+      '/api/v1/config': sampleSnapshot,
+      '/api/v1/config/nat/port-forwards': { state: 'saved', savedVersion: '5', version: '2', items: [{ value: sampleForward, version: '3' }] },
+      '/api/v1/config/nat/one-to-one': { state: 'saved', savedVersion: '5', version: '1', items: [{ value: sampleOneToOne, version: '2' }] },
+      '/api/v1/config/nat/outbound': { state: 'saved', savedVersion: '5', version: '1', value: { mode: 'automatic' } },
+    });
+    renderNat(roCaps, undefined, '/firewall/nat?tab=one-to-one#o2o_1');
+    expect(await screen.findByRole('tab', { name: '1:1 NAT (1)', selected: true })).toBeVisible();
+    expect((await screen.findByText('Mail server')).closest('tr')).toHaveAttribute('id', 'o2o_1');
   });
 
   it('lists port forwards, toggles enabled state, and adds a new port forward', async () => {
