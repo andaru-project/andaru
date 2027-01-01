@@ -964,6 +964,8 @@ func (sc *simContext) unknownStep(id string, stage StepStage, why string, meta r
 		code = "unknown.redirectDynamic"
 	case whyDynamicAlias:
 		code = "unknown.dynamicAlias"
+	case whyVPN:
+		code = "unknown.vpn"
 	case fwsim.WhySourcePort:
 		code = "unknown.sourcePort"
 	case fwsim.WhyPort:

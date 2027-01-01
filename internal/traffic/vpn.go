@@ -1,0 +1,189 @@
+package traffic
+
+import (
+	"net/netip"
+	"slices"
+
+	"github.com/pfBlockerNG/pfBlockerNG/go/fwsim"
+)
+
+// vpnSettings is what the simulator reads of the VPN connections: enough to say that one of them may take a packet, as
+// internal/render sets them up. Where the packet goes then, it does not know yet.
+type vpnSettings struct {
+	WireGuard []struct {
+		ID      string `json:"id"`
+		Enabled bool   `json:"enabled"`
+		vpnListener
+		ListenPort int      `json:"listenPort"`
+		Addresses  []string `json:"addresses"`
+		Peers      []struct {
+			Enabled         bool     `json:"enabled"`
+			AllowedIPs      []string `json:"allowedIps"`
+			RouteAllowedIPs *bool    `json:"routeAllowedIps"`
+		} `json:"peers"`
+	} `json:"wireguard"`
+	OpenVPN []struct {
+		ID      string `json:"id"`
+		Enabled bool   `json:"enabled"`
+		vpnListener
+		Role            string `json:"role"`
+		Protocol        string `json:"protocol"`
+		Port            int    `json:"port"`
+		TunnelNetwork4  string `json:"tunnelNetwork4"`
+		TunnelNetwork6  string `json:"tunnelNetwork6"`
+		PullRoutes      bool   `json:"pullRoutes"`
+		ClientOverrides []struct {
+			RemoteSubnets []string `json:"remoteSubnets"`
+		} `json:"clientOverrides"`
+	} `json:"openvpn"`
+	IPsec []ipsecSettings `json:"ipsec"`
+}
+
+type ipsecSettings struct {
+	ID              string   `json:"id"`
+	Enabled         bool     `json:"enabled"`
+	Mode            string   `json:"mode"`
+	LocalSegment    string   `json:"localSegment"`
+	LocalSubnets    []string `json:"localSubnets"`
+	RemoteSubnets   []string `json:"remoteSubnets"`
+	TunnelAddresses []string `json:"tunnelAddresses"`
+	VirtualPool     []string `json:"virtualPool"`
+	NATTraversal    *bool    `json:"natTraversal"`
+}
+
+type vpnListener struct {
+	AllowListenPort     *bool    `json:"allowListenPort"`
+	AllowListenSegments []string `json:"allowListenSegments"`
+}
+
+// vpnRoute is the routing step of a packet a VPN connection may have to do with.
+func vpnRoute() []fwsim.Route { return []fwsim.Route{{ID: "route:vpn", Why: whyVPN}} }
+
+// vpnListens says whether an enabled VPN connection takes p, which is for the firewall itself, on its port.
+func (sc *simContext) vpnListens(p fwsim.Packet) bool {
+	port := func(l vpnListener, proto uint8, port int) bool {
+		segments := l.AllowListenSegments
+		if len(segments) == 0 {
+			segments = sc.allUplinkSegmentIDs()
+		}
+		return (l.AllowListenPort == nil || *l.AllowListenPort) && p.Proto == proto && int(p.Dst.Port.First) == port && slices.Contains(segments, sc.ingressSegment.ID)
+	}
+	for _, w := range sc.d.VPN.WireGuard {
+		if w.Enabled && port(w.vpnListener, ipProtoUDP, w.ListenPort) {
+			return true
+		}
+	}
+	for _, o := range sc.d.VPN.OpenVPN {
+		proto := ipProtoUDP
+		if o.Protocol == "tcp" {
+			proto = ipProtoTCP
+		}
+		if o.Enabled && o.Role == "server" && port(o.vpnListener, proto, o.Port) {
+			return true
+		}
+	}
+	for _, c := range sc.d.VPN.IPsec {
+		var l vpnListener
+		if c.LocalSegment != "" {
+			l.AllowListenSegments = []string{c.LocalSegment}
+		}
+		if c.Enabled && (port(l, ipProtoUDP, 500) || (c.NATTraversal == nil || *c.NATTraversal) && port(l, ipProtoUDP, 4500)) {
+			return true
+		}
+	}
+	return false
+}
+
+// vpnNetworks are the networks behind the enabled VPN connections: their own, and what is routed into them.
+func (sc *simContext) vpnNetworks() []netip.Prefix {
+	var out []netip.Prefix
+	add := func(raw ...string) {
+		for _, r := range raw {
+			if px, ok := parsePrefix(r); ok {
+				out = append(out, px.Masked())
+			}
+		}
+	}
+	enabled := map[string]bool{}
+	for _, w := range sc.d.VPN.WireGuard {
+		if !w.Enabled {
+			continue
+		}
+		enabled[w.ID] = true
+		add(w.Addresses...)
+		for _, p := range w.Peers {
+			if p.Enabled && (p.RouteAllowedIPs == nil || *p.RouteAllowedIPs) {
+				add(p.AllowedIPs...)
+			}
+		}
+	}
+	for _, o := range sc.d.VPN.OpenVPN {
+		if !o.Enabled {
+			continue
+		}
+		enabled[o.ID] = true
+		add(o.TunnelNetwork4, o.TunnelNetwork6)
+		for _, c := range o.ClientOverrides {
+			add(c.RemoteSubnets...)
+		}
+		if o.Role == "client" && o.PullRoutes {
+			add("0.0.0.0/0", "::/0") // what the server pushes is not in the configuration
+		}
+	}
+	for _, c := range sc.d.VPN.IPsec {
+		if c.Enabled {
+			enabled[c.ID] = true
+			add(c.TunnelAddresses...)
+			add(c.VirtualPool...)
+		}
+	}
+	for _, r := range sc.d.Routes {
+		if r.Enabled && enabled[r.Target.ID] {
+			add(r.Destination)
+		}
+	}
+	return out
+}
+
+// vpnPolicy says whether a policy-based IPsec connection takes what goes from one address to the other, whatever the
+// routes say.
+func (sc *simContext) vpnPolicy(from, to netip.Addr) bool {
+	in := func(a netip.Addr, networks []string) bool {
+		return slices.ContainsFunc(networks, func(n string) bool {
+			px, ok := parsePrefix(n)
+			return ok && px.Contains(a)
+		})
+	}
+	return slices.ContainsFunc(sc.d.VPN.IPsec, func(c ipsecSettings) bool {
+		return c.Enabled && c.Mode == "policy-based" && in(to, c.RemoteSubnets) && (len(c.LocalSubnets) == 0 || in(from, c.LocalSubnets))
+	})
+}
+
+// vpnBits is the length of the longest prefix of a VPN connection that holds a, -1 when none does.
+func (sc *simContext) vpnBits(a netip.Addr) int {
+	bits := -1
+	for _, px := range sc.vpnNetworks() {
+		if px.Contains(a) {
+			bits = max(bits, px.Bits())
+		}
+	}
+	return bits
+}
+
+// connectedBits is the length of the longest prefix of a segment that holds a, -1 when none does.
+func (sc *simContext) connectedBits(a netip.Addr) int {
+	bits := -1
+	for _, e := range sc.usablePrefixes {
+		if e.prefix.Contains(a) {
+			bits = max(bits, e.prefix.Bits())
+		}
+	}
+	return bits
+}
+
+// fromVPN says whether a packet from a comes out of a tunnel. A tunnel for everything (0.0.0.0/0, or its two halves)
+// says nothing of a source.
+func (sc *simContext) fromVPN(src, dst netip.Addr) bool {
+	bits := sc.vpnBits(src)
+	return bits > 1 && bits > sc.connectedBits(src) || sc.connectedBits(src) < 0 && sc.vpnPolicy(dst, src)
+}

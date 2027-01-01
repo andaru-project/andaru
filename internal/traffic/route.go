@@ -17,6 +17,10 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 	dst := p.Dst.Addr
 	src := p.Src.Addr
 
+	if sc.fromVPN(src, dst) {
+		return vpnRoute()
+	}
+
 	// 1. Local owner, ingress broadcast, or link-local multicast -> input chain.
 	isIngressBcast := false
 	if dst.Is4() {
@@ -36,6 +40,9 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 	isLocalMcast := isLinkLocalMulticast(dst)
 	owner := sc.findLocalOwner(dst)
 
+	if owner != nil && sc.vpnListens(p) {
+		return vpnRoute()
+	}
 	if owner != nil || isIngressBcast || isLocalMcast {
 		id := "route:local"
 		switch {
@@ -284,6 +291,15 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 			}
 			return []fwsim.Route{{ID: id, Kind: fwsim.RouteForward, Out: r.hostSegment.ID}}
 		}
+	}
+
+	// A VPN connection wins like a static route does (step 7), and a tie with one is unknown too.
+	if bits := sc.vpnBits(dst); !isLinkLocalIPv6(src) && !isLinkLocalIPv6(dst) && (sc.vpnPolicy(src, dst) || bits >= 0 &&
+		(bestStatic == nil || bits >= bestStatic.prefix.Bits()) &&
+		(bestConnected == nil || bits > bestConnected.prefix.Bits()) &&
+		(bestDelegated == nil || bits > bestDelegated.prefix.Bits()) &&
+		(bestUnreachable == nil || bits > bestUnreachable.prefix.Bits())) {
+		return vpnRoute()
 	}
 
 	// Collect default uplinks ahead of step 7 so a /0 static route compares metrics with them.
