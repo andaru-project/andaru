@@ -26,6 +26,12 @@ Describe 'pfBlockerNG packaging'
     The output should equal 1
   End
 
+  It 'has Core read the time zone where andaru realize places it'
+    file=$(sed -n 's/^const ZoneFile = "\(.*\)"$/\1/p' "$root/internal/pfblockerng/platform.go")
+    When call grep -cxF -- "    --zoneinfo $file \\" "$core"
+    The output should equal 1
+  End
+
   It 'has Core read the certificate of encrypted DNS where andaru realize places it'
     file=$(grep -rhoE 'DNSCertificateFile += ".*"' "$root/internal/pfblockerng" | cut -d '"' -f 2)
     When call grep -cxF -- "    --dns-tls-pem $file \\" "$core"
