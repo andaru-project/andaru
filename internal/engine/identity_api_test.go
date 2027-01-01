@@ -65,7 +65,7 @@ func TestIdentityAPICreationTargetsAndTokenReplay(t *testing.T) {
 		t.Fatalf("stale CAS status=%d body=%s", stale.Code, stale.Body)
 	}
 
-	userBody := `{"login":"worker","displayName":" Worker\t","kind":"service","enabled":true,"roleIds":["read-only"],"expectedRevision":1}`
+	userBody := `{"login":" worker ","displayName":" Worker\t","kind":"service","enabled":true,"roleIds":["read-only"],"expectedRevision":1}`
 	created := identityRequest(handler, http.MethodPost, "/api/v1/users", userBody, "account-create-1")
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create status=%d body=%s", created.Code, created.Body)
@@ -97,8 +97,8 @@ func TestIdentityAPICreationTargetsAndTokenReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	renamed := identityRequest(handler, http.MethodPatch, "/api/v1/users/"+accountResult.Target, `{"displayName":" Helper ","expectedRevision":`+strconv.FormatInt(revision, 10)+`}`, "account-rename-1")
-	if account, err := identities.GetAccount(context.Background(), accountResult.Target); renamed.Code != http.StatusOK || err != nil || account.DisplayName != "Helper" {
+	renamed := identityRequest(handler, http.MethodPatch, "/api/v1/users/"+accountResult.Target, `{"login":"helper ","displayName":" Helper ","expectedRevision":`+strconv.FormatInt(revision, 10)+`}`, "account-rename-1")
+	if account, err := identities.GetAccount(context.Background(), accountResult.Target); renamed.Code != http.StatusOK || err != nil || account.Login != "helper" || account.DisplayName != "Helper" {
 		t.Fatalf("renamed: %d %s %+v %v", renamed.Code, renamed.Body, account, err)
 	}
 

@@ -361,7 +361,7 @@ func (h *webAPI) login(w http.ResponseWriter, r *http.Request, source string) {
 	}
 	password := request.Password
 	request.Password = ""
-	h.authenticateAndStartSession(w, r, source, request.Login, password)
+	h.authenticateAndStartSession(w, r, source, strings.TrimSpace(request.Login), password)
 }
 
 func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Request, source, loginName, password string) {

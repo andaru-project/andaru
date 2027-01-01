@@ -9,7 +9,8 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// Each text that the schema lets a client write is trimmed, unless textAsTyped names it, and each name there is a field of the schema.
+// Each text that the schema lets a client write is trimmed, wherever it is in its object, unless textAsTyped names it; and each name
+// there is a field of the schema, with a reason.
 func TestWrittenTextsTrimmed(t *testing.T) {
 	set, err := schemas()
 	if err != nil {
