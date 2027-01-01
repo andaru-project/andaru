@@ -296,6 +296,10 @@ func TestPfBlockerNGCloudflareToken(t *testing.T) {
 	set := func(value string) map[string]any {
 		return map[string]any{"secret": "cf", "set": value, "expectedVersion": "0"}
 	}
+	// Only a restore leaves a secret unresolved.
+	if err := save(token(map[string]any{"secret": "cf", "unresolved": true}, false)); !strings.Contains(faultText(err), string(changesPfBlockerNGSecretUnresolved)) {
+		t.Fatalf("an unresolved token: %s", faultText(err))
+	}
 	if err := save(token(set("hunter2"), false)); err != nil {
 		t.Fatal(faultText(err))
 	}
@@ -310,7 +314,7 @@ func TestPfBlockerNGCloudflareToken(t *testing.T) {
 	if err := save(token(map[string]any{}, true)); err != nil {
 		t.Fatal(faultText(err))
 	}
-	if refs := p.realizedSecrets(); len(refs) != 1 || refs[0].path != "/pfblockerng/dnsSettings/cloudflareToken" || s.Secrets.Scopes["core"]["cf"].Value != "hunter2" {
+	if refs := p.realizedSecrets(); len(refs) != 1 || refs[0].path != "/pfblockerng/dnsSettings/cloudflareToken" || s.Secrets.Scopes["core"]["cf"].Value != "hunter2" || s.Secrets.Scopes["core"]["cf"].Kind != "pfblockerng" {
 		t.Errorf("%+v", refs)
 	}
 	if err := save(nil); err != nil || s.Secrets.Scopes["core"]["cf"].Value != "" {
