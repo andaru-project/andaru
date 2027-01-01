@@ -31,10 +31,11 @@ const ordered = (...items: PfbIPList[]) => ({ state: 'saved', savedVersion: '8',
 const empty = { state: 'saved', savedVersion: '8', items: [] };
 
 const catalog = {
-  ipv4: [{ name: 'PRI1', description: '', action: 'deny', every: '1h', feeds: [
-    { provider: 'Internet Storm Center', variants: [{ id: 'id-isc', name: 'ISC_Block', source: 'https://isc.sans.edu/block.txt' }] },
-    { provider: 'Q-Feeds', variants: [{ id: 'id-q', name: 'QFeeds', source: 'https://q.example/{api_token}', credential: 'qfeeds' }] },
-  ] }], ipv6: [], credentials: {}, i18n: { en: {} },
+  categories: { ip: [], dnsbl: [] },
+  ipv4: [
+    { id: 'id-isc', name: 'Internet Storm Center', shortName: 'ISC_Block', categories: [], source: 'https://isc.sans.edu/block.txt', every: '1h' },
+    { id: 'id-q', name: 'Q-Feeds', shortName: 'QFeeds', categories: [], source: 'https://q.example/{api_token}', credential: 'qfeeds' },
+  ], ipv6: [], dnsbl: [], credentials: {}, i18n: { en: {} },
 };
 
 const status: PfbStatus = {
@@ -382,12 +383,12 @@ describe('PfbIPScreen', () => {
     await pick(/^drop/);
     // One that signs in with credentials that are not saved cannot be chosen.
     fireEvent.click(within(drawer).getByRole('combobox', { name: 'Choose a feed' }));
-    expect(await screen.findByRole('option', { name: 'QFeeds, Q-Feeds (needs a credential set: add it on pfBlockerNG › Feeds › Credentials)' })).toHaveAttribute('data-combobox-disabled', 'true');
-    fireEvent.click(await screen.findByRole('option', { name: /ISC_Block/ }));
+    expect(await screen.findByRole('option', { name: 'Q-Feeds (needs a credential set: add it on pfBlockerNG › Feeds › Credentials)' })).toHaveAttribute('data-combobox-disabled', 'true');
+    fireEvent.click(await screen.findByRole('option', { name: 'Internet Storm Center' }));
     fireEvent.click(within(drawer).getByRole('switch', { name: 'drop enabled' }));
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add group' }));
     expect(await within(drawer).findByText('Not this one.')).toBeInTheDocument();
-    await waitFor(() => expect(within(drawer).getByRole('switch', { name: 'ISC_Block enabled' })).toHaveFocus());
+    await waitFor(() => expect(within(drawer).getByRole('switch', { name: 'Internet Storm Center enabled' })).toHaveFocus());
     expect(body.operations).toEqual([
       { op: 'create', collection: 'pfblockerng.ipFeeds', value: { id: 'id-isc', name: 'ISC_Block', family: 'ipv4', kind: 'download', state: 'enabled', update: { every: '1h' }, source: 'https://isc.sans.edu/block.txt', format: 'auto' } },
       { op: 'create', collection: 'pfblockerng.ipLists', value: { name: 'Local', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, entries: [{ kind: 'feed', ref: 'id-drop', enabled: false }, { kind: 'feed', ref: 'id-isc', enabled: true }] } },
@@ -474,7 +475,7 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(drawer.queryByText('The feeds catalog is unavailable')).toBeNull());
     await waitFor(() => expect(drawer.getByRole('heading', { level: 2 })).toHaveFocus());
     fireEvent.click(drawer.getByRole('combobox', { name: 'Choose a feed' }));
-    expect(await screen.findByRole('option', { name: /ISC_Block/ })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Internet Storm Center' })).toBeInTheDocument();
   });
 
   it('edits a feed from a list, and names the other groups that the change acts on', async () => {
@@ -538,12 +539,12 @@ describe('PfbIPScreen', () => {
     renderIP();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit group 1, Drop' }));
     const drawer = within(await screen.findByRole('dialog', { name: 'Edit Drop' }));
-    const pick = async () => { fireEvent.click(drawer.getByRole('combobox', { name: 'Choose a feed' })); fireEvent.click(await screen.findByRole('option', { name: /ISC_Block/ })); };
+    const pick = async () => { fireEvent.click(drawer.getByRole('combobox', { name: 'Choose a feed' })); fireEvent.click(await screen.findByRole('option', { name: 'Internet Storm Center' })); };
     // Taken out and chosen again, its name is still the catalog's.
     await pick();
-    fireEvent.click(drawer.getByRole('button', { name: 'Remove ISC_Block' }));
+    fireEvent.click(drawer.getByRole('button', { name: 'Remove Internet Storm Center' }));
     await pick();
-    expect(drawer.getByRole('switch', { name: 'ISC_Block enabled' })).toBeInTheDocument();
+    expect(drawer.getByRole('switch', { name: 'Internet Storm Center enabled' })).toBeInTheDocument();
     fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
     expect(await drawer.findByRole('switch', { name: 'theirs enabled' })).toBeInTheDocument();
     fireEvent.click(drawer.getByRole('button', { name: 'Save' }));

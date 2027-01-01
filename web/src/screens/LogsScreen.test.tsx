@@ -46,7 +46,7 @@ const packet = (firewall: FirewallLogEntry, message = 'andaru drop raw line') =>
 const tcp: FirewallLogEntry = { action: 'drop', rule: 'rul_1', ruleName: 'Block SSH', direction: 'input', interfaceIn: 'ens18', source: '198.51.100.7', destination: '203.0.113.9', protocol: 'TCP', sourcePort: 40000, destinationPort: 22 };
 
 // What each entry's row says, after its time.
-async function firewallRows(items: LogEntry[], capabilities = ['logs.read', 'configuration.read'], catalog: Parameters<typeof fetchRoutes>[0][string] = { ipv4: [{ feeds: [{ provider: 'Emerging Threats', variants: [{ id: 'id-et', name: 'ET_Block' }] }] }], ipv6: [{ feeds: [{ provider: 'Spamhaus DROP', variants: [{ id: 'id-drop', name: 'Drop' }] }] }], credentials: {} }) {
+async function firewallRows(items: LogEntry[], capabilities = ['logs.read', 'configuration.read'], catalog: Parameters<typeof fetchRoutes>[0][string] = { ipv4: [{ id: 'id-et', name: 'Emerging Threats', shortName: 'ET_Block' }], ipv6: [{ id: 'id-drop', name: 'Spamhaus DROP', shortName: 'Drop' }], credentials: {} }) {
   fetchRoutes({
     '/api/v1/logs?source=andaru': { items: [] },
     '/api/v1/logs?source=firewall': { items },

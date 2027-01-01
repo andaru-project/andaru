@@ -660,8 +660,8 @@ everything where they know it, and its documentation fits both. The look is Anda
   Firewall, as the administrator's own rules use them too.
 - **Feeds** shows pfBlockerNG's catalog of known feeds, which its feeds bundle holds. The engine asks Core for it
   (`GetFeedCatalog`), which may use a newer bundle than the image's; while Core does not run, as no list is on, or gives
-  none that reads, it takes the bundle in the image (`share/feeds.bundle`), as pfSense's page does. It serves the IPv4
-  and IPv6 groups and the credentials
+  none that reads, it takes the bundle in the image (`share/feeds.bundle`), as pfSense's page does. It serves the
+  IPv4, IPv6 and DNSBL feeds, each a flat list with the alternatives beside the feeds they are of, the categories, and the credentials
   they need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. Without either catalog the answer is a
   503, and the rest of the page works without it; the image's build runs pfBlockerNG's own test of the
   bundle, which reads it as Core does, and reads the catalog with Andaru's code, so one that either cannot read fails
@@ -671,21 +671,27 @@ everything where they know it, and its documentation fits both. The look is Anda
   names the other lists that the change acts on. Of a feed of the catalog, the address, the credentials and the script are
   shown and not changed; "Make my own version" makes a feed that takes its place in the lists chosen. While the catalog
   is not there, a feed that may be the catalog's keeps those fields as they are and says why, and takes them from the
-  catalog once it reads. A feed that lists have is not deleted: the dialog names them. A person adds a known feed
-  to lists that are there or to a new one, or a group as a list (while a list of the group's name has one of its feeds, the
-  page opens that list instead): the editor opens, filled in and not saved, and one
-  all-or-nothing change saves the list and the feeds that are not there yet. A feed whose name is taken gets the first of
-  `_2`, `_3` and so on that is free. A feed that its provider stopped, or whose credentials are not saved yet or lack a field
-  it uses, cannot be added; a group's list leaves such feeds
-  out and names them, but for the discontinued ones, and a group with none left cannot be added. Where a person has their own
-  version of a feed, a group's list gets that version, also when the original could not be added, and the editor says so. Each
-  feed added updates as its group says. Credentials are
+  catalog once it reads. A feed that lists have is not deleted: the dialog names them. The catalog's
+  feeds are shown by category, which is what a feed blocks, each in every category it is of, with what is known of it:
+  how it is made, how often its provider updates it, since when it is published, its license and whether that allows commercial use.
+  A search finds names with the words in any order, and similar names when none has them; filters and an order by first
+  publication go with it. A button after the name tells the short name, which logs use, the address, the script and what else the
+  catalog says of the feed. Everywhere else on the page a predefined feed has its long name, unless another feed of
+  the catalog has that too, or its saved name is not the catalog's: the user named it, or the name was taken.
+  A person adds a known feed to a list that is there or to a new one named for the category: the editor of that list opens
+  with the feed in it, not saved, and one all-or-nothing change saves the list and the feed when that is not there yet. The
+  catalog suggests no lists: a new one is a Deny list, outbound for the categories that devices of the network ask for
+  (malware, filter bypass, file sharing) and inbound for the others. For a feed of addresses to allow it is a Permit list that
+  starts off, as its user has to decide first what may be reached there. The editor says when the list already has a feed that includes
+  all of the new one's entries, and when its action is the opposite of what the feed is for, for as long as that is so, also
+  for a feed chosen in the editor. A feed whose name is taken gets the first of `_2`, `_3` and so on that is free, and updates as often as the
+  catalog says. A feed that its provider stopped is not offered; one whose credentials are not saved yet or lack a field it
+  uses cannot be added, and says why. Credentials are
   found by the catalog's name of them, as pfSense keeps them, and the Credentials tab holds them all, with the providers
-  that need an account and where one registers.
-- **The catalog's texts** are pfBlockerNG's: what a group is, what there is to know of a group or a feed, and the names of
+  of IP feeds that need an account and where one registers.
+- **The catalog's texts** are pfBlockerNG's: what a category is, what there is to know of a feed, and the names of
   credentials and their fields. Each is `{"i18n": key}` with the texts beside the catalog, in the page's language where
-  pfBlockerNG has it, and the page resolves them as an add-on's. Warnings stand out; what else there is to know of a group
-  is folded. The names of providers, feeds and groups are names, never translated. Andaru has no texts of its own about them.
+  pfBlockerNG has it, and the page resolves them as an add-on's. Warnings stand out. The names of feeds are names, never translated. Andaru has no texts of its own about them.
 - **Countries** are chosen in a list's editor: a search, and the continents with their countries, each continent as a whole or
   opened. A search shows the matches alone, below plain headings. IP › GeoIP holds only the access to the data. The table of lists says how many countries a list has. AS numbers are typed there one by one, and each feed, country and AS
   number can be switched off without leaving the list.

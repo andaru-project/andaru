@@ -960,11 +960,9 @@ func TestRealCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	var qfeeds string
-	for _, g := range catalog.IPv4 {
-		for _, f := range g.Feeds {
-			if v := f.Variants[0]; v.Credential == "qfeeds" && qfeeds == "" {
-				qfeeds = v.ID
-			}
+	for _, f := range catalog.IPv4 {
+		if f.Credential == "qfeeds" && qfeeds == "" {
+			qfeeds = f.ID
 		}
 	}
 	entry := func(kind, ref string) string { return `{"kind":"` + kind + `","ref":"` + ref + `","enabled":true}` }

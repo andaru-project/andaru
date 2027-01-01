@@ -169,7 +169,9 @@ Browse the full [documentation index](docs/README.md) or jump straight to a guid
 [`internal/netplane/api/openapi.json`](internal/netplane/api/openapi.json), is licensed under the
 [Apache License 2.0](internal/netplane/api/LICENSE-Apache-2.0). The QR code encoder,
 [`web/src/qr.ts`](web/src/qr.ts), is adapted from a library whose
-[MIT License](web/licenses/qr-code-generator/LICENSE) notice stays with it.
+[MIT License](web/licenses/qr-code-generator/LICENSE) notice stays with it, and the search of
+the feeds catalog, [`web/src/pfblockerng/feedSearch.ts`](web/src/pfblockerng/feedSearch.ts), from
+pfBlockerNG, whose Apache License 2.0 notice stays with it.
 
 The appliance image's license label covers Andaru's own software only. Third-party components in
 the image, Fedora CoreOS's packages among them, retain their own licenses; pfBlockerNG

@@ -1186,6 +1186,17 @@ body:has([aria-modal="true"]) .notification-toast-stack {
   padding: 0.25rem 0;
 }
 
+/* The button after a feed's name stays with the last word. */
+.feed-name > span {
+  white-space: nowrap;
+}
+
+.feed-name .mantine-ActionIcon-root {
+  /* On a phone it is taller than the line, which stays as high as the others. */
+  margin-block: -1rem;
+  vertical-align: middle;
+}
+
 .feed-notes > summary {
   color: var(--mantine-color-dimmed);
   cursor: pointer;

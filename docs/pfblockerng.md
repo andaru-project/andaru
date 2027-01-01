@@ -49,7 +49,7 @@ Important details:
 
 ## Feeds, Custom Lists, scripts, and hooks
 
-- **Shared feeds and catalog:** Feeds are defined once under **pfBlockerNG › Feeds** and can be shared by several IP groups. Predefined feeds follow the feeds catalog unless you make your own version.
+- **Shared feeds and catalog:** Feeds are defined once under **pfBlockerNG › Feeds** and can be shared by several IP groups. Predefined feeds follow the feeds catalog unless you make your own version. The page shows them by what they block, with their license and how often they are updated, and adds each to a group of your choice.
 - **Custom Lists:** Inline lists of IP addresses, CIDRs, ranges, and domain names (with periodic DNS refresh when domains are present).
 - **Local `file://` feeds:** Supported from `/var/lib/andaru/pfblockerng/feeds/<name>` (must be world-readable). Local feed files are not included in portable backups.
 - **Starlark-only scripts and hooks:** Administrator-supplied list pre-scripts (`ip_pre_*.star`) and Update hooks (`hook_pre_*.star`, `hook_post_*.star`) are restricted to sandboxed **Starlark** — shell and Python execution is not permitted on the firewall. Scripts and hooks are stored in Andaru's configuration, validated on save, and included in backups.
