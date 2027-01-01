@@ -100,6 +100,11 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # What a later job signs or publishes comes from the outputs of the job that made it: every job of a run can replace
+    # another's artifact, but not its outputs. Each architecture sets its own; GitHub drops the empty ones.
+    outputs:
+      amd64: ${{ matrix.arch == 'amd64' && steps.push.outputs.digest || '' }}
+      arm64: ${{ matrix.arch == 'arm64' && steps.push.outputs.digest || '' }}
     strategy:
       fail-fast: true
       matrix:
@@ -124,6 +129,7 @@ jobs:
           sh scripts/ci/image-smoke.sh andaru:build "$VERSION"
 
       - name: Push the unsigned architecture image
+        id: push
         env:
           VERSION: ${{ needs.version.outputs.version }}
           ARCH: ${{ matrix.arch }}
@@ -132,15 +138,9 @@ jobs:
           set -eu
           printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # Boxes never follow these tags: nothing signs them, so the signature policy refuses them.
-          podman push --digestfile "digest-$ARCH" andaru:build "docker://$IMAGE:$VERSION-$ARCH"
-
-      # The digest, not the tag, goes into the index: a tag could be moved between this push and the signature.
-      - name: Keep the digest
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: digest-${{ matrix.arch }}
-          path: digest-${{ matrix.arch }}
-          if-no-files-found: error
+          podman push --digestfile digest andaru:build "docker://$IMAGE:$VERSION-$ARCH"
+          # The digest, not the tag, goes into the index: a tag could be moved between this push and the signature.
+          echo "digest=$(cat digest)" >>"$GITHUB_OUTPUT"
 
   sign:
     needs: [version, image]
@@ -159,12 +159,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Collect the digests
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: digest-*
-          path: ${{ runner.temp }}/digests
-
       - name: Install cosign
         run: |
           set -eu
@@ -180,6 +174,8 @@ jobs:
         id: sign
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          AMD64: ${{ needs.image.outputs.amd64 }}
+          ARM64: ${{ needs.image.outputs.arm64 }}
           TOKEN: ${{ github.token }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
@@ -188,8 +184,8 @@ jobs:
           printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           printf '%s\n' "$TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           podman manifest create andaru:index
-          for arch in amd64 arm64; do
-            podman manifest add andaru:index "docker://$IMAGE@$(cat "$RUNNER_TEMP/digests/digest-$arch/digest-$arch")"
+          for built in "${AMD64:?}" "${ARM64:?}"; do
+            podman manifest add andaru:index "docker://$IMAGE@$built"
           done
           # The index goes up under a staging tag nothing follows; its digest is what gets signed.
           podman manifest push --all --digestfile digest andaru:index "docker://$IMAGE:staging-$VERSION"
@@ -198,8 +194,8 @@ jobs:
           cosign sign --yes --recursive --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "$IMAGE@$digest"
           # The key in the image must verify what boxes will pull.
           cosign verify --new-bundle-format=false --key image/cosign.pub "$IMAGE@$digest" >/dev/null
-          for arch in amd64 arm64; do
-            cosign verify --new-bundle-format=false --key image/cosign.pub "$IMAGE@$(cat "$RUNNER_TEMP/digests/digest-$arch/digest-$arch")" >/dev/null
+          for built in "$AMD64" "$ARM64"; do
+            cosign verify --new-bundle-format=false --key image/cosign.pub "$IMAGE@$built" >/dev/null
           done
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
 
@@ -364,6 +360,13 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      netplane-amd64: ${{ matrix.arch == 'amd64' && steps.push.outputs.netplane || '' }}
+      netplane-arm64: ${{ matrix.arch == 'arm64' && steps.push.outputs.netplane || '' }}
+      netplane-ha-amd64: ${{ matrix.arch == 'amd64' && steps.push.outputs.netplane-ha || '' }}
+      netplane-ha-arm64: ${{ matrix.arch == 'arm64' && steps.push.outputs.netplane-ha || '' }}
+      files-amd64: ${{ matrix.arch == 'amd64' && steps.files.outputs.sums || '' }}
+      files-arm64: ${{ matrix.arch == 'arm64' && steps.files.outputs.sums || '' }}
     strategy:
       fail-fast: true
       matrix:
@@ -379,6 +382,7 @@ jobs:
           persist-credentials: false
 
       - name: Build and check
+        id: files
         env:
           VERSION: ${{ needs.version.outputs.version }}
           ARCH: ${{ matrix.arch }}
@@ -397,8 +401,11 @@ jobs:
           podman rm netplane-bin >/dev/null
           tar --sort=name --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX --mtime=@0 -cf "$licenses.tar" "$licenses"
           gzip -n "$licenses.tar"
+          sums=$(sha256sum "netplane-$VERSION-linux-$ARCH" "$licenses.tar.gz")
+          printf 'sums<<EOF\n%s\nEOF\n' "$sums" >>"$GITHUB_OUTPUT"
 
       - name: Push the unsigned architecture image
+        id: push
         env:
           VERSION: ${{ needs.version.outputs.version }}
           ARCH: ${{ matrix.arch }}
@@ -406,17 +413,12 @@ jobs:
         run: |
           set -eu
           printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          podman push --digestfile "netplane-digest-$ARCH" netplane:build "docker://$NETPLANE_IMAGE:$VERSION-$ARCH"
-          podman push --digestfile "netplane-ha-digest-$ARCH" netplane-ha:build "docker://$NETPLANE_HA_IMAGE:$VERSION-$ARCH"
-
-      - name: Keep the digest
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: netplane-digest-${{ matrix.arch }}
-          path: |
-            netplane-digest-${{ matrix.arch }}
-            netplane-ha-digest-${{ matrix.arch }}
-          if-no-files-found: error
+          podman push --digestfile netplane-digest netplane:build "docker://$NETPLANE_IMAGE:$VERSION-$ARCH"
+          podman push --digestfile netplane-ha-digest netplane-ha:build "docker://$NETPLANE_HA_IMAGE:$VERSION-$ARCH"
+          {
+            echo "netplane=$(cat netplane-digest)"
+            echo "netplane-ha=$(cat netplane-ha-digest)"
+          } >>"$GITHUB_OUTPUT"
 
       - name: Keep the binary and its licenses
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -445,12 +447,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Collect the digests
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: netplane-digest-*
-          path: ${{ runner.temp }}/digests
-
       - name: Install cosign
         run: |
           set -eu
@@ -463,6 +459,10 @@ jobs:
         id: sign
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          NETPLANE_AMD64: ${{ needs.netplane-image.outputs.netplane-amd64 }}
+          NETPLANE_ARM64: ${{ needs.netplane-image.outputs.netplane-arm64 }}
+          NETPLANE_HA_AMD64: ${{ needs.netplane-image.outputs.netplane-ha-amd64 }}
+          NETPLANE_HA_ARM64: ${{ needs.netplane-image.outputs.netplane-ha-arm64 }}
           TOKEN: ${{ github.token }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
@@ -470,12 +470,14 @@ jobs:
           set -eu
           printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           printf '%s\n' "$TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          # The standalone image and the Home Assistant add-on's go the same way, each under its own name.
-          for pair in "netplane=$NETPLANE_IMAGE" "netplane-ha=$NETPLANE_HA_IMAGE"; do
-            short=${pair%%=*} image=${pair#*=}
+          # All of them first: a missing one stops the job before it signs anything.
+          : "${NETPLANE_AMD64:?}" "${NETPLANE_ARM64:?}" "${NETPLANE_HA_AMD64:?}" "${NETPLANE_HA_ARM64:?}"
+          sign() { # NAME IMAGE AMD64 ARM64: assembles the index of an image and signs it.
+            short=$1 image=$2
+            shift 2
             podman manifest create "$short:index"
-            for arch in amd64 arm64; do
-              podman manifest add "$short:index" "docker://$image@$(cat "$RUNNER_TEMP/digests/netplane-digest-$arch/$short-digest-$arch")"
+            for built; do
+              podman manifest add "$short:index" "docker://$image@$built"
             done
             # The index goes up under a staging tag nothing follows; its digest is what gets signed: a tag can move.
             podman manifest push --all --digestfile digest "$short:index" "docker://$image:staging-$VERSION"
@@ -483,24 +485,31 @@ jobs:
             # Recursive: a pull of one architecture fetches its own manifest, which needs a signature of its own.
             cosign sign --yes --recursive --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "$image@$digest"
             # The published key must verify what users pull.
-            cosign verify --new-bundle-format=false --key image/cosign.pub "$image@$digest" >/dev/null
-            for arch in amd64 arm64; do
-              cosign verify --new-bundle-format=false --key image/cosign.pub "$image@$(cat "$RUNNER_TEMP/digests/netplane-digest-$arch/$short-digest-$arch")" >/dev/null
+            for built in "$digest" "$@"; do
+              cosign verify --new-bundle-format=false --key image/cosign.pub "$image@$built" >/dev/null
             done
             echo "$short=$digest" >>"$GITHUB_OUTPUT"
-          done
+          }
+          # The standalone image and the Home Assistant add-on's go the same way, each under its own name.
+          sign netplane "$NETPLANE_IMAGE" "$NETPLANE_AMD64" "$NETPLANE_ARM64"
+          sign netplane-ha "$NETPLANE_HA_IMAGE" "$NETPLANE_HA_AMD64" "$NETPLANE_HA_ARM64"
 
   # The ISOs are built from the signed index before it is tagged: the install gate tests the x86_64 one first. As no tag
   # moves before the gate, which needs this whole job, a failed ISO of either architecture holds the release
   # (boxes' tags included) until it is rerun.
   iso:
-    needs: [version, sign]
+    needs: [version, image, sign]
     # Nothing runs code of the target architecture (image/iso/build.sh), so both build here.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
       packages: read
+    outputs:
+      iso-x86_64: ${{ matrix.iso == 'x86_64' && steps.build.outputs.iso || '' }}
+      iso-aarch64: ${{ matrix.iso == 'aarch64' && steps.build.outputs.iso || '' }}
+      notice-x86_64: ${{ matrix.iso == 'x86_64' && steps.build.outputs.notice || '' }}
+      notice-aarch64: ${{ matrix.iso == 'aarch64' && steps.build.outputs.notice || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -515,12 +524,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Collect the digests
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: digest-*
-          path: ${{ runner.temp }}/digests
-
       - name: Install xorriso
         run: |
           set -eu
@@ -528,9 +531,11 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends xorriso
 
       - name: Build the ISO
+        id: build
         env:
           VERSION: ${{ needs.version.outputs.version }}
-          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ needs.image.outputs[matrix.arch] }}
+          AMD64: ${{ needs.image.outputs.amd64 }}
           ISO_ARCH: ${{ matrix.iso }}
           INDEX: ${{ needs.sign.outputs.digest }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
@@ -543,12 +548,18 @@ jobs:
           tag=stable
           [ "$PRERELEASE" != true ] || tag=next
           # Fails for an ISO of 2 GiB or more, which a release cannot hold.
-          sh image/iso/build.sh "$IMAGE" "$tag" "$(cat "$RUNNER_TEMP/digests/digest-$ARCH/digest-$ARCH")" "$ISO_ARCH" \
-            "$(cat "$RUNNER_TEMP/digests/digest-amd64/digest-amd64")" "$INDEX" \
+          sh image/iso/build.sh "$IMAGE" "$tag" "${DIGEST:?}" "$ISO_ARCH" "${AMD64:?}" "$INDEX" \
             "$RUNNER_TEMP/andaru-$VERSION-$ISO_ARCH.iso"
           # Read back from the ISO: a release has it beside the ISO too.
           xorriso -osirrox on -indev "$RUNNER_TEMP/andaru-$VERSION-$ISO_ARCH.iso" \
             -extract /SOURCES.txt "$RUNNER_TEMP/andaru-$VERSION-$ISO_ARCH-SOURCES.txt"
+          cd "$RUNNER_TEMP"
+          iso=$(sha256sum "andaru-$VERSION-$ISO_ARCH.iso")
+          notice=$(sha256sum "andaru-$VERSION-$ISO_ARCH-SOURCES.txt")
+          {
+            echo "iso=$iso"
+            echo "notice=$notice"
+          } >>"$GITHUB_OUTPUT"
 
       - name: Keep the ISO
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -576,6 +587,8 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    outputs:
+      sums: ${{ steps.archive.outputs.sums }}
     steps:
       - name: Check out
         if: needs.version.outputs.prerelease == 'false'
@@ -592,16 +605,28 @@ jobs:
 
       - name: Archive the source RPMs
         if: needs.version.outputs.prerelease == 'false'
+        id: archive
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          SUMS: |
+            ${{ needs.iso.outputs.notice-x86_64 }}
+            ${{ needs.iso.outputs.notice-aarch64 }}
         run: |
           set -eu
+          mkdir "$RUNNER_TEMP/checked"
+          for arch in x86_64 aarch64; do
+            mv "$RUNNER_TEMP/notices/iso-notice-$arch/andaru-$VERSION-$arch-SOURCES.txt" "$RUNNER_TEMP/checked"
+          done
+          sh scripts/ci/check-files.sh "$RUNNER_TEMP/checked" "$SUMS"
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends rpm
           mkdir "$RUNNER_TEMP/sources"
           sh scripts/ci/source-rpms.sh "$RUNNER_TEMP/sources/andaru-$VERSION-sources.tar" \
-            "$RUNNER_TEMP/notices/iso-notice-x86_64/andaru-$VERSION-x86_64-SOURCES.txt" "$RUNNER_TEMP/notices/iso-notice-aarch64/andaru-$VERSION-aarch64-SOURCES.txt"
-          ls -l "$RUNNER_TEMP/sources" >>"$GITHUB_STEP_SUMMARY"
+            "$RUNNER_TEMP/checked/andaru-$VERSION-x86_64-SOURCES.txt" "$RUNNER_TEMP/checked/andaru-$VERSION-aarch64-SOURCES.txt"
+          cd "$RUNNER_TEMP/sources"
+          ls -l >>"$GITHUB_STEP_SUMMARY"
+          sums=$(sha256sum -- *)
+          printf 'sums<<EOF\n%s\nEOF\n' "$sums" >>"$GITHUB_OUTPUT"
 
       - name: Keep the archive
         if: needs.version.outputs.prerelease == 'false'
@@ -675,8 +700,10 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
           FS: ${{ matrix.fs }}
+          SUMS: ${{ needs.iso.outputs.iso-x86_64 }}
         run: |
           set -eu
+          sh scripts/ci/check-files.sh "$RUNNER_TEMP/iso" "$SUMS"
           sudo GATE_FS="$FS" GATE_LOG="$RUNNER_TEMP/console.log" sh image/iso/gate/gate.sh "$RUNNER_TEMP/iso/andaru-$VERSION-x86_64.iso"
 
       - name: Keep the console log
@@ -690,7 +717,7 @@ jobs:
   publish:
     # After the mirror: boxes resolve stable and next at Quay first, so until it moves them a box installed from the new
     # ISO would be offered the previous image as its update.
-    needs: [version, iso, tag, mirror]
+    needs: [version, netplane-image, iso, sources, tag, mirror]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The cosign key is a secret of this environment, which admits only v* tags.
@@ -734,6 +761,14 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          SUMS: |
+            ${{ needs.iso.outputs.iso-x86_64 }}
+            ${{ needs.iso.outputs.iso-aarch64 }}
+            ${{ needs.iso.outputs.notice-x86_64 }}
+            ${{ needs.iso.outputs.notice-aarch64 }}
+            ${{ needs.netplane-image.outputs.files-amd64 }}
+            ${{ needs.netplane-image.outputs.files-arm64 }}
+            ${{ needs.sources.outputs.sums }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
@@ -749,6 +784,7 @@ jobs:
           done
           # A release without them fails here, on the pattern itself.
           [ "$PRERELEASE" = true ] || mv "sources/andaru-$VERSION-sources.tar."[0-9][0-9] "$RUNNER_TEMP/dist"
+          sh "$GITHUB_WORKSPACE/scripts/ci/check-files.sh" "$RUNNER_TEMP/dist" "$SUMS"
           cd "$RUNNER_TEMP/dist"
           set -- *
           sha256sum "$@" >SHA256SUMS
