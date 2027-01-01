@@ -614,7 +614,7 @@ it('shows CrowdSec\'s block rules ahead of the Deny groups, with what both its s
       rules: { 'list:crowdsec': { packets: 9, bytes: 900 } }, policies: {}, totals: {},
       sets: { crowdsec_v4: { list: 'crowdsec', entries: 1000, packets: 5, bytes: 500 }, crowdsec_v6: { list: 'crowdsec', entries: 200, packets: 4, bytes: 400 } },
     },
-  }, ['configuration.read', 'status.read', 'logs.read']);
+  }, ['configuration.read', 'status.read']);
   const before = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
   expect(listNames(before)).toEqual(['Watch', 'DNS', 'CrowdSec', 'Alpha', 'Alpha', 'Zeta']);
   expect(within(before).getByRole('link', { name: 'CrowdSec, IPv4 and IPv6' })).toHaveAttribute('href', '/pfblockerng/ip?tab=crowdsec');
@@ -623,8 +623,6 @@ it('shows CrowdSec\'s block rules ahead of the Deny groups, with what both its s
   expect(row).toHaveTextContent(/Inbound by\s*any uplink/);
   expect(row).toHaveTextContent(/Outbound by\s*any uplink/);
   expect(row).toHaveTextContent(/Packets\s*9/);
-  // Its rules log nothing.
-  expect(within(row).queryByRole('link', { name: /Logged packets/ })).not.toBeInTheDocument();
 });
 
 it.each([true, false])('shows CrowdSec\'s rules without a group, where the Deny groups would stand, and none while it is off (on: %s)', async (on) => {
@@ -637,10 +635,14 @@ it.each([true, false])('shows CrowdSec\'s rules without a group, where the Deny 
 });
 
 it('leads from a group that logs to its packets in the firewall log', async () => {
-  show({ '/api/v1/config': placed() }, ['configuration.read', 'logs.read']);
+  const crowdsec = { enabled: true, url: 'http://192.0.2.10:8080', key: { secret: 'ck', isSet: true } };
+  show({ '/api/v1/config': config({ pfblockerng: { ipLists: ruledLists, ipSettings: { crowdsec } } }) }, ['configuration.read', 'logs.read']);
   const before = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
   expect(within(before).getByRole('link', { name: 'Logged packets of Alpha, IPv6' })).toHaveAttribute('href', '/system/logs?source=firewall&rule=ipl_6&period=all');
   expect(within(before).queryByRole('link', { name: /Logged packets of Watch/ })).not.toBeInTheDocument();
+  // CrowdSec's rules log nothing.
+  expect(within(before).getByRole('link', { name: 'CrowdSec, IPv4 and IPv6' })).toBeInTheDocument();
+  expect(within(before).queryByRole('link', { name: /Logged packets of CrowdSec/ })).not.toBeInTheDocument();
 });
 
 it('leads from a rule and a default policy that log to their packets in the firewall log', async () => {
