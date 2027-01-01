@@ -1,5 +1,6 @@
 import type { ApiClient } from '../api';
-import { pfbErrors, type KeepOrSet, type PfbEvery, type PfbFeed, type PfbGroup } from '../pfblockerng';
+import type { EngineMessage } from '../i18n';
+import { pfbErrors, type KeepOrSet, type PfbContent, type PfbEvery, type PfbFeed, type PfbGroup } from '../pfblockerng';
 import type { ConfigBatchOperation, OrderedList, SavedList, SavedObject, SecretView } from '../types';
 
 // What the pages about DNS blocking read and save. A group or feed of names has no family there, and the pages give it dns.
@@ -95,3 +96,11 @@ export function saveDnsSettings(api: ApiClient, base: PfbDNSSettings | null, cha
 
 const settingsField = new RegExp(`^(${[...Object.keys(dnsDefaults), 'wildcardExclusions', 'tlds', 'top1mTlds', 'cloudflareToken', 'dohServers'].sort((a, b) => b.length - a.length).join('|')})(?:/|$)`);
 export const dnsSettingsErrors = (error: unknown) => pfbErrors(error, 'dnsSettings', -1, settingsField);
+
+// maxCheckedText is the longest text, in bytes, that the engine checks without a save.
+export const maxCheckedText = 256 * 1024;
+export interface PfbWrongLine { line: number; reason: EngineMessage | null }
+
+// checkText are the lines of a Custom List that a save would refuse, when the saved groups given hold it.
+export const checkText = async (api: ApiClient, body: { id: string; family: PfbFeed['family']; content?: PfbContent; text: string; lists: string[] }) =>
+  (await api.request<{ lines?: PfbWrongLine[] }>('/api/v1/pfblockerng/text-check', { method: 'POST', body: JSON.stringify(body) }, true)).lines ?? [];

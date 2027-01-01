@@ -6,6 +6,7 @@ import { ApiClient } from '../api';
 import type { PfbStatus } from '../pfblockerng';
 import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { session } from '../test/fixtures';
+import { enterText, lineEditorIn } from '../test/lines';
 import { render } from '../test/render';
 import { setTimeZone } from '../timezone';
 import type { Snapshot } from '../types';
@@ -171,10 +172,15 @@ describe('the DNS page of pfBlockerNG', () => {
     renderDns();
     const editor = await editorOf('Edit group 1, Ads');
     fireEvent.click(editor.getByRole('button', { name: 'Add Custom List' }));
-    const feed = within(await screen.findByRole('dialog', { name: /Custom List/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Custom List/ });
+    const feed = within(dialog);
+    const first = await lineEditorIn(dialog);
     fireEvent.change(feed.getByLabelText(/^Name/), { target: { value: 'Zones' } });
     fireEvent.change(feed.getByLabelText('Content type'), { target: { value: 'tlds' } });
-    fireEvent.change(feed.getByLabelText(/^Content(?! type)/), { target: { value: 'zip' } });
+    // Another content has other colours, and another editor.
+    const text = await lineEditorIn(dialog);
+    expect(text).not.toBe(first);
+    enterText(text, 'zip');
     fireEvent.click(feed.getByRole('button', { name: 'Save feed' }));
     await waitFor(() => expect(operations(mock)).toHaveLength(1));
     const { id, ...value } = operations(mock)[0]![0]!.value as { id: string };

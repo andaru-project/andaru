@@ -1,4 +1,4 @@
-import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, Input, List, MultiSelect, NativeSelect, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, Input, List, MultiSelect, NativeSelect, Stack, Text, TextInput } from '@mantine/core';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
@@ -8,6 +8,7 @@ import {
   type PfbCredentials, type PfbEvery, type PfbFeed, type PfbFeedDraft, type PfbFeedState, type PfbContent, type PfbFormat, type PfbGroup, type PfbIPList, type PfbScript,
 } from '../pfblockerng';
 import { dnsFeedEntry, saveDnsFeed, type PfbDNSList } from '../pfblockerng/dnsApi';
+import { LinesField } from '../pfblockerng/LinesField';
 import { useFocusRefused } from '../pfbSettingsForm';
 import type { SavedObject } from '../types';
 import type { Resource } from '../useResource';
@@ -100,6 +101,8 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
   const change = (values: Partial<PfbFeedDraft>) => {
     setDraft((d) => ({ ...d, ...values }));
     // A refusal of a script is not one of the script chosen in its place, and one of a header is of its place among those sent.
+    // That of a line may be gone with what was typed.
+    if (values.text !== undefined) setErrors((e) => (e.has('text') ? new Map([...e].filter(([key]) => key !== 'text')) : e));
     if (values.script !== undefined) setErrors((e) => new Map([...e].filter(([key]) => key !== 'script')));
     if (values.headers && values.headers.filter(isSentHeader).length !== draft.headers.filter(isSentHeader).length) setErrors((e) => new Map([...e].filter(([key]) => !key.startsWith('headers'))));
   };
@@ -194,8 +197,9 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
               )}
               {custom ? (
                 <>
-                  <Textarea label={t('pfb.feed.text')} description={dns ? t(`pfb.dns.feed.content.${draft.content}.help`) : t('pfb.feed.textHelp', { family: familyName[draft.family] })} required classNames={mono} autosize minRows={6} maxRows={20} spellCheck={false}
-                    placeholder={dns ? examples[draft.content] : draft.family === 'ipv4' ? examples.textIPv4 : examples.textIPv6} value={draft.text} error={err('text')} onChange={(e) => change({ text: e.currentTarget.value })} />
+                  <LinesField api={api} label={t('pfb.feed.text')} description={dns ? t(`pfb.dns.feed.content.${draft.content}.help`) : t('pfb.feed.textHelp', { family: familyName[draft.family] })} readOnly={readOnly}
+                    example={dns ? examples[draft.content] : draft.family === 'ipv4' ? examples.textIPv4 : examples.textIPv6} value={draft.text} error={err('text')} onChange={(text) => change({ text })}
+                    feed={{ id: draft.id, family: draft.family, ...(dns ? { content: draft.content } : {}) }} lists={fromList ? [...holding(draft.id), ...(fromList.id ? [fromList.id] : [])] : chosen} />
                   {dns && contentNotes(draft.content).length > 0 && (
                     <Text component="details" size="sm" c="dimmed">
                       <summary>{t('pfb.dns.feed.content.more')}</summary>
