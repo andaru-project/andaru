@@ -4333,6 +4333,10 @@ export interface CatalogArgs {
   "pfb.dns.settings.check.token": Record<never, never>;
   "pfb.dns.settings.cname": Record<never, never>;
   "pfb.dns.settings.cname.help": Record<never, never>;
+  "pfb.dns.settings.dohServers": Record<never, never>;
+  "pfb.dns.settings.dohServers.all": Record<never, never>;
+  "pfb.dns.settings.dohServers.help": Record<never, never>;
+  "pfb.dns.settings.dohServers.none": Record<never, never>;
   "pfb.dns.settings.feedsAtPublicSuffixes": Record<never, never>;
   "pfb.dns.settings.feedsAtPublicSuffixes.help": Record<never, never>;
   "pfb.dns.settings.feedsAtSharedSuffixes": Record<never, never>;

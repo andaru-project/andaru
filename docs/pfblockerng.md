@@ -51,13 +51,22 @@ Important details:
 
 ## Feeds, Custom Lists, scripts, and hooks
 
-- **Shared feeds and catalog:** Feeds are defined once under **pfBlockerNG › Feeds** and can be shared by several IP groups. Predefined feeds follow the feeds catalog unless you make your own version. The page shows them by what they block, with their license and how often they are updated, and adds each to a group of your choice.
-- **Custom Lists:** Inline lists of IP addresses, CIDRs, ranges, and domain names (with periodic DNS refresh when domains are present).
+- **Shared feeds and catalog:** Feeds are defined once under **pfBlockerNG › Feeds** and can be shared by several groups, IP or DNS. Predefined feeds follow the feeds catalog unless you make your own version. The page shows them by what they block, with their license and how often they are updated, and adds each to a group of your choice.
+- **Custom Lists:** For IP groups, inline lists of IP addresses, CIDRs, ranges, and domain names (with periodic DNS refresh when domains are present). For DNS groups, inline lists of domain names, TLDs or regular expressions.
 - **Local `file://` feeds:** Supported from `/var/lib/andaru/pfblockerng/feeds/<name>` (must be world-readable). Local feed files are not included in portable backups.
-- **Starlark-only scripts and hooks:** Administrator-supplied list pre-scripts (`ip_pre_*.star`) and Update hooks (`hook_pre_*.star`, `hook_post_*.star`) are restricted to sandboxed **Starlark** — shell and Python execution is not permitted on the firewall. Scripts and hooks are stored in Andaru's configuration, validated on save, and included in backups.
+- **Starlark-only scripts and hooks:** Administrator-supplied list pre-scripts (`ip_pre_*.star`, `dnsbl_pre_*.star`) and Update hooks (`hook_pre_*.star`, `hook_post_*.star`) are restricted to sandboxed **Starlark** — shell and Python execution is not permitted on the firewall. Scripts and hooks are stored in Andaru's configuration, validated on save, and included in backups.
   - Note: Hooks currently do not receive stored credential sets; avoid hardcoding sensitive secrets in hook source code.
 - **Cloudflare Radar as the source of TOP1M:** Needs an API token with the permission **Account › Radar › Read**. Its data is for non-commercial use only. The list is in no order, so a smaller **Number of domains** takes any of them, not the most visited.
 - **Secrets:** Feed API keys, credential sets, MaxMind license keys, the tokens of IPinfo, IP2Location and Cloudflare, and the key of the CrowdSec bouncer are stored in Andaru's secret store and never appear in logs, events, or notifications.
+
+## DNS blocking
+
+The DNS service under **Network › DNS** answers every device that uses this firewall for DNS, and pfBlockerNG decides which names it blocks. While that service is off, nothing is blocked.
+
+- **Groups** (**pfBlockerNG › DNS › Groups**) hold DNS feeds, Custom Lists and the category blacklists of Université Toulouse Capitole. Each entry blocks or allows. Allow wins over Block, whichever group it is in, but what a Custom List blocks only another Custom List can allow. The order of the groups decides which one the log names.
+- **No AAAA** is an action for a Custom List of domain names or TLDs: its names get no IPv6 address.
+- **Settings** (**pfBlockerNG › DNS › Settings**) hold the answer to a blocked name, Wildcard Blocking, the most visited domains that are never blocked (TOP1M), and what blocks without a group: TLD Allow, IDN Blocking, SafeSearch, YouTube Restrictions and DNS over HTTPS servers.
+- **The log:** **System › Logs**, source **DNS**, shows each query with the device that asked, the answer, and the group and feed that blocked it. It can be turned off in the settings there.
 
 ## Backups, resets, and memory sizing
 
@@ -68,6 +77,7 @@ Important details:
 ## What is included
 
 - **IP filtering:** IPv4 and IPv6 groups (`deny`, `permit`, `match`, `alias`, `exempt`), aggregated aliases, per-group direction/zone/address/port filters, and CIDR limits.
+- **DNS blocking:** Groups of feeds, Custom Lists and categories, SafeSearch, TLD Allow, IDN Blocking, blocking of DNS over HTTPS servers, and a log of all queries.
 - **Feeds & enrichment:** Curated feeds catalog, shared feeds, Custom Lists, local `file://` feeds, GeoIP country selection with data from MaxMind, IPinfo, or IP2Location, AS numbers with data from IPinfo or IP2Location, Reputation, Kill States, and Temporary Unlocks.
 - **CrowdSec:** Blocks the addresses that a CrowdSec server elsewhere bans, in both directions (Andaru runs no CrowdSec server itself). Its rules stand where the Deny groups' rules stand, so the rule order under **IP › General** places them the same way, and a Permit group wins over a ban for traffic through the firewall. A ban of a single address ends its open connections, a ban of a range does not; an Exempt group or a temporary unlock does not lift it. Its blocks are written to the firewall log only when "Log what CrowdSec blocks" is on (off by default, as in pfBlockerNG); its row under **Firewall › Rules** then has **Logged packets** too.
 - **HAProxy:** The HAProxy add-on can ask pfBlockerNG about each client and refuse one that is in a Deny group or that CrowdSec bans (**IP › HAProxy**, then per frontend in the add-on's settings). The answer looks only at the addresses: it is the same for a Deny group that is limited to some ports or to one direction and for an Alias group whose aggregated alias is Deny, and a Permit group does not change it. To let such a client through, add its address to an Exempt group, which takes it out of the Deny groups at the firewall too; that does not help where the address is typed in a Custom List of the Deny group that holds no domain names, or while CrowdSec bans it. A temporary unlock lets the address through HAProxy too while it lasts, except where a continent's list, a Custom List or CrowdSec blocks it. While pfBlockerNG does not answer, HAProxy lets requests pass.

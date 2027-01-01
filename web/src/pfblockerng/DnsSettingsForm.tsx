@@ -1,11 +1,12 @@
-import { AccordionChevron, Button, Collapse, NativeSelect, NumberInput, Paper, Stack, Text, Textarea, Title } from '@mantine/core';
-import { useId, useState, type ReactNode } from 'react';
+import { AccordionChevron, Button, Collapse, MultiSelect, NativeSelect, NumberInput, Paper, Stack, Text, Textarea, Title } from '@mantine/core';
+import { useCallback, useId, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../api';
 import { t } from '../i18n';
 import { pfbEvery, secretPayload, type PfbEvery } from '../pfblockerng';
 import { useSettingsForm, type FormOnTab, type LoadedSettings } from '../pfbSettingsForm';
 import { SecretField, SettingsFrame, Toggle } from '../screens/PfbSettingsForm';
-import { dnsDefaults, dnsSettingsErrors, responses, saveDnsSettings, type PfbAtSuffix, type PfbDNSSettings, type PfbDNSSettingsWrite, type PfbParsing, type PfbResponse, type PfbTop1mSource } from './dnsApi';
+import { useResource } from '../useResource';
+import { dnsDefaults, dnsSettingsErrors, readDohServers, responses, saveDnsSettings, type PfbAtSuffix, type PfbDNSSettings, type PfbDNSSettingsWrite, type PfbParsing, type PfbResponse, type PfbTop1mSource } from './dnsApi';
 
 const mono = { input: 'mono-input' };
 const sources: PfbTop1mSource[] = ['tranco', 'cisco', 'openpagerank', 'majestic', 'cloudflare'];
@@ -37,6 +38,15 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     <Paper withBorder p="md" component="section" aria-labelledby={id}>
       <Stack gap="sm"><Title order={3} size="h5" id={id}>{title}</Title>{children}</Stack>
     </Paper>
+  );
+}
+
+// DohServers chooses which DNS over HTTPS servers are blocked: all, or those chosen. Without their list, those chosen can go.
+function DohServers({ api, value, error, readOnly, onChange, onSessionLost }: { api: ApiClient; value: string[]; error?: string; readOnly: boolean; onChange(value: string[]): void; onSessionLost(): void }) {
+  const known = useResource(useCallback(() => readDohServers(api), [api]), onSessionLost);
+  return (
+    <MultiSelect label={t('pfb.dns.settings.dohServers')} description={known.error || t('pfb.dns.settings.dohServers.help')} placeholder={value.length === 0 ? t('pfb.dns.settings.dohServers.all') : undefined} maw={480}
+      data={[...new Set([...(known.data ?? []), ...value])]} value={value} error={error} readOnly={readOnly} searchable clearable maxDropdownHeight={320} nothingFoundMessage={t('pfb.dns.settings.dohServers.none')} onChange={onChange} />
   );
 }
 
@@ -130,6 +140,7 @@ export function DnsSettingsForm({ api, loaded, readSeq, canWrite, shown, onRefus
           <NativeSelect label={t('pfb.dns.settings.youtube')} description={t('pfb.dns.settings.youtube.help')} w="fit-content" maw="100%" data={youtubeModes.map((v) => ({ value: v, label: t(`pfb.dns.youtube.${v}`) }))} value={draft.youtube} error={err('youtube')}
             onChange={(e) => patch({ youtube: e.currentTarget.value as Draft['youtube'] })} />
           <Toggle readOnly={readOnly} label={t('pfb.dns.settings.blockDoh')} description={t('pfb.dns.settings.blockDoh.help')} checked={draft.blockDoh} error={err('blockDoh')} onChange={(blockDoh) => patch({ blockDoh })} />
+          {draft.blockDoh && <DohServers api={api} value={draft.dohServers ?? []} error={err('dohServers')} readOnly={readOnly} onChange={(names) => patch({ dohServers: names.length > 0 ? names : undefined })} onSessionLost={onSessionLost} />}
         </Section>
         <div>
           {!readOnly && <Button variant="subtle" size="xs" px={0} aria-expanded={open} aria-controls="pfb-dns-more" leftSection={<AccordionChevron className="nav-chevron" data-open={open || undefined} aria-hidden />} onClick={() => setMore(!open)}>{t(open ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>}

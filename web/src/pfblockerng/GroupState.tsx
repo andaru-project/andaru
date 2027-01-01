@@ -5,12 +5,14 @@ import { countryNames, someNames } from '../pfbCountries';
 import { feedPath, latestCheck, listFailures, type PfbFailure, type PfbGroup, type PfbStatus } from '../pfblockerng';
 import { Linked } from '../screens/PfbSettingsForm';
 import { formatTimestamp } from '../timezone';
+import { categoryName } from './categories';
 
 // failedPart is what failed of a list: a feed or some of its countries or AS numbers, or the list itself.
 function failedPart(f: PfbFailure): string {
   if (f.kind === 'feed') return t('pfb.lists.state.feed', { feed: f.name });
   if (f.kind === 'country') return countryNames(f.refs ?? [], 3);
-  return f.kind === 'asn' || f.kind === 'category' ? someNames(f.refs ?? [], 3) : t('pfb.failures.wholeList');
+  if (f.kind === 'category') return someNames((f.refs ?? []).map(categoryName), 3);
+  return f.kind === 'asn' ? someNames(f.refs ?? [], 3) : t('pfb.failures.wholeList');
 }
 
 // GroupState is what a page knows of one list's content: whether it is in force and how far, and what failed. It infers no time:

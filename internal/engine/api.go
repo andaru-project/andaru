@@ -245,7 +245,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			d.openvpnAPI.ServeHTTP(w, r)
 			return
 		}
-		if (r.URL.Path == pfbStatusPath || r.URL.Path == pfbUpdatePath || r.URL.Path == pfbCatalogPath || r.URL.Path == pfbCountriesPath ||
+		if (r.URL.Path == pfbStatusPath || r.URL.Path == pfbUpdatePath || r.URL.Path == pfbCatalogPath || r.URL.Path == pfbCountriesPath || r.URL.Path == pfbDoHServersPath ||
 			r.URL.Path == pfbUnlocksPath || strings.HasPrefix(r.URL.Path, pfbUnlockPath) || strings.HasPrefix(r.URL.Path, pfbAddressPath)) && d.pfbAPI != nil {
 			d.pfbAPI.ServeHTTP(w, r)
 			return

@@ -237,7 +237,7 @@ describe('the DNS page of pfBlockerNG', () => {
     routes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ kind: 'category', id: '', name: '', family: 'dns', refs: ['ut1/adult', 'ut1/gone'], since: null, reason }] } });
     renderDns();
     await screen.findByText('Ads');
-    await waitFor(() => expect(cell(rowOf('Ads'), 'State').textContent).toMatch(/Failedut1\/adultThe server sent no list/));
+    await waitFor(() => expect(cell(rowOf('Ads'), 'State').textContent).toMatch(/FailedAdultThe server sent no list/));
   });
 
   it('shows a group to somebody who may not change it, with nothing to save', async () => {
@@ -320,6 +320,16 @@ describe('the DNS settings', () => {
     save();
     expect(await screen.findByText(/Bad domain\./)).toBeInTheDocument();
     expect(written(mock)[0]).toMatchObject({ idn: 'off', idnSuspicious: false, wildcardExclusions: ['a.example'] });
+  });
+
+  it.each([['dns.google', ['a.example', 'dns.google']], ['a.example', undefined]])('blocks the DNS over HTTPS servers that are chosen, or all: %s', async (clicked, servers) => {
+    const mock = routes({ ...stored({ blockDoh: true, dohServers: ['a.example'] }), '/api/v1/pfblockerng/doh-servers': { servers: ['a.example', 'dns.google'] } });
+    await openSettings();
+    fireEvent.click(screen.getByRole('combobox', { name: 'Servers to block' }));
+    fireEvent.click(await screen.findByRole('option', { name: clicked }));
+    save();
+    await waitFor(() => expect(written(mock)).toHaveLength(1));
+    expect(written(mock)[0]!.dohServers).toEqual(servers);
   });
 
   it('asks for the token of Cloudflare, and drops it with the source', async () => {

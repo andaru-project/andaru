@@ -318,6 +318,27 @@ func TestPfbCountries(t *testing.T) {
 	}
 }
 
+func TestPfbDoHServers(t *testing.T) {
+	a := &pfbAPI{dohServers: filepath.Join(t.TempDir(), "doh.conf")}
+	call := func(method string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, withActor(httptest.NewRequest(method, pfbDoHServersPath, nil), authz.ConfigurationRead))
+		return w
+	}
+	if w := call(http.MethodGet); w.Code != 503 || !strings.Contains(w.Body.String(), `"api.pfblockerng.dohServersUnavailable"`) {
+		t.Fatalf("missing: %d %s", w.Code, w.Body)
+	}
+	if err := os.WriteFile(a.dohServers, []byte("# servers\nlocal-zone: \"dns.google\" always_nxdomain\nlocal-zone: \"a.example\" always_nxdomain\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(http.MethodGet); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"servers":["a.example","dns.google"]}` {
+		t.Fatalf("servers: %d %s", w.Code, w.Body)
+	}
+	if w := call(http.MethodPost); w.Code != 405 {
+		t.Fatalf("post: %d", w.Code)
+	}
+}
+
 // The catalog of known feeds is the one that Core uses, in the page's language, and the image's while Core does not run or
 // gives none.
 func TestPfbCatalog(t *testing.T) {

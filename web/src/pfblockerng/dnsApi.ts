@@ -83,6 +83,9 @@ export const dnsDefaults: PfbDNSSettings = {
 
 export const readDnsSettings = (api: ApiClient) => api.singleton<PfbDNSSettings>(`${path}/dnsSettings`);
 
+// readDohServers are the DNS over HTTPS servers that pfBlockerNG knows.
+export const readDohServers = async (api: ApiClient) => (await api.request<{ servers?: string[] }>('/api/v1/pfblockerng/doh-servers')).servers ?? [];
+
 // saveDnsSettings writes the settings as they were, but for the changes. The token goes with its source.
 export function saveDnsSettings(api: ApiClient, base: PfbDNSSettings | null, changes: Partial<PfbDNSSettingsWrite>, version: string) {
   const { cloudflareToken, ...rest } = base ?? dnsDefaults;
