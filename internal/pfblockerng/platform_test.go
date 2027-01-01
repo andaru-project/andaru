@@ -69,7 +69,7 @@ func TestOpenListeners(t *testing.T) {
 // The firewall log names a client by the static lease or, without one, the DHCP lease of its address.
 func TestPlatformNamesFirewallClients(t *testing.T) {
 	base := Platform{Domain: "lan", Static: []Name{{"nas", "lan", "192.0.2.10"}}}.Document()
-	leased, err := WithLeases(base, []Name{{"nas", "lan", "2001:DB8:0::10"}}, []Name{{"old-name", "lan", "192.0.2.10"}, {"old-name", "lan", "2001:db8::10"}, {"phone", "lan", "192.0.2.11"}})
+	leased, err := Placed(base, []Name{{"nas", "lan", "2001:DB8:0::10"}}, []Name{{"old-name", "lan", "192.0.2.10"}, {"old-name", "lan", "2001:db8::10"}, {"phone", "lan", "192.0.2.11"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

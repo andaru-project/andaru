@@ -5463,7 +5463,6 @@
   "pfb.general.scheduling": "Agendamento",
   "pfb.general.scripts": "Um feed que é uma página web, JSON ou XML sempre falha sem um script que extraia a lista dele. Escolha um no feed.",
   "pfb.general.title": "Geral",
-  "pfb.general.updateAt.help": "O horário em que os feeds atualizam, salvo se um feed tiver horário próprio: feeds horários usam o minuto, feeds de várias horas contam as horas a partir da hora escolhida, feeds diários usam também a hora e feeds semanais também o dia.",
   "pfb.general.what": "configurações gerais",
   "pfb.geoip.account": "ID da conta",
   "pfb.geoip.check.account": "Digite o ID da conta ou remova a chave de licença.",

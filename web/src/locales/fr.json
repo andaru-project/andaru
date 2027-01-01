@@ -5463,7 +5463,6 @@
   "pfb.general.scheduling": "Planification",
   "pfb.general.scripts": "Une liste qui est une page web, du JSON ou du XML échoue toujours sans script pour en extraire les adresses. Choisissez-en un dans la liste.",
   "pfb.general.title": "Général",
-  "pfb.general.updateAt.help": "L'horaire auquel les listes se mettent à jour, sauf si une liste a son propre horaire : les listes horaires utilisent la minute, les listes de plusieurs heures comptent leurs heures à partir de l'heure choisie, les listes quotidiennes utilisent aussi l'heure et les listes hebdomadaires aussi le jour.",
   "pfb.general.what": "paramètres généraux",
   "pfb.geoip.account": "Identifiant de compte",
   "pfb.geoip.check.account": "Saisissez l'identifiant de compte ou retirez la clé de licence.",
