@@ -1332,7 +1332,7 @@ describe('PfbIPScreen', () => {
     expect(on).not.toBeChecked();
     // What happens to a request while pfBlockerNG does not answer, as on pfSense.
     expect(screen.getByText('While pfBlockerNG does not answer, HAProxy lets requests pass.')).toBeInTheDocument();
-    expect(screen.getByText('HAProxy refuses every client that is in a Deny group, even if the group is limited to some traffic or a Permit group has the address too.')).toBeInTheDocument();
+    expect(screen.getByText('HAProxy refuses every client that is in a Deny group, even if the group is limited to some traffic or a Permit group has the address too. To let such a client through, add its address to an Exempt group.')).toBeInTheDocument();
     expect(screen.getByText('Also turn on “Ask pfBlockerNG about each client” for each frontend that should ask, in the settings of the HAProxy add-on.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'State' })).toBeNull();
     fireEvent.click(on);
