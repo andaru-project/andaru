@@ -246,6 +246,8 @@ for d in "/run/pfblockerng 2750 root pfb-core" "/run/pfblockerng-outpost 2750 pf
 	"/var/lib/andaru/pfblockerng/feeds 755 root root"; do
 	[ "$(stat -c "%n %a %U %G" "${d%% *}")" = "$d" ] || fail "$(stat -c "%n %a %U %G" "${d%% *}"), not $d"
 done
+# The container of an add-on mounts this folder as it is, so the policy must give it the type a container may use.
+matchpathcon /run/pfblockerng-spoa | grep -q ":container_file_t:" || fail "$(matchpathcon /run/pfblockerng-spoa): an add-on could not reach the SPOA socket of pfBlockerNG"
 for f in /usr/lib/pfblockerng/share/dnsbl_psl /usr/lib/pfblockerng/share/feeds.bundle /usr/share/licenses/pfblockerng/LICENSE \
 	/usr/bin/rsync /usr/share/zoneinfo/Europe/Amsterdam; do
 	[ -e "$f" ] || fail "$f, which pfBlockerNG needs, is missing"

@@ -111,8 +111,12 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		"countrySource": "ip2location", "asnSource": "ipinfo", "ipinfoToken": map[string]any{"secret": "it"}, "ip2locationToken": map[string]any{"secret": "lt"}, "cidrLimitV4": 17, "cidrLimitV6": 64, "killStates": true,
 		"reputation": map[string]any{"max": true, "maxLimit": 1, "dMax": true, "dMaxLimit": 50, "pMax": false, "pMaxLimit": 50, "excludedCountries": []any{"NL", "DE"}},
 		"maxmind":    map[string]any{"account": "123456", "licenseKey": map[string]any{"secret": "mk"}},
-		"crowdsec":   map[string]any{"enabled": true, "url": "http://crowdsec.example:8080", "key": map[string]any{"secret": "ck"}}})
+		"crowdsec":   map[string]any{"enabled": true, "url": "http://crowdsec.example:8080", "key": map[string]any{"secret": "ck"}},
+		"haproxy":    true})
 	got := accepted(t, d).PfBlockerNG
+	if !got.IPSettings.HAProxy {
+		t.Fatal("the switch for HAProxy is lost")
+	}
 	if c := got.IPSettings.CrowdSec; c == nil || !c.Enabled || c.URL != "http://crowdsec.example:8080" || c.Key.Secret != "ck" {
 		t.Fatalf("CrowdSec %+v", c)
 	}
@@ -312,6 +316,7 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"a key without an account":  {map[string]any{"maxmind": map[string]any{"licenseKey": map[string]any{"secret": "mk"}}}, settings + "/maxmind", ""},
 		"an account without a key":  {map[string]any{"maxmind": map[string]any{"account": "1"}}, settings + "/maxmind", ""},
 		"an account that is a name": {map[string]any{"maxmind": map[string]any{"account": "me@x.example", "licenseKey": map[string]any{"secret": "mk"}}}, settings + "/maxmind/account", ""},
+		"HAProxy as a word":         {map[string]any{"haproxy": "true"}, settings + "/haproxy", ""},
 		"CrowdSec without a key":    {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080"}}, settings + "/crowdsec", ""},
 		"CrowdSec without a URL":    {map[string]any{"crowdsec": map[string]any{"enabled": true, "key": map[string]any{"secret": "ck"}}}, settings + "/crowdsec", ""},
 		"CrowdSec without a switch": {map[string]any{"crowdsec": map[string]any{"url": "http://c.example:8080", "key": map[string]any{"secret": "ck"}}}, settings + "/crowdsec", ""},

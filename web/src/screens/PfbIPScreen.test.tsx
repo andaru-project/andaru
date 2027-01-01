@@ -1333,6 +1333,7 @@ describe('PfbIPScreen', () => {
     expect(on).not.toBeChecked();
     // What happens to a request while pfBlockerNG does not answer, as on pfSense.
     expect(screen.getByText('While pfBlockerNG does not answer, HAProxy lets requests pass.')).toBeInTheDocument();
+    expect(screen.getByText('A Permit group or a temporary unlock does not change the answer: HAProxy refuses a client that is in a Deny group all the same.')).toBeInTheDocument();
     expect(screen.getByText('Also turn on “Ask pfBlockerNG about each client” for each frontend that should ask, in the settings of the HAProxy add-on.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'State' })).toBeNull();
     fireEvent.click(on);
@@ -1357,7 +1358,7 @@ describe('PfbIPScreen', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'HAProxy' }));
     expect(await screen.findByText('pfBlockerNG listens for HAProxy.')).toBeInTheDocument();
     const counts = within(screen.getByRole('group', { name: 'Since pfBlockerNG last started to listen' }));
-    expect(counts.getAllByRole('term').map((e) => e.textContent)).toEqual(['Checked', 'Refused', 'Not answered']);
+    expect(counts.getAllByRole('term').map((e) => e.textContent)).toEqual(['Checked', 'Refused', 'Connection errors']);
     expect(counts.getAllByRole('definition').map((e) => e.textContent)).toEqual(['1,204', '7', '2']);
     view.unmount();
 
@@ -1372,6 +1373,11 @@ describe('PfbIPScreen', () => {
     renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: 'HAProxy' }));
     expect(await screen.findByText('pfBlockerNG does not answer, so it is not known whether it listens for HAProxy.')).toBeInTheDocument();
+    // Off again is no field at all, as before it was ever on.
+    fireEvent.click(screen.getByRole('switch', { name: 'Let HAProxy ask pfBlockerNG' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save HAProxy' }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual(base);
   });
 
   it('saves the CrowdSec server and its key on its tab, and says what the connection does', async () => {

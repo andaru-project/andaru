@@ -184,8 +184,8 @@ func (c Client) CrowdSec(ctx context.Context) (CrowdSecStatus, error) {
 type SPOAStatus struct {
 	// Listening says that its socket is open.
 	Listening bool
-	// Asked, Refused and Errors count the clients it was asked about, those it had refused, and the questions it could not
-	// answer, since it began to listen.
+	// Asked, Refused and Errors count the questions it was asked, each of which HAProxy sends with a request, those it
+	// answered with a refusal, and the faults of its connections with HAProxy, since it began to listen.
 	Asked, Refused, Errors uint64
 }
 

@@ -548,7 +548,7 @@ func ReadFile(content []byte) (FileState, error) {
 				Values struct{ PfbDNSEnabled bool }
 			}
 			CrowdSec struct {
-				Values struct{ Enabled, SPOA bool }
+				Values struct{ Enabled bool }
 			}
 			SPOA struct {
 				Values struct{ Enabled bool }
@@ -565,7 +565,7 @@ func ReadFile(content []byte) (FileState, error) {
 	}
 	f.ServesDNS = f.Projections.DNS.Values.PfbDNSEnabled
 	f.CrowdSec = f.Projections.CrowdSec.Values.Enabled
-	f.HAProxy = f.Projections.SPOA.Values.Enabled || f.CrowdSec && f.Projections.CrowdSec.Values.SPOA
+	f.HAProxy = f.Projections.SPOA.Values.Enabled // the one switch, which document gives the bouncer too
 	f.IPLists = slices.ContainsFunc(slices.Concat(f.Projections.IPv4.Values.Groups, f.Projections.IPv6.Values.Groups), func(g group) bool { return g.Action != "Disabled" })
 	f.Lists = f.IPLists || f.Projections.Names.Values.Enabled
 	return f.FileState, nil
@@ -780,7 +780,8 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", dohLines(names.DoHServers))},
 		"policy/clients": s.clients(),
 		"crowdsec":       crowdsec,
-		"spoa":           {"enabled": ip.HAProxy},
+		// Core answers HAProxy from every Deny list.
+		"spoa": {"enabled": ip.HAProxy},
 	}
 }
 

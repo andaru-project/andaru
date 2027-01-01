@@ -29,6 +29,7 @@ export function HAProxyForm({ api, loaded, readSeq, canWrite, status, shown, onR
             <Toggle readOnly={!canWrite} label={t('pfb.haproxy.on')} checked={draft.on} error={err('haproxy')} onChange={(on) => patch({ on })} />
             <Text size="sm">{t('pfb.haproxy.addon')}</Text>
             <Text size="sm">{t('pfb.haproxy.failOpen')}</Text>
+            <Text size="sm" c="dimmed">{t('pfb.haproxy.denyOnly')}</Text>
             <Text size="sm" c="dimmed">{t('pfb.haproxy.when')}</Text>
           </Stack>
         </Paper>
@@ -42,7 +43,7 @@ export function HAProxyForm({ api, loaded, readSeq, canWrite, status, shown, onR
               {state?.listening && (
                 <>
                   <Text size="sm">{t('pfb.haproxy.state.listening')}</Text>
-                  {/* Core counts each question, which HAProxy sends with each request, and not each client. */}
+                  {/* Core counts each question, which HAProxy sends with each request, and not each client; its errors are of the connection with HAProxy. */}
                   <Stack gap={4} role="group" aria-labelledby="pfb-haproxy-counts">
                     <Text size="sm" c="dimmed" id="pfb-haproxy-counts">{t('pfb.haproxy.state.since')}</Text>
                     <Group component="dl" gap="xl" m={0}>

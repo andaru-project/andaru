@@ -341,7 +341,7 @@ func TestClientCrowdSec(t *testing.T) {
 	}
 }
 
-// Whether Core listens for HAProxy, and how many clients it was asked about, refused and could not answer. Why it does not
+// Whether Core listens for HAProxy, and how many questions it was asked, answered with a refusal and could not answer. Why it does not
 // listen is Core's text, which stays in its log.
 func TestClientSPOA(t *testing.T) {
 	core := pfbtest.New(t)

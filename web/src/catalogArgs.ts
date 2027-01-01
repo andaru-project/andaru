@@ -4456,6 +4456,7 @@ export interface CatalogArgs {
   "pfb.geoip.when": Record<never, never>;
   "pfb.geoip.where": Record<never, never>;
   "pfb.haproxy.addon": Record<never, never>;
+  "pfb.haproxy.denyOnly": Record<never, never>;
   "pfb.haproxy.failOpen": Record<never, never>;
   "pfb.haproxy.intro": Record<never, never>;
   "pfb.haproxy.on": Record<never, never>;

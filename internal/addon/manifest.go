@@ -503,8 +503,8 @@ type PfBlockerNGAccess struct {
 	Reasons []Text `json:"reasons"`
 }
 
-// validReason is what a systemAccess, journalAccess or pfblockerngAccess reason, literal or translated, must be: 1 to 200 characters
-// with no control characters. It is checked as written, since it is kept as written.
+// validReason is what a grant's reason, literal or translated, must be: 1 to 200 characters with no control characters. It
+// is checked as written, since it is kept as written.
 func validReason(s string) bool {
 	return !hasControlChar(s) && utf8.RuneCountInString(s) <= 200 && strings.TrimSpace(s) != ""
 }

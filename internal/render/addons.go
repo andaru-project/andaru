@@ -760,20 +760,21 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 	var groups []string
 	if m.JournalAccess != nil || m.PfBlockerNGAccess != nil {
 		argv = append(argv, "--group-add=keep-groups")
+		volumes = slices.Clone(volumes)
 	}
 	if m.JournalAccess != nil {
 		// systemd-journal's files are 0640 to that group. container_logreader_t is container_t that may also read log files.
 		argv = append(argv, "--security-opt=label=type:container_logreader_t")
 		// The host's journal and machine ID as they are, read-only and never relabelled (no z or Z); andaru.cil lets
 		// container_logreader_t watch the journal's directories and read the volatile journal.
-		volumes = append(slices.Clone(volumes), "/var/log/journal:/var/log/journal:ro", "/run/log/journal:/run/log/journal:ro",
+		volumes = append(volumes, "/var/log/journal:/var/log/journal:ro", "/run/log/journal:/run/log/journal:ro",
 			"/etc/machine-id:/etc/machine-id:ro")
 		groups = append(groups, "systemd-journal")
 	}
 	if m.PfBlockerNGAccess != nil {
 		// The folder and not the socket, which a restarted Core makes anew; never relabelled, as it is Core's: andaru.cil
 		// gives it the type a container may use. Core opens the socket to pfb-spoa.
-		volumes = append(slices.Clone(volumes), addonSPOAHostDir+":"+addonSPOAContDir+":ro")
+		volumes = append(volumes, addonSPOAHostDir+":"+addonSPOAContDir+":ro")
 		groups = append(groups, "pfb-spoa")
 	}
 	var groupLines []string

@@ -30,6 +30,7 @@ const pages: Page[] = [
   ...['maxmind', 'countrySource', 'asnSource', 'ipinfoToken', 'ip2locationToken']
     .map((setting): Page => [`pfblockerng/ipSettings/${setting}`, pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=geoip']),
   ['pfblockerng/ipSettings/crowdsec', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=crowdsec'],
+  ['pfblockerng/ipSettings/haproxy', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=haproxy'],
   ['pfblockerng/ipSettings/reputation', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=reputation'],
   ['pfblockerng/ipSettings', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=general'],
   ['pfblockerng', pfBlockerNG, t('nav.pfblockerng.general'), '/pfblockerng/general'],

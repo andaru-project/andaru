@@ -11873,6 +11873,9 @@
         },
         "killStates": {
           "type": "boolean"
+        },
+        "haproxy": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -11929,9 +11932,6 @@
                 "licenseKey"
               ],
               "additionalProperties": false
-            },
-            "haproxy": {
-              "type": "boolean"
             },
             "crowdsec": {
               "type": "object",
@@ -12049,9 +12049,6 @@
                 "licenseKey"
               ],
               "additionalProperties": false
-            },
-            "haproxy": {
-              "type": "boolean"
             },
             "crowdsec": {
               "type": "object",
@@ -12188,9 +12185,6 @@
                 "licenseKey"
               ],
               "additionalProperties": false
-            },
-            "haproxy": {
-              "type": "boolean"
             },
             "crowdsec": {
               "type": "object",
