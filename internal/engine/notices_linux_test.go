@@ -621,7 +621,7 @@ func TestPfbListLinesOfEachKind(t *testing.T) {
 		text, _, _ := strings.Cut(line.Error(), ":")
 		got = append(got, text)
 	}
-	if want := []string{"Countries BR, DE (IPv4)", "Countries FR (IPv4)", "Countries BR, DE, FR, JP, NL (IPv6)", "6 countries (IPv6)", "AS numbers AS64500, AS64501 (IPv4)", "6 AS numbers (IPv4)", "Feed Ads (DNS)", "Data that all DNS groups use", "Data that all groups use"}; !slices.Equal(got, want) {
+	if want := []string{"Countries BR, DE (IPv4)", "Countries FR (IPv4)", "Countries BR, DE, FR, JP, NL (IPv6)", "6 countries (IPv6)", "AS numbers AS64500, AS64501 (IPv4)", "6 AS numbers (IPv4)", "Feed Ads (DNS)", "Data that DNS groups share", "Data that all groups use"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

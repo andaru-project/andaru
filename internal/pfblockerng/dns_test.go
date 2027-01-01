@@ -283,6 +283,11 @@ func TestDNSFailuresOfWhatWasOn(t *testing.T) {
 	if failed := s.Failed([]Failure{{"dnsbl/snapshot", 1, msg.New(failedDNSLists)}, {"extra/top1m", 1, msg.New(failedTop1M)}, {"feed/dnsbl:" + feedID(1), 1, msg.New(failedOther)}}); len(failed) != 0 {
 		t.Errorf("%+v", failed)
 	}
+	// A setting that blocks by itself has the lists made too.
+	s.DNSSettings.SafeSearch = true
+	if failed := s.Failed([]Failure{{"dnsbl/snapshot", 1, msg.New(failedDNSLists)}}); len(failed) != 1 || failed[0].Family != StatusFamilyDNS {
+		t.Errorf("%+v", failed)
+	}
 }
 
 // Each DNS setting that blocks by itself has Core run, and no other one does.

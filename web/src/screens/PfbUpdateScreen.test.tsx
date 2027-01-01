@@ -106,7 +106,7 @@ describe('PfbUpdateScreen', () => {
     const rows = within(await screen.findByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
     expect(rows[0]).toHaveTextContent('Feed Ads (DNS)');
     expect(within(rows[0]!).queryByRole('link')).toBeNull();
-    expect(rows[1]).toHaveTextContent('Data that all DNS groups use');
+    expect(rows[1]).toHaveTextContent('Data that DNS groups share');
   });
 
   it('counts a feed once, whatever failed of it', async () => {
