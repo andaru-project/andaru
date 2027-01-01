@@ -227,14 +227,14 @@ describe('simulateTrafficFlow', () => {
     onTestFinished(() => { vi.useRealTimers(); });
     const night = simulateTrafficFlow(probe, config, []);
     expect(night.decidedBy).toEqual({ label: 'Rule #1 (Bedtime)', to: '/firewall/rules' });
-    expect(night.warnings).toContain('Rule #1 "Bedtime" applies because its Schedule Night is active now.');
+    expect(night.warnings).toContain('Rule #1 "Bedtime" applies because its schedule Night is active now.');
     vi.setSystemTime(new Date('2026-12-18T20:59:00Z'));
     const evening = simulateTrafficFlow(probe, config, []);
     expect(evening.decidedBy).toEqual({ label: 'Rule #2 (LAN out)', to: '/firewall/rules' });
-    expect(evening.warnings).toContain('Rule #1 "Bedtime" would match, but its Schedule Night is not active now.');
+    expect(evening.warnings).toContain('Rule #1 "Bedtime" would match, but its schedule Night is not active now.');
     const unknown = simulateTrafficFlow(probe, { ...config, clock: { timeZone: 'Europe/Nowhere' } }, []);
     expect(unknown.decidedBy).toEqual({ label: 'Rule #2 (LAN out)', to: '/firewall/rules' });
-    expect(unknown.warnings).toContain('Rule #1 "Bedtime" would match, but this browser does not know the time zone Europe/Nowhere, so it cannot tell whether its Schedule Night is active now. The check goes on without the rule.');
+    expect(unknown.warnings).toContain('Rule #1 "Bedtime" would match, but this browser does not know the time zone Europe/Nowhere, so it cannot tell whether its schedule Night is active now. The check goes on without the rule.');
   });
 
   it('distinguishes TCP RST reject (TCP port alias) from plain reject (empty ports)', () => {
