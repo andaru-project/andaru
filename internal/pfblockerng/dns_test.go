@@ -2,10 +2,12 @@ package pfblockerng
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -590,6 +592,80 @@ func TestRealCoreCloudflareToken(t *testing.T) {
 		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), declaration, map[string]secret.SecretValue{"cf": token})
 		if err != nil || !reflect.DeepEqual(r.Problems, want) {
 			t.Errorf("%q: %+v %v", string(token), r, err)
+		}
+	}
+}
+
+// The Core named by PFB_CORE marks the lines of a Custom List that its save refuses, by the saved lists that hold it, and no other.
+func TestRealCoreLines(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	const id, other = "00000000-0000-4000-8000-000000000011", "00000000-0000-4000-8000-000000000012"
+	saved := json.RawMessage(`{"pfblockerng":{"dnsSettings":{"response":"null","top1mSource":"tranco","top1mCount":1000,"idn":"off","youtube":"off","parsing":"ports","shortRegex":true,
+		"feedsAtPublicSuffixes":"honor","feedsAtSharedSuffixes":"honor","categories":"daily"},
+		"ipLists":[{"id":"ipl_deny","name":"Block","enabled":true,"family":"ipv4","action":"deny","inbound":{},"entries":[{"kind":"country","ref":"BR","enabled":true}]},
+			{"id":"ipl_exempt","name":"Open","enabled":true,"family":"ipv4","action":"exempt","entries":[]}],
+		"dnsLists":[{"id":"dnl_deny","name":"Names","enabled":true,"entries":[{"kind":"feed","ref":"` + other + `","enabled":true,"action":"noAaaa"}]},
+			{"id":"dnl_mixed","name":"Mixed","enabled":true,"entries":[{"kind":"feed","ref":"` + id + `","enabled":true,"action":"noAaaa"}]}]}}`)
+	long := "^" + strings.Repeat("a", 201)
+	for name, c := range map[string]struct {
+		family, content, text string
+		lists                 []string
+		want                  map[int]msg.Key
+	}{
+		"addresses":                {"ipv4", "", "# mine\n192.0.2.1\n\nno such\n192.0.2.0/24 # net\n2001:db8::1\nhost.example", []string{"ipl_deny"}, map[int]msg.Key{4: typedLine, 6: typedOtherFamily}},
+		"a wide network":           {"ipv4", "", "0.0.0.0/1", []string{"ipl_deny"}, map[int]msg.Key{}},
+		"a wide network, exempt":   {"ipv4", "", "0.0.0.0/1", []string{"ipl_exempt"}, map[int]msg.Key{1: typedExemptSize}},
+		"in no list":               {"ipv6", "", "2001:db8::/32\nno such", nil, map[int]msg.Key{2: typedLine}},
+		"a list of another family": {"ipv6", "", "::/1", []string{"ipl_exempt"}, map[int]msg.Key{}},
+		"a mixed list of names": {"dns", "domains", "example.com\n.example.net\n||ads.example^\n@@||ok.example^$important\n/^ads[0-9]+\\./\n# note\nno such name", []string{"dnl_deny"},
+			map[int]msg.Key{7: typedDNSLine}},
+		"a rule where No AAAA stands": {"dns", "domains", "example.com\n||*.ads.example^", []string{"dnl_mixed"}, map[int]msg.Key{2: typedNoAAAALine}},
+		"regular expressions":         {"dns", "regex", "^ads[0-9]+\\.\n(\n" + long, nil, map[int]msg.Key{2: typedRegex, 3: typedRegexLong}},
+		"top-level domains":           {"dns", "tlds", "zip\na b", nil, map[int]msg.Key{2: typedDNSLine}},
+		"nothing":                     {"dns", "domains", "", nil, map[int]msg.Key{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			feed, ok := CustomSource(id, c.family, c.content, c.text)
+			if !ok {
+				t.Fatal("no Custom Source")
+			}
+			lines, err := Checker{Program: program, File: "/nowhere/settings.json"}.Lines(t.Context(), saved, feed, c.lists)
+			got := map[int]msg.Key{}
+			for _, l := range lines {
+				got[l.Line] = l.Reason.Key
+			}
+			if err != nil || !maps.Equal(got, c.want) {
+				t.Errorf("%v %v, not %v", got, err, c.want)
+			}
+		})
+	}
+}
+
+// A text in force that did not change is no longer refused, as in a save: an older Core took it.
+func TestRealCoreLinesInForce(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	const id, text = "00000000-0000-4000-8000-000000000011", "example.com\nno such name"
+	s, err := Read(json.RawMessage(`{"pfblockerng":{"dnsFeeds":[{"id":"` + id + `","name":"Mine","kind":"custom","content":"domains","text":` + strconv.Quote(text) + `}],
+		"dnsLists":[{"id":"dnl_1","name":"Names","enabled":true,"entries":[{"kind":"feed","ref":"` + id + `","enabled":true,"action":"deny"}]}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "settings.json")
+	content, _ := s.File(nil, DNSOff)
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]int{text: 0, text + " more": 1} {
+		feed, _ := CustomSource(id, "dns", "domains", in)
+		lines, err := Checker{Program: program, File: file}.Lines(t.Context(), json.RawMessage("{}"), feed, nil)
+		if err != nil || len(lines) != want {
+			t.Errorf("%q: %+v %v", in, lines, err)
 		}
 	}
 }

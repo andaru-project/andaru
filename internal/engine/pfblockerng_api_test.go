@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/pfblockerng/pfbtest"
 )
@@ -502,5 +504,49 @@ func TestPfbStatusOfHAProxy(t *testing.T) {
 	b.core.Refuse["GetSPOAStatus"] = "internal"
 	if s, err := b.status(t.Context(), nil); err != nil || s.HAProxy == nil || s.HAProxy.Listening != nil {
 		t.Fatalf("Core does not say: %+v %v", s.HAProxy, err)
+	}
+}
+
+func TestPfbTextCheck(t *testing.T) {
+	var got pfblockerng.Feed
+	var lists []string
+	var broken error
+	a := &pfbAPI{saved: func(context.Context) (json.RawMessage, error) { return json.RawMessage(`{"saved":1}`), nil },
+		lines: func(_ context.Context, saved json.RawMessage, feed pfblockerng.Feed, in []string) ([]pfblockerng.Line, error) {
+			if string(saved) != `{"saved":1}` {
+				t.Errorf("checked with %s", saved)
+			}
+			got, lists = feed, in
+			return []pfblockerng.Line{{Line: 2, Reason: msg.New("pfblockerng.checkFailed")}}, broken
+		}}
+	call := func(method, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, withActor(httptest.NewRequest(method, pfbTextCheckPath, strings.NewReader(body)), authz.ConfigurationWrite))
+		return w
+	}
+	if w := call(http.MethodPost, `{"id":"f1","family":"dns","content":"domains","text":"a.example\nno such","lists":["l1"]}`); w.Code != 200 || !strings.HasPrefix(w.Body.String(), `{"lines":[{"line":2,"reason":{`) || !strings.Contains(w.Body.String(), `"key":"pfblockerng.checkFailed"`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if got.ID != "f1" || got.Content != "domains" || got.Text != "a.example\nno such" || !slices.Equal(lists, []string{"l1"}) {
+		t.Errorf("%+v %v", got, lists)
+	}
+	if w := call(http.MethodPost, `{"id":"f1","family":"ipv4","text":"`+strings.Repeat(`\n`, maxCheckedText)+`"}`); w.Code != 200 {
+		t.Errorf("the longest text: %d %s", w.Code, w.Body)
+	}
+	for name, body := range map[string]string{
+		"no body": "", "no text": `{"id":"f1","family":"ipv4"}`, "no ID": `{"family":"ipv4","text":""}`, "another field": `{"id":"f1","family":"ipv4","text":"","name":"x"}`, "another family": `{"id":"f1","family":"dnsbl","content":"domains","text":""}`,
+		"addresses with a content": `{"id":"f1","family":"ipv4","content":"tlds","text":""}`, "names without one": `{"id":"f1","family":"dns","text":""}`,
+		"a longer text": `{"id":"f1","family":"ipv4","text":"` + strings.Repeat("a", maxCheckedText+1) + `"}`,
+	} {
+		if w := call(http.MethodPost, body); w.Code != 400 || !strings.Contains(w.Body.String(), `"api.pfblockerng.textInvalid"`) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if w := call(http.MethodGet, ""); w.Code != 405 {
+		t.Errorf("get: %d", w.Code)
+	}
+	broken = errors.New("no Core")
+	if w := call(http.MethodPost, `{"id":"f1","family":"ipv4","text":"x"}`); w.Code != 503 || strings.Contains(w.Body.String(), "no Core") {
+		t.Errorf("no answer: %d %s", w.Code, w.Body)
 	}
 }

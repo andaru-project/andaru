@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -29,6 +30,7 @@ const (
 	pfbDoHServersUnread   msg.Key = "api.pfblockerng.dohServersUnavailable"
 	pfbUnavailable        msg.Key = "api.pfblockerng.unavailable"
 	pfbUpdateInvalid      msg.Key = "api.pfblockerng.updateInvalid"
+	pfbTextInvalid        msg.Key = "api.pfblockerng.textInvalid"
 )
 
 const (
@@ -40,6 +42,8 @@ const (
 	pfbCountriesPath = "/api/v1/pfblockerng/countries"
 	// pfbDoHServersPath serves the DNS over HTTPS servers that can be blocked (pfblockerng.ReadDoHServers).
 	pfbDoHServersPath = "/api/v1/pfblockerng/doh-servers"
+	// pfbTextCheckPath tells which lines of a Custom List a save would refuse (pfbAPI.checkText).
+	pfbTextCheckPath = "/api/v1/pfblockerng/text-check"
 )
 
 // pfbStatus is what the API shows of pfBlockerNG. None of it is Core's own text.
@@ -257,6 +261,9 @@ type pfbAPI struct {
 	// DNS over HTTPS servers.
 	bundle, countries, dohServers string
 	audits                        *audit.Store
+	// saved is the saved declaration, and lines the check of a Custom List (pfblockerng.Checker.Lines).
+	saved func(context.Context) (json.RawMessage, error)
+	lines func(ctx context.Context, saved json.RawMessage, feed pfblockerng.Feed, lists []string) ([]pfblockerng.Line, error)
 	// down are the units that do not run.
 	down func(context.Context) ([]string, error)
 }
@@ -288,6 +295,8 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.update(w, r)
 	case pfbUnlocksPath:
 		a.unlocks(w, r)
+	case pfbTextCheckPath:
+		a.checkText(w, r)
 	case pfbCatalogPath:
 		if r.Method == http.MethodPost {
 			a.acceptCatalog(w, r)
@@ -344,6 +353,52 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		a.lockAgain(w, r)
 	}
+}
+
+// maxCheckedText bounds the text of a Custom List that is checked while it is typed, some 10,000 lines as on pfSense, and
+// maxTextRequest the request that holds it, with its escapes.
+const (
+	maxCheckedText = 256 << 10
+	maxTextRequest = 1 << 20
+)
+
+// checkText answers which lines of a Custom List its save would refuse, and why. It saves nothing.
+func (a *pfbAPI) checkText(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, r, http.MethodPost)
+		return
+	}
+	var asked struct {
+		ID      string   `json:"id"`
+		Family  string   `json:"family"`
+		Content string   `json:"content"`
+		Text    *string  `json:"text"`
+		Lists   []string `json:"lists"`
+	}
+	raw, err := readRequestBody(w, r, maxTextRequest)
+	valid := err == nil && strictJSON(raw, &asked, "id", "family", "content", "text", "lists") && asked.ID != "" && asked.Text != nil && len(*asked.Text) <= maxCheckedText
+	var feed pfblockerng.Feed
+	if valid {
+		feed, valid = pfblockerng.CustomSource(asked.ID, asked.Family, asked.Content, *asked.Text)
+	}
+	if !valid {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(pfbTextInvalid))
+		return
+	}
+	saved, err := a.saved(r.Context())
+	if err != nil {
+		writeConfigurationError(w, r, err)
+		return
+	}
+	lines, err := a.lines(r.Context(), saved, feed, asked.Lists)
+	if err != nil {
+		if r.Context().Err() == nil { // the page drops a check when the text changes
+			slog.WarnContext(r.Context(), "check of a pfBlockerNG Custom List", "error", err)
+		}
+		writeMessage(w, r, http.StatusServiceUnavailable, "PFBLOCKERNG_UNAVAILABLE", msg.New(pfbUnavailable))
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"lines": lines})
 }
 
 // localeTag is a language's tag, such as pt-BR.

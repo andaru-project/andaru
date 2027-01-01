@@ -4495,6 +4495,7 @@ export interface CatalogArgs {
   "pfb.feed.source.rsync": Record<never, never>;
   "pfb.feed.state": Record<never, never>;
   "pfb.feed.text": Record<never, never>;
+  "pfb.feed.text.moreWrong": Record<never, never>;
   "pfb.feed.textHelp": { family: string | number };
   "pfb.feed.unsure.text": Record<never, never>;
   "pfb.feed.unsure.title": Record<never, never>;

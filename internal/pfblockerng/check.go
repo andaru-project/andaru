@@ -135,6 +135,79 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	if err != nil {
 		return nil, err
 	}
+	return c.check(ctx, s, secrets)
+}
+
+// Line is why Core refuses a line of a Custom Source.
+type Line struct {
+	Line   int        `json:"line"`
+	Reason *msg.Error `json:"reason"`
+}
+
+// CustomSource is a Custom Source with the text given, of the family ipv4, ipv6 or dns. Only one of dns has a content, and it
+// must have one; ok is false for another family or content.
+func CustomSource(id, family, content, text string) (f Feed, ok bool) {
+	f = Feed{ID: id, Name: "check", Family: family, Kind: customSource, State: feedEnabled, Content: content, Text: text}
+	switch family {
+	case "ipv4", "ipv6":
+		f.Update = &Update{Every: "daily"} // without one, Core refuses a text with a name to look up before it reads the lines
+		return f, content == ""
+	case StatusFamilyDNS:
+		f.Family = familyDNS
+		return f, slices.Contains([]string{"domains", "regex", "tlds"}, content)
+	}
+	return f, false
+}
+
+// Lines are the lines of a Custom Source that a save of it would be refused for, when the lists with the IDs given hold it.
+// saved is the saved declaration, which says what those lists and the settings are.
+func (c Checker) Lines(ctx context.Context, saved json.RawMessage, feed Feed, lists []string) ([]Line, error) {
+	whole, err := section(saved)
+	if err != nil {
+		return nil, err
+	}
+	s, err := section(json.RawMessage("{}"))
+	if err != nil {
+		return nil, err
+	}
+	path := "/pfblockerng/ipFeeds/0/text"
+	if feed.Family == familyDNS {
+		path, s.DNSFeeds, s.DNSSettings.ShortRegex = "/pfblockerng/dnsFeeds/0/text", []Feed{feed}, whole.DNSSettings.ShortRegex
+	} else {
+		s.IPFeeds = []Feed{feed}
+	}
+	for _, l := range whole.IPLists {
+		if l.Family == feed.Family && slices.Contains(lists, l.ID) {
+			l.Entries = []Entry{{Kind: "feed", Ref: feed.ID, Enabled: true}}
+			s.IPLists = append(s.IPLists, l)
+		}
+	}
+	for _, l := range whole.DNSLists {
+		if feed.Family != familyDNS || !slices.Contains(lists, l.ID) {
+			continue
+		}
+		entry := DNSEntry{Kind: "feed", Ref: feed.ID, Enabled: true, Action: DNSDeny}
+		if i := slices.IndexFunc(l.Entries, func(e DNSEntry) bool { return e.Kind == "feed" && e.Ref == feed.ID }); i >= 0 {
+			entry = l.Entries[i]
+		}
+		l.Entries = []DNSEntry{entry}
+		s.DNSLists = append(s.DNSLists, l)
+	}
+	report, err := c.check(ctx, s, nil)
+	out := []Line{}
+	if err != nil || report == nil {
+		return out, err
+	}
+	for _, p := range report.Problems {
+		if line, _ := p.Message.Params["line"].(int); p.Path == path && line > 0 {
+			out = append(out, Line{line, p.Message})
+		}
+	}
+	return out, nil
+}
+
+func (c Checker) check(ctx context.Context, s *Settings, secrets map[string]secret.SecretValue) (*Report, error) {
+	var err error
 	countries := c.unknownCountries(ctx, s)
 	judged := len(s.feeds())+len(s.IPLists)+len(s.DNSLists) > 0 || s.BlocksByItself() || s.CrowdSec() // by Core, which has nothing to say of the other settings alone
 	if !judged && len(s.Scripts)+len(s.Hooks)+len(countries) == 0 {

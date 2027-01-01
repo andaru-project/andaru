@@ -1095,6 +1095,89 @@ main h2:focus-visible {
   font-family: var(--mantine-font-family-monospace);
 }
 
+/* The editor of a Custom List (src/pfblockerng/lineEditor.ts). Its own styles come from CodeMirror, as <style> with the
+   page's nonce; the doubled class outweighs them. None of the parts is red: that is a wrong line alone. */
+.line-editor .cm-editor.cm-editor {
+  --line-mark: #7a3e9d;
+  --line-options: #a35a00;
+  --line-regex: #1a56b0;
+  --line-selection: #cfe2ef;
+  max-height: 30rem;
+  min-height: 9rem;
+  margin-top: 0.3125rem;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-default);
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-text);
+  font-size: var(--mantine-font-size-sm);
+}
+
+:root[data-mantine-color-scheme="dark"] .line-editor .cm-editor.cm-editor {
+  --line-mark: #d0a5ec;
+  --line-options: #ffc078;
+  --line-regex: #8ab8ff;
+  --line-selection: #264f66;
+}
+
+.line-editor .cm-editor.cm-focused.cm-focused {
+  border-color: var(--mantine-primary-color-filled);
+  outline: none;
+}
+
+.line-editor[data-error] .cm-editor.cm-editor {
+  border-color: var(--mantine-color-error);
+}
+
+.line-editor .cm-scroller.cm-scroller {
+  min-height: 9rem;
+  font-family: var(--mantine-font-family-monospace);
+}
+
+.line-editor .cm-gutters.cm-gutters {
+  background: var(--andaru-ground);
+  border-right-color: var(--mantine-color-default-border);
+  color: var(--mantine-color-dimmed);
+}
+
+.line-editor .cm-placeholder.cm-placeholder {
+  color: var(--mantine-color-placeholder);
+}
+
+.line-editor .cm-cursor.cm-cursor {
+  border-left-color: var(--mantine-color-text);
+}
+
+.line-editor .cm-selectionLayer .cm-selectionBackground.cm-selectionBackground.cm-selectionBackground {
+  background: var(--line-selection);
+}
+
+.line-editor .cm-lintRange-active.cm-lintRange-active {
+  background-color: transparent;
+}
+
+.line-editor .cm-tooltip.cm-tooltip {
+  max-width: min(30rem, 90vw);
+  border-color: var(--mantine-color-default-border);
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-text);
+}
+
+.line-mark {
+  color: var(--line-mark);
+}
+
+.line-options {
+  color: var(--line-options);
+}
+
+.line-regex {
+  color: var(--line-regex);
+}
+
+.line-comment {
+  color: var(--mantine-color-dimmed);
+}
+
 .notification-detail {
   white-space: pre-wrap;
 }
