@@ -160,7 +160,7 @@ func runCommand(ctx context.Context, name string, args ...string) ([]byte, error
 	return out, ended(ctx, err)
 }
 
-// pfbUnitsDown are pfBlockerNG's units that do not run though a list is on or pfB-DNS answers DNS.
+// pfbUnitsDown are pfBlockerNG's units that do not run though a list or CrowdSec is on or pfB-DNS answers DNS.
 func pfbUnitsDown(ctx context.Context) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, systemdWait)
 	defer cancel()

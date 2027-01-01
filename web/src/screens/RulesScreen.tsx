@@ -9,7 +9,7 @@ import { ApiError, reportError, type ApiClient } from '../api';
 import { ruleLists } from '../dynamicAlias';
 import { formatAddressAlias, formatPortAlias } from '../format';
 import { locale, t } from '../i18n';
-import { entriesText, familyName, listFigures, placedLists } from '../pfblockerng';
+import { crowdsecID, entriesText, familyName, listFigures, placedLists } from '../pfblockerng';
 import { firewallZone, type FirewallCounters, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { usePolledResource, useResource } from '../useResource';
@@ -172,6 +172,8 @@ function ListRules({ lists, counters, after, names: known, canWrite }: { lists: 
           <Table.Tbody>
             {lists.map((l) => {
               const f = listFigures(counters, l);
+              const crowdsec = l.id === crowdsecID;
+              const family = crowdsec ? t('rules.lists.bothFamilies') : familyName[l.family];
               return (
                 <Table.Tr key={l.id}>
                   <Table.Td data-label={t('rules.column.action')}>
@@ -204,8 +206,8 @@ function ListRules({ lists, counters, after, names: known, canWrite }: { lists: 
                     })}
                   </Table.Td>
                   <Table.Td data-label={t('rules.lists.column.list')}>
-                    <Anchor component={Link} to={`/pfblockerng/ip?family=${l.family}&list=${encodeURIComponent(l.id)}`} size="sm" fw={600} aria-label={t('rules.lists.link', { name: l.name, family: familyName[l.family] })}>{l.name}</Anchor>
-                    <Text size="xs" c="dimmed">{familyName[l.family]}</Text>
+                    <Anchor component={Link} to={crowdsec ? '/pfblockerng/ip?tab=crowdsec' : `/pfblockerng/ip?family=${l.family}&list=${encodeURIComponent(l.id)}`} size="sm" fw={600} aria-label={t('rules.lists.link', { name: l.name, family })}>{l.name}</Anchor>
+                    <Text size="xs" c="dimmed">{family}</Text>
                   </Table.Td>
                   {f && (
                     <Table.Td data-label={t('rules.lists.column.held')}>
@@ -322,7 +324,10 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           // The forwards the filter lets in by itself: enabled ones that translate and keep their own rule.
           const forwards = (snapshot.value.nat?.portForwards ?? []).filter((forward) => forward.enabled && !forward.noRedirect && forward.filterRule === 'auto').length;
           // pfBlockerNG's lists that have a rule, before and after the port forwards and own rules.
-          const lists = placedLists(snapshot.value.pfblockerng?.ipLists ?? [], snapshot.value.pfblockerng?.ipSettings?.place);
+          // CrowdSec's two sets have one row: a Deny in both directions on every uplink.
+          const crowdsec: PlacedList | undefined = snapshot.value.pfblockerng?.ipSettings?.crowdsec?.enabled
+            ? { id: crowdsecID, name: t('pfb.crowdsec.title'), enabled: true, family: 'ipv4', action: 'deny', inbound: {}, outbound: {} } : undefined;
+          const lists = placedLists(snapshot.value.pfblockerng?.ipLists ?? [], snapshot.value.pfblockerng?.ipSettings?.place, crowdsec);
 
           const title = (id: UniqueIdentifier) => byID.get(String(id))?.value.name ?? t('rules.drag.theRule');
           const place = (id: UniqueIdentifier) => t('common.drag.place', { position: order.indexOf(String(id)) + 1, total: order.length });

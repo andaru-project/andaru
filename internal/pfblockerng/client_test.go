@@ -300,3 +300,26 @@ func TestClientDNSStatus(t *testing.T) {
 		}
 	}
 }
+
+// What Core's CrowdSec bouncer does: whether it runs, when it last read the server's decisions and last failed, and how many
+// addresses it blocks.
+func TestClientCrowdSec(t *testing.T) {
+	core := pfbtest.New(t)
+	c := pfblockerng.Client{Socket: core.Socket}
+	core.Answer["CrowdSecStatus"] = `{"running":false,"status":null}`
+	if s, err := c.CrowdSec(t.Context()); err != nil || s != (pfblockerng.CrowdSecStatus{}) {
+		t.Errorf("none runs: %+v %v", s, err)
+	}
+	core.Answer["CrowdSecStatus"] = `{"running":true,"status":{"version":"1","start_time":100,"last_pull":160,"last_error_time":130,"last_error":"connection refused",
+		"banned":{"ipv4":{"total":12,"origins":{"crowdsec":12}},"ipv6":{"total":3,"origins":{}}}}}`
+	want := pfblockerng.CrowdSecStatus{Running: true, LastPull: 160, LastErrorTime: 130, BannedV4: 12, BannedV6: 3}
+	if s, err := c.CrowdSec(t.Context()); err != nil || s != want {
+		t.Errorf("%+v %v, not %+v", s, err, want)
+	}
+	for _, answer := range []string{`{}`, `{"running":true}`, `{"running":"hunter2"}`} {
+		core.Answer["CrowdSecStatus"] = answer
+		if s, err := c.CrowdSec(t.Context()); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %+v %v", answer, s, err)
+		}
+	}
+}

@@ -22,7 +22,11 @@
     },
     "crowdsec": {
       "values": {
-        "enabled": false
+        "apiKey": "",
+        "enabled": false,
+        "lapiUrl": "",
+        "logLevel": "info",
+        "spoa": false
       }
     },
     "dns": {
@@ -481,5 +485,5 @@
       }
     }
   },
-  "revision": 807238777676746
+  "revision": 4088141528985890
 }

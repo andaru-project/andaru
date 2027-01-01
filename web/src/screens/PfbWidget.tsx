@@ -10,6 +10,7 @@ import type { Session } from '../types';
 import { usePolledResource } from '../useResource';
 import { Address } from './Address';
 import { Loaded } from './Loaded';
+import { CrowdSecOn } from './PfbSettingsForm';
 import { LastUpdate } from './PfbUpdateScreen';
 
 interface WidgetProps { api: ApiClient; onSessionLost(): void }
@@ -20,19 +21,19 @@ export function PfbWidget({ api, session, onSessionLost }: WidgetProps & { sessi
   const [canReadStatus, canReadConfig] = ['status.read', 'configuration.read'].map((c) => session.capabilities.includes(c));
   return (
     <Stack gap="sm">
-      {canReadStatus && <LastState api={api} onSessionLost={onSessionLost} />}
+      {canReadStatus && <LastState api={api} onSessionLost={onSessionLost} links={canReadConfig} />}
       {canReadConfig && <OpenUnlocks api={api} alone={!canReadStatus} onSessionLost={onSessionLost} />}
     </Stack>
   );
 }
 
-function LastState({ api, onSessionLost }: WidgetProps) {
+function LastState({ api, onSessionLost, links }: WidgetProps & { links: boolean }) {
   const timeZone = useTimeZone();
   const status = usePolledResource(useCallback(() => api.pfbStatus(), [api]), onSessionLost, 10_000);
   return (
     <Loaded resource={status} what={t('pfb.update.what')}>
       {(s) => {
-        if (!s.enabled) return <Text size="sm">{t('pfb.update.off.title')}</Text>;
+        if (!s.enabled) return <Stack gap={4}><Text size="sm">{t('pfb.update.off.title')}</Text>{s.crowdsec && <Text size="sm"><CrowdSecOn link={links} /></Text>}</Stack>;
         const down = partsDown(s);
         const failures = s.failures ?? [];
         return (

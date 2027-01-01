@@ -606,6 +606,34 @@ it('shows the rules of the lists that are on, before the own rules in Core\'s or
   expect(alpha6).toHaveTextContent('IPv6');
 });
 
+it('shows CrowdSec\'s block rules ahead of the Deny groups, with what both its sets hold', async () => {
+  const crowdsec = { enabled: true, url: 'http://192.0.2.10:8080', key: { secret: 'ck', isSet: true } };
+  show({
+    '/api/v1/config': config({ pfblockerng: { ipLists: ruledLists, ipSettings: { crowdsec } } }),
+    '/api/v1/status/rule-counters': {
+      rules: { 'list:crowdsec': { packets: 9, bytes: 900 } }, policies: {}, totals: {},
+      sets: { crowdsec_v4: { list: 'crowdsec', entries: 1000, packets: 5, bytes: 500 }, crowdsec_v6: { list: 'crowdsec', entries: 200, packets: 4, bytes: 400 } },
+    },
+  }, ['configuration.read', 'status.read']);
+  const before = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
+  expect(listNames(before)).toEqual(['Watch', 'DNS', 'CrowdSec', 'Alpha', 'Alpha', 'Zeta']);
+  expect(within(before).getByRole('link', { name: 'CrowdSec, IPv4 and IPv6' })).toHaveAttribute('href', '/pfblockerng/ip?tab=crowdsec');
+  const row = within(before).getAllByRole('row')[3];
+  await waitFor(() => expect(row).toHaveTextContent('1,200 entries'));
+  expect(row).toHaveTextContent(/Inbound by\s*any uplink/);
+  expect(row).toHaveTextContent(/Outbound by\s*any uplink/);
+  expect(row).toHaveTextContent(/Packets\s*9/);
+});
+
+it.each([true, false])('shows CrowdSec\'s rules without a group, where the Deny groups would stand, and none while it is off (on: %s)', async (on) => {
+  const crowdsec = (enabled: boolean, place?: string) => config({ pfblockerng: { ipSettings: { ...(place ? { place } : {}), crowdsec: { enabled, url: 'http://192.0.2.10:8080', key: { secret: 'ck', isSet: true } } } } });
+  show({ '/api/v1/config': crowdsec(on, 'ownBeforeDeny') });
+  await screen.findByText('LAN out, except the printers');
+  expect(screen.queryByRole('region', { name: 'pfBlockerNG groups, before your rules' })).toBeNull();
+  const after = screen.queryByRole('region', { name: 'pfBlockerNG groups, after your rules' });
+  expect(after ? listNames(after) : []).toEqual(on ? ['CrowdSec'] : []);
+});
+
 it('colors the action of a rule and not that of a list', async () => {
   show({ '/api/v1/config': placed() });
   const lists = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });

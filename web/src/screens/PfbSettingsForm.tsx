@@ -77,6 +77,12 @@ export function SecretField({ label, stored, value, dropped, error, onChange, on
   );
 }
 
+// CrowdSecOn says that CrowdSec is on, where a page says that no group is: that alone reads as if nothing were blocked.
+export function CrowdSecOn({ link }: { link: boolean }) {
+  const place = t('pfb.page.crowdsec');
+  return link ? <Linked text={(mark) => t('pfb.crowdsec.onAlone', { place: mark })} to="/pfblockerng/ip?tab=crowdsec" place={place} /> : <>{t('pfb.crowdsec.onAlone', { place })}</>;
+}
+
 // Linked is a text with a page named in it as a link: the {place} placeholder marks where, wherever the language puts it. A page of
 // somebody else's, by its href, opens beside this one.
 export function Linked({ text, to, href, onClick, place }: { text(place: string): string; to?: string; href?: string; onClick?(): void; place: string }) {
@@ -85,7 +91,7 @@ export function Linked({ text, to, href, onClick, place }: { text(place: string)
   if (after === undefined) return before;
   // A place on the same page, such as a tab, is a button.
   let anchor = <Anchor component="button" type="button" fz="inherit" onClick={onClick}>{place}</Anchor>;
-  if (to) anchor = <Anchor component={Link} to={to}>{place}</Anchor>;
+  if (to) anchor = <Anchor component={Link} to={to} inherit>{place}</Anchor>;
   if (href) anchor = <Anchor href={href} target="_blank" rel="noopener noreferrer" fz="inherit">{place}</Anchor>;
   return <>{before}{anchor}{after}</>;
 }

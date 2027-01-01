@@ -51,6 +51,9 @@ var (
 	// AndaruServices are Andaru's services that run as users of their own, each under its name from <name>.service:
 	// pfBlockerNG's Core and Outpost are among them.
 	AndaruServices = []string{"andaru-firewall-log", "andaru-metrics", "andaru-netplane", "andaru-outbound", "andaru-web", "pfblockerng-core", "pfblockerng-outpost"}
+	// CoreBouncerIdentifier is the name under which pfBlockerNG's Core writes what its CrowdSec bouncer says, such as why
+	// a read from the server failed.
+	CoreBouncerIdentifier = "pfb_crowdsec"
 	// AndaruReported are the services whose systemd messages are Andaru's too, as one that is killed says nothing itself:
 	// the engine and AndaruServices. Andaru's other root programs run once or by a timer, and would add lines at every
 	// run.
@@ -69,6 +72,7 @@ func syslogAndaru() string {
 	for _, s := range AndaruServices {
 		out = append(out, fmt.Sprintf("($!_SYSTEMD_UNIT == %q and $!SYSLOG_IDENTIFIER == %q)", s+".service", s))
 	}
+	out = append(out, fmt.Sprintf("($!_SYSTEMD_UNIT == %q and $!SYSLOG_IDENTIFIER == %q)", "pfblockerng-core.service", CoreBouncerIdentifier))
 	var units []string
 	for _, s := range AndaruReported {
 		units = append(units, fmt.Sprintf("$!UNIT == %q", s+".service"))

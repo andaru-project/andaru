@@ -106,7 +106,7 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Later'), 'State').textContent).toBe('Not in effect yet: apply the change on Review and apply');
     expect(within(cell(rowOf('Later'), 'State')).getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
     expect(cell(rowOf('Fresh'), 'Action').textContent).toBe('PermitInbound, narrowed');
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'IPv4 (3)', 'IPv6 (1)', 'GeoIP', 'Reputation']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'IPv4 (3)', 'IPv6 (1)', 'GeoIP', 'Reputation', 'CrowdSec']);
     fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
     expect(await screen.findByText('Six')).toBeInTheDocument();
     expect(cell(rowOf('Six'), 'Action').textContent).toBe('AliasNo rule');
@@ -176,7 +176,7 @@ describe('PfbIPScreen', () => {
     expect((await screen.findByRole('heading', { name: 'Temporary unlocks' })).id).toBe('pfb-unlocks');
   });
 
-  it.each([['reputation', 'Reputation'], ['geoip', 'GeoIP']])('opens on the tab that a page links to: %s', async (tab, name) => {
+  it.each([['reputation', 'Reputation'], ['geoip', 'GeoIP'], ['crowdsec', 'CrowdSec']])('opens on the tab that a page links to: %s', async (tab, name) => {
     routes();
     renderIP(allCaps, vi.fn(), `/pfblockerng/ip?tab=${tab}`);
     expect(await screen.findByRole('tab', { name, selected: true })).toBeInTheDocument();
@@ -1314,6 +1314,89 @@ describe('PfbIPScreen', () => {
     expect(screen.queryByText(/^No IPinfo token is saved/)).toBeNull();
   });
 
+  it('saves the CrowdSec server and its key on its tab, and says what the connection does', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    let stored: Record<string, unknown> = { value: base, version: '4' };
+    let crowdsec: PfbStatus['crowdsec'];
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, stored),
+      '/api/v1/pfblockerng/status': () => jsonResponse(200, { ...status, crowdsec }),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        const body = JSON.parse(String(init.body)); bodies.push(body);
+        const saved = body.crowdsec && { ...body.crowdsec, key: { secret: 'pfb_crowdsec_1', isSet: true, updatedAt: '2026-12-21T08:00:00Z', version: '1' } };
+        stored = { value: { ...body, crowdsec: saved }, version: '5' };
+        return jsonResponse(200, stored);
+      },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'CrowdSec' }));
+    const on = await screen.findByRole('switch', { name: 'Block the addresses that CrowdSec bans' });
+    // Andaru has no server of its own, and the page says so.
+    expect(screen.getByText(/^Andaru runs no CrowdSec server of its own\./)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'State' })).toBeNull();
+    const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save CrowdSec' }));
+    const url = () => screen.getByRole('textbox', { name: 'Server address' });
+    // A key alone is not dropped without a word.
+    fireEvent.change(screen.getByLabelText('Bouncer key'), { target: { value: 'hunter2' } });
+    save();
+    await waitFor(() => expect(url()).toHaveAccessibleDescription(expect.stringContaining('Enter the server\'s address.')));
+    fireEvent.change(screen.getByLabelText('Bouncer key'), { target: { value: '' } });
+    expect(screen.getByText('A Permit group wins over CrowdSec for traffic through the firewall. An Exempt group or a temporary unlock does not: the address stays blocked while CrowdSec bans it.')).toBeInTheDocument();
+    fireEvent.click(on);
+    save();
+    await waitFor(() => expect(url()).toHaveAccessibleDescription(expect.stringContaining('Enter the server\'s address.')));
+    fireEvent.change(url(), { target: { value: ' http://192.0.2.10:8080 ' } });
+    save();
+    expect(await screen.findByText('Enter the bouncer key, or clear the server\'s address.')).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    // A key has no spaces, so those that came with a paste are left out.
+    fireEvent.change(screen.getByLabelText('Bouncer key'), { target: { value: ' hunter2\n' } });
+    save();
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ ...base, crowdsec: { enabled: true, url: 'http://192.0.2.10:8080', key: { secret: expect.stringMatching(/^pfb_crowdsec_/), set: 'hunter2', expectedVersion: '0' } } });
+    await waitFor(() => expect(screen.getByLabelText('Bouncer key')).toHaveValue(''));
+    // Saved, and not in what runs yet.
+    expect(await screen.findByText('CrowdSec is not in effect yet. It starts when the change is applied.')).toBeInTheDocument();
+    const refresh = () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    crowdsec = { running: null, pulledAt: null, failedAt: null, bannedV4: 0, bannedV6: 0 };
+    refresh();
+    expect(await screen.findByText('pfBlockerNG does not answer, so the state of CrowdSec is not known.')).toBeInTheDocument();
+    crowdsec = { running: false, pulledAt: null, failedAt: null, bannedV4: 0, bannedV6: 0 };
+    refresh();
+    expect(await screen.findByText(/^pfBlockerNG is not connected to the CrowdSec server\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'System › Logs' })).toHaveAttribute('href', '/system/logs');
+    crowdsec = { running: true, pulledAt: null, failedAt: null, bannedV4: 0, bannedV6: 0 };
+    refresh();
+    expect(await screen.findByText('Nothing was read from the server yet.')).toBeInTheDocument();
+    crowdsec = { running: true, pulledAt: '2026-12-21T09:00:00Z', failedAt: '2026-12-21T08:30:00Z', bannedV4: 1204, bannedV6: 3 };
+    refresh();
+    expect(await screen.findByText(/^The banned addresses were last read from the server at 2026-12-21 09:00/)).toBeInTheDocument();
+    expect(screen.getByText('Entries blocked now: 1,204 IPv4, 3 IPv6.')).toBeInTheDocument();
+    expect(screen.queryByText(/failed/)).toBeNull(); // a failure before the last read is over
+    crowdsec = { ...crowdsec, failedAt: '2026-12-21T09:30:00Z' };
+    refresh();
+    expect(await screen.findByText(/^The last read from the server failed at 2026-12-21 09:30/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'System › Logs' })).toHaveAttribute('href', '/system/logs');
+    // The key stays as it is when it is turned off, and goes only with the address.
+    fireEvent.click(screen.getByRole('switch', { name: 'Block the addresses that CrowdSec bans' }));
+    save();
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ crowdsec: { enabled: false, url: 'http://192.0.2.10:8080', key: {} } });
+    // Saved off, it runs on until the change is applied, and the page goes on saying so.
+    await waitFor(() => expect(screen.getByLabelText('Bouncer key')).toHaveAttribute('placeholder', 'Stored. Leave blank to keep it.'));
+    expect(screen.getByRole('heading', { name: 'State' })).toBeInTheDocument();
+    crowdsec = undefined;
+    refresh();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'State' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    save();
+    await waitFor(() => expect(url()).toHaveAccessibleDescription(expect.stringContaining('Clear the server\'s address too, or keep the bouncer key.')));
+    fireEvent.change(url(), { target: { value: '' } });
+    save();
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]).not.toHaveProperty('crowdsec');
+  });
+
   it('saves dMax and the countries that Max and dMax leave alone, and says what they lack without access', async () => {
     let body: Record<string, unknown> = {};
     routes({
@@ -1352,7 +1435,7 @@ describe('PfbIPScreen', () => {
     expect(await screen.findByText('Country data may be missing or old')).toBeInTheDocument();
   });
 
-  it.each(['GeoIP', 'Reputation'])('says on %s that the status could not be read', async (tab) => {
+  it.each(['GeoIP', 'Reputation', 'CrowdSec'])('says on %s that the status could not be read', async (tab) => {
     routes({ '/api/v1/pfblockerng/status': () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'No status' } }) });
     renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: tab }));

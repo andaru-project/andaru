@@ -58,6 +58,19 @@ describe('PfbWidget', () => {
     expect(screen.queryByText(/running\.|Core|Outpost|Update|Started|unlocked/)).toBeNull();
   });
 
+  it('says that CrowdSec is on while no group is', async () => {
+    mount({ enabled: false, core: false, outpost: false, crowdsec: { running: true, pulledAt: null, failedAt: null, bannedV4: 0, bannedV6: 0 } }, { enabled: false });
+    expect(await screen.findByText('No group is in effect')).toBeInTheDocument();
+    expect(screen.getByText(/^CrowdSec is on in the running configuration\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'IP › CrowdSec' })).toHaveAttribute('href', '/pfblockerng/ip?tab=crowdsec');
+  });
+
+  it('names the page of CrowdSec without a link for a user who cannot open it', async () => {
+    mount({ enabled: false, core: false, outpost: false, crowdsec: { running: true, pulledAt: null, failedAt: null, bannedV4: 0, bannedV6: 0 } }, { enabled: false }, ['status.read']);
+    expect(await screen.findByText('CrowdSec is on in the running configuration. IP › CrowdSec shows what it does.')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
   it('names the part that does not answer, beside how the last Update ended', async () => {
     mount({ core: false }, () => jsonResponse(503, { error: { code: 'PFBLOCKERNG_UNAVAILABLE', message: 'Core does not answer.', details: [] } }));
     expect(await screen.findByText('Core is not answering.')).toBeInTheDocument();

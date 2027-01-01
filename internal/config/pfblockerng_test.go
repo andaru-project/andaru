@@ -109,8 +109,12 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		"allowedHosts": []any{"192.168.0.0/16", "fd00::1"}, "proxy": map[string]any{"url": "http://proxy.example:3128", "username": "u", "password": map[string]any{"secret": "pp"}},
 		"countrySource": "ip2location", "asnSource": "ipinfo", "ipinfoToken": map[string]any{"secret": "it"}, "ip2locationToken": map[string]any{"secret": "lt"}, "cidrLimitV4": 17, "cidrLimitV6": 64, "killStates": true,
 		"reputation": map[string]any{"max": true, "maxLimit": 1, "dMax": true, "dMaxLimit": 50, "pMax": false, "pMaxLimit": 50, "excludedCountries": []any{"NL", "DE"}},
-		"maxmind":    map[string]any{"account": "123456", "licenseKey": map[string]any{"secret": "mk"}}})
+		"maxmind":    map[string]any{"account": "123456", "licenseKey": map[string]any{"secret": "mk"}},
+		"crowdsec":   map[string]any{"enabled": true, "url": "http://crowdsec.example:8080", "key": map[string]any{"secret": "ck"}}})
 	got := accepted(t, d).PfBlockerNG
+	if c := got.IPSettings.CrowdSec; c == nil || !c.Enabled || c.URL != "http://crowdsec.example:8080" || c.Key.Secret != "ck" {
+		t.Fatalf("CrowdSec %+v", c)
+	}
 	// Kill States is on for a list unless it says no.
 	if got.IPLists[0].KillStates != nil || got.IPLists[1].KillStates == nil || *got.IPLists[1].KillStates {
 		t.Fatalf("%v %v", got.IPLists[0].KillStates, got.IPLists[1].KillStates)
@@ -299,6 +303,19 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"a key without an account":  {map[string]any{"maxmind": map[string]any{"licenseKey": map[string]any{"secret": "mk"}}}, settings + "/maxmind", ""},
 		"an account without a key":  {map[string]any{"maxmind": map[string]any{"account": "1"}}, settings + "/maxmind", ""},
 		"an account that is a name": {map[string]any{"maxmind": map[string]any{"account": "me@x.example", "licenseKey": map[string]any{"secret": "mk"}}}, settings + "/maxmind/account", ""},
+		"CrowdSec without a key":    {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080"}}, settings + "/crowdsec", ""},
+		"CrowdSec without a URL":    {map[string]any{"crowdsec": map[string]any{"enabled": true, "key": map[string]any{"secret": "ck"}}}, settings + "/crowdsec", ""},
+		"CrowdSec without a switch": {map[string]any{"crowdsec": map[string]any{"url": "http://c.example:8080", "key": map[string]any{"secret": "ck"}}}, settings + "/crowdsec", ""},
+		"a CrowdSec URL with a login": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://u:p@c.example:8080", "key": map[string]any{"secret": "ck"}}},
+			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
+		"a CrowdSec URL with a query": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080/?x=1", "key": map[string]any{"secret": "ck"}}},
+			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
+		"a CrowdSec URL with an empty query": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080/?", "key": map[string]any{"secret": "ck"}}},
+			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
+		"a CrowdSec URL with a fragment": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080/#a", "key": map[string]any{"secret": "ck"}}},
+			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
+		"a CrowdSec URL of no web server": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "ftp://c.example", "key": map[string]any{"secret": "ck"}}},
+			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := pfbFixture(t)
@@ -416,6 +433,11 @@ func TestPfBlockerNGSetsInRules(t *testing.T) {
 	off := fixture(alias, side(pfbList1, false))
 	off["pfblockerng"].(map[string]any)["ipLists"].([]any)[0].(map[string]any)["enabled"] = false
 	refusedAt(t, off, at)
+	// CrowdSec makes no combined set: with it alone, the set would keep what the groups last put in it.
+	alone := fixture(nil, side("combined:deny", false))
+	alone["pfblockerng"].(map[string]any)["ipLists"].([]any)[0].(map[string]any)["enabled"] = false
+	alone["pfblockerng"].(map[string]any)["ipSettings"].(map[string]any)["crowdsec"] = map[string]any{"enabled": true, "url": "https://c.example:8080", "key": map[string]any{"secret": "ck"}}
+	refusedAt(t, alone, at)
 	// Nor as a member of an alias, whose content is saved.
 	d := fixture(alias, side(pfbList1, false))
 	d["aliases"] = map[string]any{"ports": []any{}, "addresses": []any{map[string]any{"id": "adr_00000000-0000-4000-8000-000000000099", "name": "g", "kind": "group", "members": []any{pfbList1}}}}
@@ -834,5 +856,65 @@ func TestPfBlockerNGMaxMind(t *testing.T) {
 	}
 	if _, err = run(t, &s, `{"operations":[`+settings(key("a\nb"))+`]}`); !strings.Contains(faultText(err), "/maxmind/licenseKey") {
 		t.Fatalf("control character: %s", faultText(err))
+	}
+}
+
+// CrowdSec's key is a secret as the others, and Core has the settings with CrowdSec alone: no list needs to be on.
+func TestPfBlockerNGCrowdSec(t *testing.T) {
+	s := seededState(t)
+	settings := func(fields map[string]any) string {
+		raw, err := json.Marshal(pfbSettingsMap(fields))
+		if err != nil {
+			t.Fatal(err)
+		}
+		version := "0"
+		if s.Config.PfBlockerNG.IPSettings != nil {
+			version = string(versionOf(&s, listKey("pfblockerng.ipSettings")).Version)
+		}
+		return `{"op":"replace","collection":"pfblockerng.ipSettings","expectedVersion":"` + version + `","value":` + string(raw) + `}`
+	}
+	crowdsec := func(enabled bool, key map[string]any) map[string]any {
+		return map[string]any{"crowdsec": map[string]any{"enabled": enabled, "url": "https://crowdsec.example:8080", "key": key}}
+	}
+	mustRun(t, &s, `{"operations":[`+settings(crowdsec(true, map[string]any{"secret": "ck", "set": "hunter2", "expectedVersion": "0"}))+`]}`)
+	snap, err := publicSnapshot(s)
+	if err != nil || bytes.Contains(snap.Value, []byte("hunter")) || !bytes.Contains(snap.Value, []byte(`"key":{"secret":"ck","isSet":true`)) {
+		t.Fatalf("snapshot %s %v", snap.Value, err)
+	}
+	if refs := s.Config.PfBlockerNG.realizedSecrets(); len(refs) != 1 || refs[0].ref.Secret != "ck" || refs[0].path != "/pfblockerng/ipSettings/crowdsec/key" || s.Secrets.Scopes["core"]["ck"].Kind != "pfblockerng" {
+		t.Fatalf("realized with CrowdSec alone %+v", refs)
+	}
+	// It runs for CrowdSec alone, so the change waits for an apply. When the key was written does not.
+	raw, err := json.Marshal(map[string]any{"pfblockerng": s.Config.PfBlockerNG})
+	if err != nil || bytes.Equal(realized(raw), realized(json.RawMessage(`{}`))) {
+		t.Errorf("CrowdSec alone waits for no apply: %v", err)
+	}
+	if later := bytes.Replace(raw, []byte(`"secret":"ck"`), []byte(`"secret":"ck","version":"7","updatedAt":"2026-12-31T00:00:00Z"`), 1); bytes.Equal(later, raw) || !bytes.Equal(realized(later), realized(raw)) {
+		t.Errorf("the key's version waits for an apply: %s", raw)
+	}
+	mustRun(t, &s, `{"operations":[`+settings(crowdsec(false, map[string]any{}))+`]}`)
+	if c := s.Config.PfBlockerNG.IPSettings.CrowdSec; c.Enabled || s.Secrets.Scopes["core"]["ck"].Value != "hunter2" {
+		t.Fatalf("turned off, the key is kept: %+v", c)
+	}
+	if refs := s.Config.PfBlockerNG.realizedSecrets(); len(refs) != 0 {
+		t.Fatalf("realized with CrowdSec off and no list %+v", refs)
+	}
+	// Nor does one that is off wait for its key, or for an apply, while a list has Core run.
+	listed := s.Config.PfBlockerNG
+	listed.IPLists = []pfbIPList{{Enabled: true}}
+	if refs := listed.realizedSecrets(); len(refs) != 0 {
+		t.Errorf("Core is given the key of a CrowdSec that is off: %+v", refs)
+	}
+	moved := *listed.IPSettings
+	moved.CrowdSec = &pfbCrowdSec{URL: "https://other.example", Key: listed.IPSettings.CrowdSec.Key}
+	was, _ := json.Marshal(map[string]any{"pfblockerng": listed})
+	listed.IPSettings = &moved
+	now, _ := json.Marshal(map[string]any{"pfblockerng": listed})
+	if !bytes.Equal(realized(was), realized(now)) {
+		t.Error("a change of a CrowdSec that is off waits for an apply")
+	}
+	mustRun(t, &s, `{"operations":[`+settings(nil)+`]}`)
+	if s.Config.PfBlockerNG.IPSettings.CrowdSec != nil || s.Secrets.Scopes["core"]["ck"].Value != "" {
+		t.Fatal("the key outlives its settings")
 	}
 }
