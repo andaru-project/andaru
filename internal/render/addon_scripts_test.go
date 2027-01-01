@@ -135,6 +135,40 @@ func TestRenderAddonScriptCrowdSec(t *testing.T) {
 	}
 }
 
+func TestRenderRejectsOldHAProxyWithAppSec(t *testing.T) {
+	const document = `{"pfblockerng":{"ipSettings":{"place":"listsFirst","haproxy":true,"crowdsec":{
+		"enabled":true,"url":"http://crowdsec.example:8080","key":{"secret":"ck"},
+		"appsec":{"url":"http://crowdsec.example:7422","failureAction":"deny"}
+	}}}}`
+	for _, tc := range []struct {
+		version   string
+		frontends []any
+		block     bool
+	}{
+		{"0.1.6", []any{map[string]any{"type": []any{"http"}, "pfblockerng": true}}, true},
+		{"0.1.6", []any{map[string]any{"type": []any{"https"}, "pfblockerng": true}}, true},
+		{"0.1.6", []any{map[string]any{"type": []any{"http"}, "pfblockerng": false}}, false},
+		{"0.1.6", []any{map[string]any{"type": []any{"tcp"}, "pfblockerng": true}}, false},
+		{"0.1.6", []any{map[string]any{"type": []any{"http"}, "pfblockerng": true, "shared": true}}, false},
+		{"0.1.7", []any{map[string]any{"type": []any{"http"}, "pfblockerng": true}}, false},
+	} {
+		called := false
+		r := &renderer{In: Input{Declaration: json.RawMessage(document), Script: func(_ string, _ addonscript.Request) (addonscript.Answer, error) {
+			called = true
+			return addonscript.Answer{}, nil
+		}}}
+		m := &addon.Manifest{ID: "org.andaru.haproxy", Slug: "haproxy", Version: tc.version, PfBlockerNGAccess: &addon.PfBlockerNGAccess{}}
+		m.Scripts = &addon.Scripts{Render: "scripts/haproxy.star"}
+		_, _, ok := r.addonScripts("/addons/0", m, addonEntry{}, map[string]any{"frontends": tc.frontends}, nil, nil, nil, nil)
+		if ok == tc.block || called == tc.block {
+			t.Errorf("version %s with frontends %v: block = %t, script ran = %t, findings = %+v", tc.version, tc.frontends, !ok, called, r.result.Findings)
+		}
+		if tc.block && (len(r.result.Findings) != 1 || r.result.Findings[0].Code != "ADDON_HAPROXY_UPDATE_REQUIRED") {
+			t.Errorf("missing the HAProxy update finding: %+v", r.result.Findings)
+		}
+	}
+}
+
 const scriptCert = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 
 const wantScriptContext = `{"addon":{"id":"org.andaru.proxy","slug":"proxy","version":"1.0.0"},"certificates":[],` +

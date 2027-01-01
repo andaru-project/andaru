@@ -4196,6 +4196,7 @@ export interface CatalogArgs {
   "pfb.credentials.whatOne": Record<never, never>;
   "pfb.crowdsec.appsec.deny": Record<never, never>;
   "pfb.crowdsec.appsec.failureAction": Record<never, never>;
+  "pfb.crowdsec.appsec.failureActionHelp": Record<never, never>;
   "pfb.crowdsec.appsec.pass": Record<never, never>;
   "pfb.crowdsec.appsec.timeout": Record<never, never>;
   "pfb.crowdsec.appsec.url": Record<never, never>;

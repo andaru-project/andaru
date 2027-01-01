@@ -1372,6 +1372,10 @@ func TestRealCoreCrowdSec(t *testing.T) {
 			t.Fatalf("%s: %+v %v", name, r, err)
 		}
 	}
+	keys["captcha"] = "provider-secret"
+	if r, err := c.Check(t.Context(), json.RawMessage(testCrowdSecHTTPDocument), keys); err != nil || r == nil || len(r.Problems) != 0 {
+		t.Fatalf("AppSec and CAPTCHA with real Core: %+v %v", r, err)
+	}
 	// A key that Core refuses is the key's problem, and its text does not have the key.
 	keys["ck"] = "a key with spaces"
 	r, err := c.Check(t.Context(), json.RawMessage(`{"pfblockerng":{"ipSettings":{"place":"listsFirst","updateAt":{"weekday":7,"hour":0,"minute":0},`+crowdsec+`}}}`), keys)
@@ -1386,12 +1390,13 @@ func TestRealCoreCrowdSec(t *testing.T) {
 	}
 }
 
-func TestCrowdSecHTTPSettings(t *testing.T) {
-	const document = `{"pfblockerng":{"ipSettings":{"place":"listsFirst","haproxy":true,"crowdsec":{
+const testCrowdSecHTTPDocument = `{"pfblockerng":{"ipSettings":{"place":"listsFirst","updateAt":{"weekday":7,"hour":0,"minute":0},"haproxy":true,"crowdsec":{
 		"enabled":true,"url":"http://crowdsec.example:8080","key":{"secret":"ck"},
 		"appsec":{"url":"http://crowdsec.example:7422","timeout":"750ms","failureAction":"deny"},
 		"captcha":{"provider":"turnstile","siteKey":"site-key","secret":{"secret":"captcha","version":"2"}}
 	}}}}`
+
+func TestCrowdSecHTTPSettings(t *testing.T) {
 	const captchaPath = "/pfblockerng/ipSettings/crowdsec/captcha/secret"
 	keys := map[string]secret.SecretValue{"ck": "bouncer-key", "captcha": "provider-secret"}
 	parse := func(content string) (uint64, map[string]any) {
@@ -1406,7 +1411,7 @@ func TestCrowdSecHTTPSettings(t *testing.T) {
 		return result.Revision, result.Projections["crowdsec"].Values
 	}
 
-	settings, err := Read(json.RawMessage(document))
+	settings, err := Read(json.RawMessage(testCrowdSecHTTPDocument))
 	if err != nil || settings == nil {
 		t.Fatalf("read CrowdSec settings: %+v %v", settings, err)
 	}
@@ -1427,7 +1432,7 @@ func TestCrowdSecHTTPSettings(t *testing.T) {
 		t.Errorf("CAPTCHA reference = %+v", ref)
 	}
 
-	off, err := Read(json.RawMessage(strings.Replace(document, `"haproxy":true`, `"haproxy":false`, 1)))
+	off, err := Read(json.RawMessage(strings.Replace(testCrowdSecHTTPDocument, `"haproxy":true`, `"haproxy":false`, 1)))
 	if err != nil || off == nil {
 		t.Fatalf("read CrowdSec without HAProxy: %+v %v", off, err)
 	}

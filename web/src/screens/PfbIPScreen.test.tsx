@@ -1464,7 +1464,11 @@ describe('PfbIPScreen', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'CrowdSec' }));
     fireEvent.change(await screen.findByLabelText('AppSec address'), { target: { value: 'http://192.0.2.10:7422' } });
     fireEvent.change(screen.getByLabelText('When AppSec cannot answer'), { target: { value: 'deny' } });
-    fireEvent.change(screen.getByLabelText('CAPTCHA provider'), { target: { value: 'hcaptcha' } });
+    const provider = screen.getByLabelText('CAPTCHA provider');
+    fireEvent.change(provider, { target: { value: 'hcaptcha' } });
+    fireEvent.change(provider, { target: { value: 'turnstile' } });
+    expect(screen.getByLabelText('CAPTCHA site key')).toHaveValue('old-site');
+    fireEvent.change(provider, { target: { value: 'hcaptcha' } });
     fireEvent.change(screen.getByLabelText('CAPTCHA site key'), { target: { value: 'next-site' } });
     const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save CrowdSec' }));
     save();

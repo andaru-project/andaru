@@ -958,9 +958,23 @@ func TestPfBlockerNGCrowdSecHTTPSettings(t *testing.T) {
 	if s.Secrets.Scopes["core"]["captcha"].Value != "provider-secret" {
 		t.Error("turning HAProxy off lost the CAPTCHA secret")
 	}
+	captcha := crowdsec["captcha"].(map[string]any)
+	captcha["provider"] = "hcaptcha"
+	for _, secret := range []map[string]any{{}, {"secret": "captcha"}} {
+		captcha["secret"] = secret
+		_, err := run(t, &s, payload())
+		if text := faultText(err); !strings.Contains(text, "/crowdsec/captcha/secret") || !strings.Contains(text, "config.pfblockerng.captchaProviderSecret") {
+			t.Errorf("provider change without a new secret = %s", text)
+		}
+	}
+	captcha["secret"] = map[string]any{"secret": "new_captcha", "set": "other-provider-secret", "expectedVersion": "0"}
+	mustRun(t, &s, payload())
+	if s.Secrets.Scopes["core"]["new_captcha"].Value != "other-provider-secret" || s.Secrets.Scopes["core"]["captcha"].Value != "" {
+		t.Error("changing providers did not replace the old CAPTCHA credential")
+	}
 	delete(crowdsec, "captcha")
 	mustRun(t, &s, payload())
-	if s.Secrets.Scopes["core"]["captcha"].Value != "" {
+	if s.Secrets.Scopes["core"]["new_captcha"].Value != "" {
 		t.Error("removing provider settings left the CAPTCHA secret in the secret store")
 	}
 }

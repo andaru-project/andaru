@@ -17,6 +17,8 @@ import (
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
+const pfblockerngCaptchaProviderSecret msg.Key = "config.pfblockerng.captchaProviderSecret"
+
 // Message keys of pfBlockerNG's section.
 const (
 	pfblockerngAppSecTimeout      msg.Key = "config.pfblockerng.appsecTimeout"
@@ -293,6 +295,21 @@ type pfbCrowdSec struct {
 		SiteKey  string           `json:"siteKey"`
 		Secret   *secretReference `json:"secret"`
 	} `json:"captcha,omitempty"`
+}
+
+// A provider change needs its own credential. A keep or reference to a stored secret does not confirm it.
+func pfbCaptchaReusesSecret(value map[string]any, old *pfbIPSettings) bool {
+	if old == nil || old.CrowdSec == nil || old.CrowdSec.Captcha == nil {
+		return false
+	}
+	crowdsec, _ := value["crowdsec"].(map[string]any)
+	captcha, ok := crowdsec["captcha"].(map[string]any)
+	if !ok || captcha["provider"] == old.CrowdSec.Captcha.Provider {
+		return false
+	}
+	secret, _ := captcha["secret"].(map[string]any)
+	replacement, _ := secret["set"].(string)
+	return replacement == ""
 }
 
 type pfbProxy struct {

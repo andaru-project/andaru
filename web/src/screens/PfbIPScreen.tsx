@@ -2,7 +2,7 @@ import { DndContext } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
-  ActionIcon, Alert, Badge, Button, Checkbox, Group, NativeSelect, Paper, Radio, ScrollArea, Stack, Switch, Table, Tabs, Text, TextInput, Title,
+  ActionIcon, Alert, Badge, Button, Checkbox, Group, NativeSelect, Paper, Radio, ScrollArea, SimpleGrid, Stack, Switch, Table, Tabs, Text, TextInput, Title,
 } from '@mantine/core';
 import { useCallback, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -505,7 +505,6 @@ const crowdsecDraftOf = (s: PfbIPSettings | null) => ({
   captchaProvider: s?.crowdsec?.captcha?.provider ?? ('' as const),
   captchaSiteKey: s?.crowdsec?.captcha?.siteKey ?? '',
   captchaSecret: '',
-  storedCaptchaSecret: s?.crowdsec?.captcha?.secret,
 });
 
 function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, onRefused, onSaved, onConflict, onSessionLost }: FormOnTab & {
@@ -567,29 +566,32 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
           <Stack gap="sm">
             <Title order={3} size="h5" id="pfb-crowdsec-http">{t('pfb.crowdsec.http.title')}</Title>
             <Text size="sm" c="dimmed">{t('pfb.crowdsec.http.help')}</Text>
-            <TextInput label={t('pfb.crowdsec.appsec.url')} type="url" autoComplete="off" maxLength={512} value={draft.appSecURL}
+            <TextInput label={t('pfb.crowdsec.appsec.url')} type="url" autoComplete="off" maxLength={512} classNames={{ input: 'mono-input' }} value={draft.appSecURL}
               error={err('crowdsec/appsec/url')} onChange={(e) => patch({ appSecURL: e.currentTarget.value })} />
             {appSecURL && (
-              <Group grow align="flex-start">
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <TextInput label={t('pfb.crowdsec.appsec.timeout')} maxLength={10} value={draft.appSecTimeout}
                   error={err('crowdsec/appsec/timeout')} onChange={(e) => patch({ appSecTimeout: e.currentTarget.value })} />
-                <NativeSelect label={t('pfb.crowdsec.appsec.failureAction')} value={draft.appSecFailureAction}
+                <NativeSelect label={t('pfb.crowdsec.appsec.failureAction')} description={t('pfb.crowdsec.appsec.failureActionHelp')} value={draft.appSecFailureAction}
                   error={err('crowdsec/appsec/failureAction')}
                   data={[{ value: 'passthrough', label: t('pfb.crowdsec.appsec.pass') }, { value: 'deny', label: t('pfb.crowdsec.appsec.deny') }]}
                   onChange={(e) => patch({ appSecFailureAction: e.currentTarget.value as PfbAppSecFailureAction })} />
-              </Group>
+              </SimpleGrid>
             )}
             <NativeSelect label={t('pfb.crowdsec.captcha.provider')} value={draft.captchaProvider} error={err('crowdsec/captcha/provider')}
               data={[{ value: '', label: t('pfb.crowdsec.captcha.off') }, { value: 'turnstile', label: t('pfb.crowdsec.captcha.turnstile') },
                 { value: 'hcaptcha', label: t('pfb.crowdsec.captcha.hcaptcha') }, { value: 'recaptcha', label: t('pfb.crowdsec.captcha.recaptcha') }]}
-              onChange={(e) => patch({ captchaProvider: e.currentTarget.value as PfbCaptchaProvider | '', captchaSiteKey: '', captchaSecret: '' })} />
+              onChange={(e) => {
+                const captchaProvider = e.currentTarget.value as PfbCaptchaProvider | '';
+                patch({ captchaProvider, captchaSiteKey: savedCaptcha?.provider === captchaProvider ? savedCaptcha.siteKey : '', captchaSecret: '' });
+              }} />
             {draft.captchaProvider && (
-              <Group grow align="flex-start">
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <TextInput label={t('pfb.crowdsec.captcha.siteKey')} maxLength={256} value={draft.captchaSiteKey}
                   error={err('crowdsec/captcha/siteKey')} onChange={(e) => patch({ captchaSiteKey: e.currentTarget.value })} />
                 <SecretField label={t('pfb.crowdsec.captcha.secret')} stored={storedCaptchaSecret} value={draft.captchaSecret}
                   error={err('crowdsec/captcha/secret')} onChange={(captchaSecret) => patch({ captchaSecret })} />
-              </Group>
+              </SimpleGrid>
             )}
           </Stack>
         </Paper>
