@@ -311,8 +311,9 @@ func authenticate(auth Auth, next http.Handler, log *slog.Logger) http.Handler {
 			ok = given && password != "" && userOK&passwordOK == 1
 		} else {
 			scheme, token, given := strings.Cut(r.Header.Get("Authorization"), " ")
-			got := sha256.Sum256([]byte(strings.TrimLeft(token, " ")))
-			ok = given && strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare(got[:], digest[:]) == 1
+			token = strings.TrimSpace(token)
+			got := sha256.Sum256([]byte(token))
+			ok = given && token != "" && strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare(got[:], digest[:]) == 1
 		}
 		if !ok {
 			if r.Header.Get("Authorization") != "" { // without one, nothing was tried

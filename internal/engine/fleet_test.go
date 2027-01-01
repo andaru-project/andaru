@@ -775,6 +775,17 @@ func TestFleetFollowsWithoutPolling(t *testing.T) {
 	}
 }
 
+// White space around a setting and the interval is removed before the driver and the limits check them.
+func TestFleetTrimsSettings(t *testing.T) {
+	devices := &memoryDevices{}
+	fleet, call := startedFleetWith(t, devices, &countingDriver{})
+	call(http.MethodPost, "/targets", `{"id":"sw","driver":"counting","endpoint":"192.0.2.9","poll_interval":" 90s ","settings":{"username":" reader\n"}}`)
+	fleet.Close()
+	if got := devices.saved["sw"]; got.Settings["username"] != "reader" || got.PollInterval != 90*time.Second {
+		t.Errorf("saved %+v", got)
+	}
+}
+
 // A driver's setting is saved with the digits it was sent with, also where a float64 would round them.
 func TestFleetSavesNumbersAsWritten(t *testing.T) {
 	devices := &memoryDevices{}

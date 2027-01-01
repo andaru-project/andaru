@@ -841,6 +841,7 @@ func (a *pkiAPI) importCertificate(raw []byte) func(context.Context, string) (ma
 	if !strictJSON(raw, &req, "name", "certPem", "chainPem", "privateKeyPem") {
 		return nil
 	}
+	req.Name = strings.TrimSpace(req.Name)
 	return func(_ context.Context, id string) (map[string]any, *renewal, *apiFailure) {
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f

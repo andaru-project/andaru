@@ -137,7 +137,7 @@ func TestBasicAuth(t *testing.T) {
 
 func TestBearerAuth(t *testing.T) {
 	h := Handler(Config{Auth: Auth{Method: "bearer", Digest: digest("tok")}}, "", addonStub{}, quiet)
-	for _, value := range []string{"Bearer tok", "Bearer   tok"} {
+	for _, value := range []string{"Bearer tok", "Bearer   tok "} {
 		if w := get(t, h, "GET", "/", http.Header{"Authorization": {value}}); w.Code != 200 {
 			t.Fatalf("%q: %d", value, w.Code)
 		}
@@ -147,6 +147,14 @@ func TestBearerAuth(t *testing.T) {
 		if w.Code != 401 || w.Header().Get("WWW-Authenticate") != `Bearer realm="Andaru metrics"` {
 			t.Fatalf("%v: %d %q", header, w.Code, w.Header())
 		}
+	}
+}
+
+// A blank token, which could be saved once, lets nobody in.
+func TestEmptyBearerToken(t *testing.T) {
+	h := Handler(Config{Auth: Auth{Method: "bearer", Digest: digest("")}}, "", addonStub{}, quiet)
+	if w := get(t, h, "GET", "/", http.Header{"Authorization": {"Bearer "}}); w.Code != 401 {
+		t.Fatalf("an empty token: %d", w.Code)
 	}
 }
 

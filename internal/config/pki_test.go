@@ -222,9 +222,10 @@ func TestPKILifecycle(t *testing.T) {
 }
 
 // A rename that leaves the key out keeps it, and a client may not invent an unresolved key.
+// The CA's subject ends with a space, as an imported one may, and has to stay as the certificate has it.
 func TestPKIReplaceKeepsKey(t *testing.T) {
 	s := seededState(t)
-	ca, _ := pki.NewCA(pki.CARequest{CommonName: "Andaru CA", KeyAlgorithm: "ecdsa-p256", ValidDays: 365}, nil)
+	ca, _ := pki.NewCA(pki.CARequest{CommonName: "Andaru CA ", KeyAlgorithm: "ecdsa-p256", ValidDays: 365}, nil)
 	caID, p, err := pkiCreate(t, &s, "pki.cas", pkiBody(t, "root", ca, map[string]any{"keyRef": keyWrite("pki_root", ca.KeyPEM)}), "8")
 	if err != nil {
 		t.Fatal(faultText(err))

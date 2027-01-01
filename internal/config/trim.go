@@ -9,11 +9,14 @@ var textAsTyped = map[Collection]map[string]string{
 	CollectionIPsec:  {"/auth/eapUsers/#/passwordRef/set": "strongSwan checks what the user types on a device, which Andaru cannot trim"},
 	CollectionAddons: {"/settings": "an add-on may check what its users type, and its settings may be files"},
 	CollectionCAs: {
+		"/subject":    certAsTyped,
 		"/certPem":    pemAsTyped,
 		"/crl/pem":    pemAsTyped,
 		"/keyRef/set": pemAsTyped,
 	},
 	CollectionCertificates: {
+		"/subject":    certAsTyped,
+		"/sans/#":     certAsTyped,
 		"/certPem":    pemAsTyped,
 		"/chainPem":   pemAsTyped,
 		"/keyRef/set": pemAsTyped,
@@ -39,6 +42,7 @@ var textAsTyped = map[Collection]map[string]string{
 
 const (
 	pemAsTyped    = "every reader skips white space around PEM, and files that join several need the last line break"
+	certAsTyped   = "nobody types it: it is read from the certificate, and has to equal what stands there"
 	optionAsTyped = "it is sent as it is, and a space can be part of it"
 	fileAsTyped   = "it is a text of lines, in which indentation and the last line break belong"
 )
@@ -48,6 +52,9 @@ const (
 func trimWritten(collection Collection, value map[string]any) {
 	trimTexts(textAsTyped[collection], "", value)
 }
+
+// TrimTexts removes it from every text in a value that is checked before it is written.
+func TrimTexts(value map[string]any) { trimTexts(nil, "", value) }
 
 func trimTexts(asTyped map[string]string, path string, value any) any {
 	if asTyped[path] != "" {
