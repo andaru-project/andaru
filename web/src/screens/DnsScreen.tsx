@@ -2,7 +2,7 @@ import { Alert, Anchor, Badge, Button, Checkbox, Fieldset, Group, Loader, Paper,
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, saveFailure } from '../api';
-import { t } from '../i18n';
+import { engineText, t, type EngineMessage } from '../i18n';
 import { newRowKey, servedIpv4 } from '../dhcpEdit';
 import {
   checkDns, dnsDraftOf, dnsErrors, dnsListenAddresses, dnsPayload, dohPort, encryptedDnsName, encryptedDnsOn, isDnsEligibleSegment, linkLocalOnly, pruneDnsDraft, servedDnsIpv6, type DnsDraft,
@@ -25,7 +25,8 @@ interface DnsScreenProps {
 
 const mono = { input: 'mono-input' };
 // Example values, not prose.
-const tlsNamePlaceholders = { dot: 'cloudflare-dns.com', doh: 'cloudflare-dns.com', doq: 'dns.adguard-dns.com' };
+const tlsNamePlaceholders = { dot: 'cloudflare-dns.com', doh: 'cloudflare-dns.com', doq: 'dns.adguard-dns.com', odoh: 'odoh.cloudflare-dns.com' };
+const relayPlaceholder = 'https://relay.example.net/proxy';
 const localDomainPlaceholder = 'home.arpa';
 const searchDomainsPlaceholder = 'home.arpa, lab.example';
 const encryptedNamePlaceholder = 'dns.example.com';
@@ -137,6 +138,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
   const needsManagementForVips = activeDraft.virtualAddresses.length > 0 && !snapshot.value.management?.segment;
   const showForm = Boolean(dns) || enabling;
   const encryptedName = encryptedDnsName(activeDraft);
+  const odoh = activeDraft.protocol === 'odoh';
 
   const patchDraft = (patch: Partial<DnsDraft>) => {
     setDraft((prev) => ({ ...(prev ?? activeDraft), ...patch }));
@@ -372,6 +374,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                                 { value: 'dot', label: t('dns.protocol.dot') },
                                 { value: 'doh', label: t('dns.protocol.doh') },
                                 { value: 'doq', label: t('dns.protocol.doq') },
+                                { value: 'odoh', label: <span aria-label={t('dns.protocol.odoh')}>{t('dns.protocol.odoh.short')}</span> },
                               ]}
                             />
                             <Text id={protocolHelp} size="xs" c="dimmed">{t(`dns.protocolHelp.${activeDraft.protocol}`)}</Text>
@@ -391,11 +394,11 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                         </Group>
                         {errors.get('upstreams') && <Text size="xs" className="error-text">{errors.get('upstreams')}</Text>}
                         {activeDraft.upstreams.length === 0 && (
-                          <Text size="xs" c="dimmed">{t('dns.upstream.none')}</Text>
+                          <Text size="xs" c="dimmed">{t(odoh ? 'dns.odoh.none' : 'dns.upstream.none')}</Text>
                         )}
                         {activeDraft.upstreams.map((upstream, i) => (
                           <Group key={upstream.key} align="flex-start" gap="xs" wrap="wrap" className="dhcp-repeat-row">
-                            <TextInput
+                            {activeDraft.protocol !== 'odoh' && <TextInput
                               className="grow"
                               classNames={mono}
                               label={i === 0 ? t('dns.upstream.address') : undefined}
@@ -410,13 +413,14 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                                   upstreams: activeDraft.upstreams.map((item, idx) => (idx === i ? { ...item, address } : item)),
                                 });
                               }}
-                            />
+                            />}
                             {activeDraft.protocol !== 'do53' && (
                               <TextInput
                                 className="grow"
                                 classNames={mono}
-                                label={i === 0 ? t('dns.upstream.tlsName') : undefined}
-                                aria-label={t('dns.upstream.tlsNameAria', { number: i + 1 })}
+                                label={i === 0 ? t(odoh ? 'dns.odoh.hostname' : 'dns.upstream.tlsName') : undefined}
+                                aria-label={t(odoh ? 'dns.odoh.hostnameAria' : 'dns.upstream.tlsNameAria', { number: i + 1 })}
+                                description={odoh && i === 0 ? t('dns.odoh.hostnameHelp') : undefined}
                                 placeholder={tlsNamePlaceholders[activeDraft.protocol]}
                                 required
                                 value={upstream.tlsName}
@@ -429,12 +433,32 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                                 }}
                               />
                             )}
+                            {odoh && (
+                              <TextInput
+                                className="grow"
+                                classNames={mono}
+                                label={i === 0 ? t('dns.odoh.relay') : undefined}
+                                aria-label={t('dns.odoh.relayAria', { number: i + 1 })}
+                                description={i === 0 ? t('dns.odoh.relayHelp') : undefined}
+                                placeholder={relayPlaceholder}
+                                type="url"
+                                required
+                                value={upstream.relay ?? ''}
+                                error={errors.get(`upstreams/${i}/relay`)}
+                                onChange={(e) => {
+                                  const relay = e.currentTarget.value;
+                                  patchDraft({
+                                    upstreams: activeDraft.upstreams.map((item, idx) => (idx === i ? { ...item, relay } : item)),
+                                  });
+                                }}
+                              />
+                            )}
                             {canWrite && (
                               <Button
                                 size="compact-xs"
                                 variant="subtle"
                                 color="red"
-                                mt={i === 0 ? 28 : 6}
+                                mt={odoh ? { base: 0, sm: 28 } : i === 0 ? 28 : 6}
                                 aria-label={t('dns.upstream.removeAria', { number: i + 1 })}
                                 onClick={() => patchDraft({
                                   upstreams: activeDraft.upstreams.filter((_, idx) => idx !== i),
@@ -443,8 +467,19 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                                 {t('dns.upstream.remove')}
                               </Button>
                             )}
+                            {odoh && canWrite && (
+                              <ObliviousDnsCheck api={api} host={upstream.tlsName.trim()} relay={upstream.relay?.trim() ?? ''}
+                                key={JSON.stringify([upstream.tlsName, upstream.relay])} />
+                            )}
                           </Group>
                         ))}
+                        {odoh && (
+                          <Stack gap={4}>
+                            <Text size="xs" c="dimmed">{t('dns.odoh.privacy')}</Text>
+                            <Text size="xs" c="dimmed">{t('dns.odoh.key')}</Text>
+                            <Text size="xs" c="dimmed">{t('dns.odoh.fallback')}</Text>
+                          </Stack>
+                        )}
                       </Stack>
                     )}
                   </Stack>
@@ -691,5 +726,31 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
       )}
       {dns && <Text component="footer" c="dimmed" size="xs" mt="sm">{t('dns.poweredBy')}</Text>}
     </Stack>
+  );
+}
+
+function ObliviousDnsCheck({ api, host, relay }: { api: ApiClient; host: string; relay: string }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ works: boolean; reason?: EngineMessage }>();
+  async function check() {
+    setBusy(true);
+    setResult(undefined);
+    try {
+      setResult(await api.checkObliviousDns(host, relay));
+    } catch (error) {
+      setResult({ works: false, reason: error instanceof ApiError ? { message: error.message } : undefined });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Group gap="xs" w="100%">
+      <Button type="button" size="compact-xs" variant="light" disabled={!host || !relay} loading={busy} onClick={() => void check()}>
+        {t('dns.odoh.check')}
+      </Button>
+      <Text size="xs" role="status" c={result?.works ? 'dimmed' : 'red'}>
+        {result && (result.works ? t('dns.odoh.success') : result.reason ? engineText(result.reason) : t('dns.odoh.failed'))}
+      </Text>
+    </Group>
   );
 }

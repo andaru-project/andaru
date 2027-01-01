@@ -266,6 +266,40 @@ describe('DnsScreen', () => {
     expect(putBody?.upstreams).toEqual([{ address: '1.1.1.1', protocol, tlsName: 'dns.example' }]);
   });
 
+  it('checks, saves and reloads an Oblivious DNS server and relay pair', async () => {
+    let checked: unknown;
+    let saved: Record<string, unknown> | undefined;
+    fetchRoutes({
+      '/api/v1/config': sampleSnapshot,
+      '/api/v1/config/dns': () => jsonResponse(200, {
+        state: 'saved', savedVersion: saved ? '9' : '8', version: saved ? '5' : '4', value: saved ?? existingDns,
+      }),
+      'POST /api/v1/pfblockerng/upstream-check': (init) => {
+        checked = JSON.parse(String(init?.body));
+        return jsonResponse(200, { works: true });
+      },
+      'PUT /api/v1/config/dns': (init) => {
+        saved = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return jsonResponse(200, { state: 'saved', savedVersion: '9', version: '5', value: saved });
+      },
+    });
+    const onSaved = vi.fn();
+    renderDns(rwCaps, onSaved);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Oblivious DNS over HTTPS (ODoH)' }));
+    expect(screen.queryByLabelText('Upstream 1 address')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Upstream 1 DNS server hostname'), { target: { value: 'target.example' } });
+    expect(screen.getByRole('button', { name: 'Check server and relay' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Upstream 1 relay URL'), { target: { value: 'https://relay.example/proxy' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check server and relay' }));
+    expect(await screen.findByText('Query answered through this relay.')).toBeInTheDocument();
+    expect(checked).toEqual({ host: 'target.example', relay: 'https://relay.example/proxy' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(saved?.upstreams).toEqual([{ protocol: 'odoh', tlsName: 'target.example', relay: 'https://relay.example/proxy' }]);
+    expect(screen.getByLabelText('Upstream 1 relay URL')).toHaveValue('https://relay.example/proxy');
+  });
+
   it('names pfB-DNS, which answers in both modes', async () => {
     const saved = (value: DnsService) => fetchRoutes({
       '/api/v1/config': sampleSnapshot,

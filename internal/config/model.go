@@ -425,6 +425,7 @@ type encryptedDNS struct {
 	Certificate string `json:"certificate,omitempty"`
 }
 type upstream struct {
+	Relay    string                  `json:"relay,omitempty"`
 	Address  string                  `json:"address"`
 	Protocol render.UpstreamProtocol `json:"protocol"`
 	TLSName  string                  `json:"tlsName,omitempty"`

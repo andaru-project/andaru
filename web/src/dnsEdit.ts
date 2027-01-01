@@ -8,6 +8,7 @@ export interface DnsUpstreamDraft {
   key: number;
   address: string;
   tlsName: string;
+  relay?: string;
 }
 
 export interface DnsDraft {
@@ -93,8 +94,9 @@ export function defaultDnsSegments(snapshot: Snapshot): string[] {
 export function dnsDraftOf(dns: DnsService | null | undefined, snapshot: Snapshot): DnsDraft {
   const upstreams = (dns?.upstreams ?? []).map((u) => ({
     key: newRowKey(),
-    address: u.address,
+    address: u.address ?? '',
     tlsName: u.tlsName ?? '',
+    relay: u.relay,
   }));
   return {
     mode: dns?.mode ?? 'recursive',
@@ -114,8 +116,8 @@ export function dnsDraftOf(dns: DnsService | null | undefined, snapshot: Snapsho
   };
 }
 
-const isBlankUpstream = (u: DnsUpstreamDraft, protocol: DnsUpstreamProtocol) => !u.address.trim()
-  && (protocol === 'do53' || !u.tlsName.trim());
+const isBlankUpstream = (u: DnsUpstreamDraft, protocol: DnsUpstreamProtocol) =>
+  protocol === 'odoh' ? !u.tlsName.trim() && !u.relay?.trim() : !u.address.trim() && (protocol === 'do53' || !u.tlsName.trim());
 
 // Drop blank upstream rows in forward mode before validation and submission so indices match server errors 1:1.
 export function pruneDnsDraft(draft: DnsDraft): DnsDraft {
@@ -136,6 +138,11 @@ export function checkDns(draft: DnsDraft): Map<string, string> {
       found.set('upstreams', t('dns.validation.upstreamsMax'));
     }
     draft.upstreams.forEach((u, i) => {
+      if (draft.protocol === 'odoh') {
+        if (!u.tlsName.trim()) found.set(`upstreams/${i}/tlsName`, t('dns.odoh.hostnameRequired'));
+        if (!u.relay?.trim()) found.set(`upstreams/${i}/relay`, t('dns.odoh.relayHelp'));
+        return;
+      }
       if (!u.address.trim()) found.set(`upstreams/${i}/address`, t('dns.validation.address'));
       if (draft.protocol !== 'do53' && !u.tlsName.trim()) {
         found.set(`upstreams/${i}/tlsName`, t('dns.validation.tlsName'));
@@ -174,8 +181,8 @@ export function dnsPayload(draft: DnsDraft): DnsService {
     const upstreams = draft.upstreams
       .filter((u) => !isBlankUpstream(u, draft.protocol))
       .map((u) => ({
-        address: u.address.trim(),
         protocol: draft.protocol,
+        ...(draft.protocol === 'odoh' ? { relay: u.relay?.trim() } : { address: u.address.trim() }),
         ...(draft.protocol !== 'do53' ? { tlsName: u.tlsName.trim() } : {}),
       }));
     if (upstreams.length > 0) value.upstreams = upstreams;
@@ -210,6 +217,7 @@ export function dnsErrors(error: unknown, protocol?: DnsUpstreamProtocol): Map<s
     if (/^upstreams(\/\d+(\/protocol)?)?$/.test(clean)) return 'upstreams';
     if (/^upstreams\/\d+\/address$/.test(clean)) return clean;
     if (/^upstreams\/\d+\/tlsName$/.test(clean)) return protocol === 'do53' ? 'upstreams' : clean;
+    if (/^upstreams\/\d+\/relay$/.test(clean)) return protocol === 'odoh' ? clean : 'upstreams';
     if (/^encrypted\/(dot|doq|dohPort|name|certificate)$/.test(clean)) return clean;
     if (clean === 'mode' || clean === 'localDomain' || clean === 'registerLeases') return clean;
     return '';

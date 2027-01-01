@@ -59,11 +59,11 @@ type Alias struct {
 	Feed     string
 }
 
-// Upstream is a DNS server: its address with the port, without which Core takes one of the box's own addresses for pfB-DNS itself
-// and leaves it out, and the name in its TLS certificate, if it is asked over TLS, HTTPS or QUIC.
+// Upstream is a DNS server. ODoH uses its hostname and the relay URL. Other transports use an address with a port and TLS name.
 type Upstream struct {
 	Address string `json:"address"`
 	Host    string `json:"host"`
+	Relay   string `json:"relay,omitempty"`
 }
 
 // Name is a host name of the local domain and its address.

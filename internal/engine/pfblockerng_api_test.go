@@ -549,3 +549,35 @@ func TestPfbTextCheck(t *testing.T) {
 		t.Errorf("no answer: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestObliviousDNSUpstreamCheck(t *testing.T) {
+	core := pfbtest.New(t)
+	a := &pfbAPI{updates: &pfbUpdates{core: pfblockerng.Client{Socket: core.Socket}}}
+	const method = "CheckUpstreamServers"
+	const path = "/api/v1/pfblockerng/upstream-check"
+	const pair = `{"host":"dns.example","relay":"https://relay.example/proxy"}`
+	post := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, withActor(httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)), authz.ConfigurationWrite))
+		return w
+	}
+	core.Answer[method] = `{"servers":[{"addresses":[{"works":true}]}]}`
+	if w := post(pair); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"works":true}` {
+		t.Fatalf("working pair: %d %s", w.Code, w.Body)
+	}
+	core.Answer[method] = `{"servers":[{"addresses":[{"works":false,"reason":"ODoH relay: HTTP status 502"}]}]}`
+	if w := post(pair); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "ODoH relay: HTTP status 502") {
+		t.Errorf("failed relay: %d %s", w.Code, w.Body)
+	}
+	if w := post(`{"relay":"https://relay.example/proxy"}`); w.Code != http.StatusBadRequest {
+		t.Errorf("missing target: %d %s", w.Code, w.Body)
+	}
+	core.Refuse[method] = "invalid_argument"
+	if w := post(pair); w.Code != http.StatusBadRequest {
+		t.Errorf("Core refuses a pair: %d %s", w.Code, w.Body)
+	}
+	core.Stop()
+	if w := post(pair); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("Core unavailable: %d %s", w.Code, w.Body)
+	}
+}

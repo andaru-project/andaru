@@ -371,11 +371,12 @@ type DNS string
 const (
 	DNSOff       DNS = ""
 	DNSRecursive DNS = "recursive" // asks Unbound
-	// The forward modes, by Core's names for how the upstream servers are asked: plain DNS, or DNS over TLS, HTTPS or QUIC.
+	// The forward modes use Core's transport names.
 	DNSForward      DNS = "normal"
 	DNSForwardTLS   DNS = "dot"
 	DNSForwardHTTPS DNS = "doh"
 	DNSForwardQUIC  DNS = "doq"
+	DNSForwardODoH  DNS = "odoh"
 )
 
 // ForDNS are the settings of a box where Core only answers DNS: no list, and nothing for it to update.

@@ -278,3 +278,30 @@ func TestCreateWithAnIDRefusesOnlyTheID(t *testing.T) {
 		t.Fatalf("refused %s", raw)
 	}
 }
+
+func TestObliviousDNSUpstreamValidation(t *testing.T) {
+	for name, tc := range map[string]struct {
+		host, relay, wantPath string
+	}{
+		"pair":                 {"target.example", "https://relay.example/proxy", ""},
+		"missing server":       {"", "https://relay.example/proxy", "/dns/upstreams/0/tlsName"},
+		"IP instead of server": {"192.0.2.53", "https://relay.example/proxy", "/dns/upstreams/0/tlsName"},
+		"missing relay":        {"target.example", "", "/dns/upstreams/0/relay"},
+		"unencrypted relay":    {"target.example", "http://relay.example/proxy", "/dns/upstreams/0/relay"},
+		"relay with a query":   {"target.example", "https://relay.example/proxy?targethost=other.example", "/dns/upstreams/0/relay"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := servicesFixture(t)
+			dns := d["dns"].(map[string]any)
+			dns["mode"] = "forward"
+			dns["upstreams"] = []any{map[string]any{"protocol": "odoh", "tlsName": tc.host, "relay": tc.relay}}
+			if tc.wantPath == "" {
+				if _, err := decodeMap(t, d); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				refusedAt(t, d, tc.wantPath)
+			}
+		})
+	}
+}

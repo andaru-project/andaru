@@ -1,5 +1,5 @@
 import { filenameFromDisposition } from './download';
-import { addonTexts, engineText, type EngineParam, locale, localized, t } from './i18n';
+import { addonTexts, engineText, type EngineMessage, type EngineParam, locale, localized, t } from './i18n';
 import type { PfbCatalog } from './pfbCatalog';
 import type { PfbCountry } from './pfbCountries';
 import type { PfbAddress, PfbCredentials, PfbCredentialsWrite, PfbFeed, PfbForced, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbPolicy, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks, PfbUser, PfbUserGroup } from './pfblockerng';
@@ -936,6 +936,12 @@ export class ApiClient {
 
   dns() {
     return this.singleton<DnsService>('/api/v1/config/dns');
+  }
+
+  checkObliviousDns(host: string, relay: string) {
+    return this.request<{ works: boolean; reason?: EngineMessage }>('/api/v1/pfblockerng/upstream-check', {
+      method: 'POST', body: JSON.stringify({ host, relay }),
+    }, true);
   }
 
   saveDns(value: DnsService, version: string) {

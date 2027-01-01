@@ -6839,18 +6839,22 @@
                   "do53",
                   "dot",
                   "doh",
-                  "doq"
+                  "doq",
+                  "odoh"
                 ]
               },
               "tlsName": {
                 "type": "string",
                 "maxLength": 253
+              },
+              "relay": {
+                "type": "string",
+                "maxLength": 2048
               }
             },
-            "required": [
-              "address",
-              "protocol"
-            ],
+            "required": ["protocol"],
+            "if": {"properties": {"protocol": {"const": "odoh"}}},
+            "else": {"required": ["address"]},
             "additionalProperties": false
           }
         },

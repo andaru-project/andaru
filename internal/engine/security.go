@@ -151,6 +151,7 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.ConfigurationRead, pfbCountriesPath, read...)
 	add(authz.ConfigurationRead, pfbDoHServersPath, read...)
 	add(authz.ConfigurationWrite, pfbTextCheckPath, http.MethodPost)
+	add(authz.ConfigurationWrite, pfbUpstreamCheckPath, http.MethodPost)
 	add(authz.ConfigurationRead, pfbUnlocksPath, read...)
 	add(authz.ConfigurationRead, pfbAddressPath+"{address}", read...)
 	add(authz.ConfigurationApply, pfbUnlocksPath, http.MethodPost)

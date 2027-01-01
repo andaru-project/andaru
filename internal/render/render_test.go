@@ -936,3 +936,28 @@ func TestEncryptedDNS(t *testing.T) {
 		}
 	}
 }
+
+func TestObliviousDNSForwardingRendersEveryPair(t *testing.T) {
+	in := change(t, fixture(t, "services-recursive"), func(d map[string]any) {
+		dns := d["dns"].(map[string]any)
+		dns["mode"] = "forward"
+		dns["upstreams"] = []any{
+			map[string]any{"protocol": "odoh", "tlsName": "target.example", "relay": "https://first.example/proxy"},
+			map[string]any{"protocol": "odoh", "tlsName": "target.example", "relay": "https://second.example/proxy"},
+		}
+	})
+	in.Facts.UnboundTool = false
+	got := render(t, in)
+	if !got.Realizable {
+		t.Fatalf("findings %+v", got.Findings)
+	}
+	if hasFile(got, unboundPath) {
+		t.Error("Unbound is on")
+	}
+	platform := fileContent(t, got, pfblockerng.PlatformFile)
+	contains(t, platform, "\"host\": \"target.example\"", "\"relay\": \"https://first.example/proxy\"", "\"relay\": \"https://second.example/proxy\"")
+	if servers := readPlatform(t, got).System.Servers; len(servers) != 2 || servers[0].Address != "" || servers[1].Address != "" {
+		t.Fatalf("system servers: %+v", servers)
+	}
+	contains(t, fileContent(t, got, pfblockerng.SettingsFile), "\"mode\": \"standalone\"", "\"transport\": \"odoh\"")
+}

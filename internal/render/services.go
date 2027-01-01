@@ -74,6 +74,7 @@ type dnsService struct {
 }
 
 type dnsUpstream struct {
+	Relay    string `json:"relay,omitempty"`
 	Address  string
 	Protocol UpstreamProtocol
 	TLSName  string `json:"tlsName"`
@@ -142,6 +143,8 @@ func (r *renderer) pfbDNS() pfblockerng.DNS {
 			return pfblockerng.DNSForwardHTTPS
 		case UpstreamDoQ:
 			return pfblockerng.DNSForwardQUIC
+		case UpstreamODoH:
+			return pfblockerng.DNSForwardODoH
 		}
 	}
 	return pfblockerng.DNSForward
@@ -365,6 +368,10 @@ func (r *renderer) services() {
 	}
 	if d.DNS.Mode == DNSForward {
 		for i, u := range d.DNS.Upstreams {
+			if u.Protocol == UpstreamODoH {
+				platform.Upstreams = append(platform.Upstreams, pfblockerng.Upstream{Host: u.TLSName, Relay: u.Relay})
+				continue
+			}
 			at, err := UpstreamAddress(u.Address, u.Protocol)
 			if err != nil {
 				continue // a save refuses it
