@@ -51,6 +51,8 @@ export const saveDnsFeed = (api: ApiClient, { id, ...feed }: PfbFeed, saved: Sav
 
 export const deleteDnsList = (api: ApiClient, id: string, version: string) => api.request(`${path}/dnsLists/${encodeURIComponent(id)}`, { method: 'DELETE', headers: ifMatch(id, version) }, true);
 
+export const deleteDnsFeed = (api: ApiClient, id: string, version: string) => api.request(`${path}/dnsFeeds/${encodeURIComponent(id)}`, { method: 'DELETE', headers: ifMatch(id, version) }, true);
+
 export const orderDnsLists = (api: ApiClient, ids: string[], version: string) => api.request(`${path}/dnsLists/order`, { method: 'PUT', headers: ifMatch('order', version), body: JSON.stringify(ids) }, true);
 
 export type PfbParsing = 'strict' | 'ports' | 'lenient';

@@ -62,6 +62,8 @@ const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
   '/api/v1/config': snapshot,
   '/api/v1/config/pfblockerng/ipLists': ordered(isc),
   '/api/v1/config/pfblockerng/ipFeeds': saved(feed),
+  '/api/v1/config/pfblockerng/dnsLists': { ...empty, version: '1' },
+  '/api/v1/config/pfblockerng/dnsFeeds': empty,
   '/api/v1/config/pfblockerng/scripts': empty,
   '/api/v1/config/pfblockerng/credentials': empty,
   '/api/v1/pfblockerng/catalog': catalog,
@@ -601,7 +603,7 @@ describe('PfbFeedsScreen', () => {
     expect(await screen.findByRole('button', { name: 'View isc' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'View group Mine' })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Open group Mine' })).toBeNull();
-    expect(screen.getByText("The feeds of the IP groups, and pfBlockerNG's feeds catalog.")).toBeInTheDocument();
+    expect(screen.getByText("The lists that your groups use, and pfBlockerNG's feeds catalog.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Credentials' }));
     expect((await screen.findByRole('table', { name: 'Providers that need an account' })).textContent).toContain('None saved');
     // One that no IP feed signs in with is not of this page.
@@ -677,5 +679,118 @@ describe('PfbFeedsScreen', () => {
     await waitFor(() => expect(within(dialog).getByLabelText('Value of field 1')).toBeDisabled());
     const put = fetch.mock.calls.find(([, init]) => init?.method === 'PUT');
     expect(JSON.parse(String(put?.[1]?.body))).toEqual({ name: 'Vendor', secrets: { key: {}, token: {} } });
+  });
+
+  describe('of domain names', () => {
+    const entry = (ref: string, action = 'deny') => ({ kind: 'feed', ref, enabled: true, action });
+    const ads = { id: 'dnl_1', name: 'Ads', enabled: true, entries: [entry('dns-ads')] };
+    const own = { id: 'dns-own', name: 'Own', kind: 'custom', content: 'domains', text: 'ads.example' };
+    const dnsRoutes = (extra: Record<string, unknown> = {}) => {
+      const sent: { operations?: Array<Record<string, unknown>>; deleted?: string } = {};
+      routes({
+        '/api/v1/config/pfblockerng/dnsLists': { ...empty, version: '5', items: [{ value: ads, version: '2' }] },
+        '/api/v1/config/pfblockerng/dnsFeeds': { ...empty, items: [{ value: { id: 'dns-ads', name: 'AdList', kind: 'download', state: 'enabled', update: { every: 'daily' }, source: 'https://ads.example/list.txt', format: 'auto' }, version: '3' }, { value: own, version: '4' }] },
+        '/api/v1/pfblockerng/catalog': {
+          ...catalog, categories: { ip: [], dnsbl: [{ id: 'cat.dnsbl.ads', label: { i18n: 'cat.ads' }, description: { i18n: 'cat.ads.about' } }] },
+          dnsbl: [
+            { id: 'dns-big', name: 'Big List', shortName: 'Big', categories: ['cat.dnsbl.ads'], source: 'https://big.example/list.txt', every: '1h', credential: 'other' },
+            { id: 'dns-small', name: 'Small List', shortName: 'Small', categories: ['cat.dnsbl.ads'], source: 'https://small.example/list.txt', every: '1h', info: [{ text: { i18n: 'info.false' }, warning: true }] },
+            { id: 'dns-good', name: 'Good Names', shortName: 'Good', categories: ['cat.dnsbl.ads'], permit: true, source: 'https://good.example/list.txt', every: '1h' },
+          ],
+          i18n: { en: { ...catalog.i18n.en, 'cat.ads': 'Ads', 'cat.ads.about': 'Names of ads.' } },
+        },
+        'POST /api/v1/config/changes': (init: RequestInit) => { Object.assign(sent, JSON.parse(String(init.body))); return jsonResponse(200, { savedVersion: '9', items: [] }); },
+        'DELETE /api/v1/config/pfblockerng/dnsFeeds/dns-own': (init: RequestInit) => { sent.deleted = new Headers(init.headers).get('If-Match')!; return jsonResponse(200, { savedVersion: '9' }); },
+        ...extra,
+      });
+      return sent;
+    };
+
+    it('shows them on their tab, and opens their group and the feed that a link names', async () => {
+      dnsRoutes({ '/api/v1/pfblockerng/status': { feeds: [], failures: [{ kind: 'feed', id: 'dns-ads', name: 'AdList', family: 'dns', since: null, reason: null }] } });
+      renderFeeds(allCaps, '/pfblockerng/feeds?family=dns#feed-dns-ads');
+      const table = await screen.findByRole('table', { name: 'Your feeds' });
+      expect(namesIn(table)).toEqual(['AdList', 'Own']);
+      expect(rowOf(table, 'AdList')).toHaveAttribute('aria-current', 'true');
+      expect(rowOf(table, 'AdList')).toHaveTextContent('Failed');
+      expect(rowOf(table, 'Own')).toHaveTextContent('Nothing to update');
+      fireEvent.click(within(table).getByRole('button', { name: 'Open group Ads' }));
+      expect(await screen.findByRole('dialog', { name: 'Edit Ads' })).toBeInTheDocument();
+    });
+
+    it('adds a feed to a new group named for the category, in one save', async () => {
+      const sent = dnsRoutes();
+      renderFeeds(allCaps, '/pfblockerng/feeds?family=dns');
+      fireEvent.click(within(await category('Ads')).getByRole('button', { name: 'Add Small List' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'To a new group: Ads_2' }));
+      const drawer = within(await screen.findByRole('dialog', { name: 'Add DNS group' }));
+      expect(drawer.getByRole('status', { name: 'Not saved yet' })).toHaveTextContent('Small List is in this new group.May block by mistake.Review the group, then save.');
+      fireEvent.click(drawer.getByRole('button', { name: 'Add group' }));
+      await waitFor(() => expect(sent.operations).toHaveLength(2));
+      expect(sent.operations![0]).toMatchObject({ op: 'create', collection: 'pfblockerng.dnsFeeds', value: { id: 'dns-small', name: 'Small', update: { every: '1h' } } });
+      expect(sent.operations![1]).toEqual({ op: 'create', collection: 'pfblockerng.dnsLists', value: { name: 'Ads_2', description: 'Names of ads.', enabled: true, entries: [entry('dns-small')] } });
+    });
+
+    it('adds a feed of names to allow to a group that is there, where it allows', async () => {
+      const sent = dnsRoutes();
+      renderFeeds(allCaps, '/pfblockerng/feeds?family=dns');
+      fireEvent.click(within(await category('Ads')).getByRole('button', { name: 'Add Good Names' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Ads' }));
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Edit Ads' })).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(sent.operations).toHaveLength(2));
+      expect(sent.operations![1]).toMatchObject({ op: 'replace', id: 'dnl_1', value: { entries: [entry('dns-ads'), entry('dns-good', 'permit')] } });
+    });
+
+    it('adds only the group when the feed is saved already', async () => {
+      const sent = dnsRoutes({ '/api/v1/config/pfblockerng/dnsFeeds': { ...empty, items: [{ value: { id: 'dns-good', name: 'Good', kind: 'download', state: 'enabled', update: { every: '1h' }, source: 'https://good.example/list.txt', format: 'auto' }, version: '3' }] } });
+      renderFeeds(allCaps, '/pfblockerng/feeds?family=dns');
+      await screen.findByRole('table', { name: 'Your feeds' });
+      fireEvent.click(within(await category('Ads')).getByRole('button', { name: 'Add Good Names' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Ads' }));
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Edit Ads' })).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(sent.operations).toBeDefined());
+      expect(sent.operations!.map((o) => o.collection)).toEqual(['pfblockerng.dnsLists']);
+    });
+
+    it('has a feed of names to allow that is put into a group from its editor allow there', async () => {
+      const sent = dnsRoutes({ '/api/v1/config/pfblockerng/dnsFeeds': { ...empty, items: [{ value: { id: 'dns-good', name: 'Good', kind: 'download', state: 'enabled', update: { every: '1h' }, source: 'https://good.example/list.txt', format: 'auto' }, version: '3' }] } });
+      renderFeeds(allCaps, '/pfblockerng/feeds?family=dns');
+      await screen.findByRole('table', { name: 'Your feeds' });
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit Good Names' }));
+      const editor = within(await screen.findByRole('dialog', { name: /^Edit/ }));
+      fireEvent.click(editor.getByRole('combobox', { name: 'Used by groups' }));
+      fireEvent.click(await screen.findByRole('option', { name: 'Ads' }));
+      fireEvent.click(editor.getByRole('button', { name: 'Save feed' }));
+      await waitFor(() => expect(sent.operations).toHaveLength(2));
+      expect(sent.operations![1]).toMatchObject({ collection: 'pfblockerng.dnsLists', value: { entries: [entry('dns-ads'), entry('dns-good', 'permit')] } });
+    });
+
+    it('has a feed do in one more group what it does in the one that has it', async () => {
+      const lists = [{ ...ads, entries: [entry('dns-ads', 'permit')] }, { id: 'dnl_2', name: 'More', enabled: true }];
+      const sent = dnsRoutes({ '/api/v1/config/pfblockerng/dnsLists': { ...empty, version: '5', items: lists.map((value) => ({ value, version: '2' })) } });
+      renderFeeds(allCaps, '/pfblockerng/feeds?family=dns');
+      expect(await screen.findByText(/A Custom List holds the domain names or regular expressions/)).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit AdList' }));
+      const editor = within(await screen.findByRole('dialog', { name: /^Edit/ }));
+      fireEvent.click(editor.getByRole('combobox', { name: 'Used by groups' }));
+      fireEvent.click(await screen.findByRole('option', { name: 'More' }));
+      fireEvent.click(editor.getByRole('button', { name: 'Save feed' }));
+      await waitFor(() => expect(sent.operations).toHaveLength(2));
+      expect(sent.operations![1]).toMatchObject({ id: 'dnl_2', value: { entries: [entry('dns-ads', 'permit')] } });
+    });
+
+    it('deletes one that no group has', async () => {
+      const sent = dnsRoutes();
+      renderFeeds(allCaps, '/pfblockerng/feeds?family=dns');
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete Own' }));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete feed' }));
+      await waitFor(() => expect(sent.deleted).toBe('"dns-own.4"'));
+    });
+
+    it('offers the providers of these feeds on Credentials', async () => {
+      dnsRoutes();
+      renderFeeds(allCaps, '/pfblockerng/feeds?tab=credentials');
+      expect(await screen.findByRole('button', { name: 'Add a credential set for For domain names' })).toBeInTheDocument();
+    });
   });
 });

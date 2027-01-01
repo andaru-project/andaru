@@ -1454,7 +1454,7 @@ export interface Snapshot {
       ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound' | 'log'>>;
       dnsLists?: Array<{ id: string; name: string; enabled: boolean }>;
       userGroups?: PfbUserGroup[];
-      dnsSettings?: PfbBlocks;
+      dnsSettings?: PfbBlocks & { top1m?: boolean };
       policies?: Array<PfbBlocks & { id: string; name: string; enabled: boolean; userGroups: string[] }>;
       ipSettings?: Partial<PfbIPSettings>;
     };

@@ -79,6 +79,7 @@ describe('the DNS page of pfBlockerNG', () => {
     expect(cell(rowOf('Ads'), 'Entries').textContent).toBe('1 feed · 1 category');
     await waitFor(() => expect(cell(rowOf('Ads'), 'State').textContent).toContain('The server sent no list. It answered with HTTP status 404.'));
     expect(cell(rowOf('Ads'), 'State').textContent).toContain('Feed AdList');
+    expect(within(rowOf('Ads')).getByRole('link', { name: 'Feed AdList' })).toHaveAttribute('href', '/pfblockerng/feeds?family=dns#feed-f-ads');
     expect(cell(rowOf('Ads'), 'State').textContent).toContain('Last checked 2026-12-21 08:00');
     expect(cell(rowOf('Mine'), 'State').textContent).toBe('Off');
     expect(screen.queryByText('The DNS service is off')).toBeNull();

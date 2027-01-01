@@ -38,8 +38,7 @@ export function GroupState({ list, status, statusRead, timeZone }: { list: PfbGr
         <Stack key={`${f.kind}/${f.id}/${i}`} gap={0}>
           <Group gap={4} wrap="wrap">
             <Badge size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>
-            {/* The Feeds page has no feeds of names yet. */}
-            {f.kind === 'feed' && f.family !== 'dns' ? <Anchor component={Link} to={feedPath(f)} size="xs">{failedPart(f)}</Anchor> : <Text size="xs" c="dimmed">{failedPart(f)}</Text>}
+            {f.kind === 'feed' ? <Anchor component={Link} to={feedPath(f)} size="xs">{failedPart(f)}</Anchor> : <Text size="xs" c="dimmed">{failedPart(f)}</Text>}
             {f.since && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.since', { time: formatTimestamp(f.since, timeZone) })}</Text>}
           </Group>
           <Text size="xs">{f.reason ? engineText(f.reason) : t('pfb.failures.noReason')}</Text>

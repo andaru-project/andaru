@@ -48,7 +48,7 @@ function FailuresTable({ status, timeZone, links }: { status: PfbStatus; timeZon
         <Table.Tbody>
           {status.failures.map((f, i) => (
             <Table.Tr key={`${f.kind}/${f.id}/${f.name}/${f.family}/${i}`}>
-              <Table.Td data-label={t('pfb.failures.column.what')}>{links && f.kind === 'feed' && f.family !== 'dns' ? <Anchor component={Link} to={feedPath(f)} size="sm" fw={600}>{failureSubject(f)}</Anchor> : <Text size="sm" fw={600}>{failureSubject(f)}</Text>}</Table.Td>
+              <Table.Td data-label={t('pfb.failures.column.what')}>{links && f.kind === 'feed' ? <Anchor component={Link} to={feedPath(f)} size="sm" fw={600}>{failureSubject(f)}</Anchor> : <Text size="sm" fw={600}>{failureSubject(f)}</Text>}</Table.Td>
               <Table.Td className="labelled" data-label={t('pfb.failures.column.since')}><Text size="sm" className="tabular">{f.since ? formatTimestamp(f.since, timeZone) : '—'}</Text></Table.Td>
               <Table.Td className="labelled" data-label={t('pfb.failures.column.checked')}><Text size="sm" className="tabular">{lastCheck(status, f, timeZone)}</Text></Table.Td>
               <Table.Td data-label={t('pfb.failures.column.reason')}>
