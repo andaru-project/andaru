@@ -741,6 +741,17 @@ describe('PfbFeedsScreen', () => {
       expect(sent.operations![1]).toMatchObject({ op: 'replace', id: 'dnl_1', value: { entries: [entry('dns-ads'), entry('dns-good', 'permit')] } });
     });
 
+    it('adds only the group when the feed is saved already', async () => {
+      const sent = dnsRoutes({ '/api/v1/config/pfblockerng/dnsFeeds': { ...empty, items: [{ value: { id: 'dns-good', name: 'Good', kind: 'download', state: 'enabled', update: { every: '1h' }, source: 'https://good.example/list.txt', format: 'auto' }, version: '3' }] } });
+      renderFeeds(allCaps, '/pfblockerng/feeds?family=dns');
+      await screen.findByRole('table', { name: 'Your feeds' });
+      fireEvent.click(within(await category('Ads')).getByRole('button', { name: 'Add Good Names' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Ads' }));
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Edit Ads' })).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(sent.operations).toBeDefined());
+      expect(sent.operations!.map((o) => o.collection)).toEqual(['pfblockerng.dnsLists']);
+    });
+
     it('has a feed of names to allow that is put into a group from its editor allow there', async () => {
       const sent = dnsRoutes({ '/api/v1/config/pfblockerng/dnsFeeds': { ...empty, items: [{ value: { id: 'dns-good', name: 'Good', kind: 'download', state: 'enabled', update: { every: '1h' }, source: 'https://good.example/list.txt', format: 'auto' }, version: '3' }] } });
       renderFeeds(allCaps, '/pfblockerng/feeds?family=dns');
