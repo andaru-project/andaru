@@ -300,6 +300,8 @@ type pfbDNSSettings struct {
 	Top1MSource string   `json:"top1mSource"`
 	Top1MCount  int      `json:"top1mCount"`
 	Top1MTLDs   []string `json:"top1mTlds,omitempty"`
+	// CloudflareToken is what Cloudflare Radar asks for, with Top1MSource cloudflare alone.
+	CloudflareToken *secretReference `json:"cloudflareToken,omitempty"`
 	// IDN blocks names with letters of other alphabets: off, confusable, for which IDNMalicious and IDNSuspicious say what
 	// counts, or all.
 	IDN           string `json:"idn"`
@@ -330,6 +332,13 @@ type pfbDNSSettings struct {
 // blocks says whether s blocks or changes a name with no list on.
 func (s *pfbDNSSettings) blocks() bool {
 	return s != nil && (s.TLDAllow || s.IDN != "off" || s.SafeSearch || s.YouTube != "off" || s.BlockDoH)
+}
+
+func (s *pfbDNSSettings) secrets() []channelSecret {
+	if s == nil || s.CloudflareToken == nil {
+		return nil
+	}
+	return []channelSecret{{"/cloudflareToken", s.CloudflareToken}}
 }
 
 func (s *pfbIPSettings) secrets() []channelSecret {
@@ -392,6 +401,9 @@ func (p *pfbSettings) coreSecrets() []heldSecret {
 			continue // Core is given no key of a CrowdSec that is off
 		}
 		out = append(out, heldSecret{path: "/pfblockerng/ipSettings" + s.path, ref: s.ref})
+	}
+	for _, s := range p.DNSSettings.secrets() {
+		out = append(out, heldSecret{path: "/pfblockerng/dnsSettings" + s.path, ref: s.ref})
 	}
 	return out
 }
@@ -724,6 +736,7 @@ func checkPfBlockerNGSecrets(d *declaration, secrets secretDocument) []FieldErro
 		check(fmt.Sprintf("/pfblockerng/credentials/%d", i), d.PfBlockerNG.Credentials[i].secrets())
 	}
 	check("/pfblockerng/ipSettings", d.PfBlockerNG.IPSettings.secrets())
+	check("/pfblockerng/dnsSettings", d.PfBlockerNG.DNSSettings.secrets())
 	return out
 }
 

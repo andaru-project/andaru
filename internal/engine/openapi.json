@@ -14165,7 +14165,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "/api/v1/schema#/$defs/pfbDNSSettings"
+                "$ref": "/api/v1/schema#/$defs/pfbDNSSettingsWrite"
               }
             }
           }

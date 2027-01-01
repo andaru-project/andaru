@@ -381,6 +381,7 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest`, `schedule` an
 | `wildcard`, `wildcardExclusions` | Blocks the domains of feeds with all below them, but for these |
 | `tldAllow`, `tlds` | Only names of these TLDs or public suffixes work, such as `com` or `co.uk`. Another domain in the list does nothing |
 | `top1m`, `top1mSource`, `top1mCount`, `top1mTlds` | The most visited domains of these TLDs are not blocked by the lists that say so |
+| `cloudflareToken` | `extras.top1mToken`, the API token that Cloudflare Radar asks for. Part of the source `cloudflare`, and gone with it |
 | `idn`, `idnMalicious`, `idnSuspicious` | Blocks names with letters of other alphabets: all, or those that can be confused |
 | `cnameValidation` | Checks the names that an answer leads to as well |
 | `safeSearch`, `youtube` | Search sites and YouTube give restricted results |
@@ -399,7 +400,7 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest`, `schedule` an
   network would be answered as a blocked one. TLD Allow and TOP1M need at least one TLD, without which Core does nothing.
 - **No `dohServers` means all of Core's list,** also a server that a later version adds. On pfSense each is chosen.
 - **Left out:** the Global Application Mode, as a list without an answer of its own follows the settings; the group order
-  Primary, as the lists have an order; Cloudflare as a source of TOP1M, which needs a token and comes later; the size of the
+  Primary, as the lists have an order; the size of the
   decision cache; DNSBL Control, which is a command line of pfSense's; and DNSBL IPs, which need a set and a rule.
 
 ### The configuration of the DNS policies

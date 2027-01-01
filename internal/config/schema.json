@@ -1689,7 +1689,7 @@
               "$ref": "#/$defs/pfbIPSettingsStored"
             },
             "dnsSettings": {
-              "$ref": "#/$defs/pfbDNSSettings"
+              "$ref": "#/$defs/pfbDNSSettingsStored"
             }
           },
           "additionalProperties": false
@@ -2041,7 +2041,7 @@
               "$ref": "#/$defs/pfbIPSettingsView"
             },
             "dnsSettings": {
-              "$ref": "#/$defs/pfbDNSSettings"
+              "$ref": "#/$defs/pfbDNSSettingsView"
             }
           },
           "additionalProperties": false
@@ -3846,7 +3846,7 @@
                     "$ref": "#/$defs/version"
                   },
                   "value": {
-                    "$ref": "#/$defs/pfbDNSSettings"
+                    "$ref": "#/$defs/pfbDNSSettingsWrite"
                   }
                 },
                 "required": [
@@ -5413,6 +5413,9 @@
         },
         {
           "$ref": "#/$defs/pfbIPSettingsView"
+        },
+        {
+          "$ref": "#/$defs/pfbDNSSettingsView"
         }
       ]
     },
@@ -11334,7 +11337,7 @@
       "maxLength": 253,
       "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+)*$"
     },
-    "pfbDNSSettings": {
+    "pfbDNSSettingsFields": {
       "type": "object",
       "properties": {
         "response": {
@@ -11374,7 +11377,8 @@
             "tranco",
             "cisco",
             "openpagerank",
-            "majestic"
+            "majestic",
+            "cloudflare"
           ]
         },
         "top1mCount": {
@@ -11495,8 +11499,107 @@
         "feedsAtPublicSuffixes",
         "feedsAtSharedSuffixes",
         "categories"
+      ]
+    },
+    "pfbDNSSettingsStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbDNSSettingsFields"
+        },
+        {
+          "if": {
+            "properties": {
+              "top1mSource": {
+                "const": "cloudflare"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cloudflareToken": {
+                "$ref": "#/$defs/secretRef"
+              }
+            },
+            "required": [
+              "cloudflareToken"
+            ]
+          }
+        }
       ],
-      "additionalProperties": false
+      "unevaluatedProperties": false
+    },
+    "pfbDNSSettingsWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbDNSSettingsFields"
+        },
+        {
+          "if": {
+            "properties": {
+              "top1mSource": {
+                "const": "cloudflare"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cloudflareToken": {
+                "oneOf": [
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/secretWrite"
+                      },
+                      {
+                        "properties": {
+                          "set": {
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  }
+                ]
+              }
+            },
+            "required": [
+              "cloudflareToken"
+            ]
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbDNSSettingsView": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbDNSSettingsFields"
+        },
+        {
+          "if": {
+            "properties": {
+              "top1mSource": {
+                "const": "cloudflare"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cloudflareToken": {
+                "$ref": "#/$defs/secretView"
+              }
+            },
+            "required": [
+              "cloudflareToken"
+            ]
+          }
+        }
+      ],
+      "unevaluatedProperties": false
     },
     "pfbUserID": {
       "type": "string",

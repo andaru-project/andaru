@@ -398,6 +398,7 @@ func TestPaths(t *testing.T) {
 		"extras.ip2locationToken":                             p + "/ipSettings/ip2locationToken",
 		"extras.countryProvider":                              p + "/ipSettings/countrySource",
 		"extras.asnProvider":                                  p + "/ipSettings/asnSource",
+		"extras.top1mToken":                                   p + "/dnsSettings/cloudflareToken",
 		"credentials.sets[0].values[0].value":                 p + "/credentials/1/secrets/token",
 		"credentials.sets[4].values[0].value":                 p,
 		"feeds/ipv4.feeds[0].skipCertificateCheck":            p + "/ipFeeds/0/skipCertificateCheck",

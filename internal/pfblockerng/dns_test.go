@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func dnsEntry(n int, action DNSAction) string {
@@ -511,5 +512,31 @@ func TestRealCoreCategories(t *testing.T) {
 	}
 	if names, err := os.ReadFile(made[0]); err != nil || !strings.Contains(string(names), "adult.example") {
 		t.Errorf("%s %v", names, err)
+	}
+}
+
+// Core gets the token of Cloudflare, which the content that may be shown hides, and refuses one with an invisible character at its field.
+func TestCloudflareToken(t *testing.T) {
+	declaration := json.RawMessage(strings.Replace(settingsDeclaration, `"top1mSource":"majestic"`, `"top1mSource":"cloudflare","cloudflareToken":{"secret":"cf"}`, 1))
+	s, err := Read(declaration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref := s.Refs()["/pfblockerng/dnsSettings/cloudflareToken"]; ref.Secret != "cf" {
+		t.Errorf("%+v", s.Refs())
+	}
+	content, shown := s.File(map[string]secret.SecretValue{"cf": "radar-token"}, DNSForward)
+	if !strings.Contains(content, `"top1mToken": "radar-token"`) || !strings.Contains(content, `"top1mProvider": "cloudflare"`) || strings.Contains(shown, "radar-token") {
+		t.Errorf("%s", shown)
+	}
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		return
+	}
+	for token, want := range map[secret.SecretValue][]Problem{"radar-token": nil, "a\u200bb": {{"/pfblockerng/dnsSettings/cloudflareToken", msg.New(characters)}}} {
+		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), declaration, map[string]secret.SecretValue{"cf": token})
+		if err != nil || !reflect.DeepEqual(r.Problems, want) {
+			t.Errorf("%q: %+v %v", string(token), r, err)
+		}
 	}
 }
