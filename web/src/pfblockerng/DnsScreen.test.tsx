@@ -86,6 +86,36 @@ describe('the DNS page of pfBlockerNG', () => {
     expect(screen.queryByText('The DNS service is off')).toBeNull();
   });
 
+  it('says for whom each group blocks: everyone, the policies that are on and name it, or nobody', async () => {
+    const policy = (id: string, name: string, enabled: boolean, ...dnsLists: string[]) => ({ id, name, enabled, userGroups: ['pug_1'], dnsLists });
+    const pfblockerng = { policies: [policy('pol_1', 'School', true, 'dnl_1', 'dnl_3', 'dnl_4'), policy('pol_2', 'Night', true, 'dnl_3'), policy('pol_3', 'Old', false, 'dnl_2', 'dnl_3')] };
+    routes({
+      '/api/v1/config': { ...snapshot, value: { ...snapshot.value, pfblockerng } },
+      '/api/v1/config/pfblockerng/dnsLists': ordered(ads, { ...mine, enabled: true, policyOnly: true }, { ...mine, id: 'dnl_3', name: 'Games', enabled: true, policyOnly: true }, { ...mine, id: 'dnl_4', name: 'Videos', enabled: true, policyOnly: true }),
+    });
+    renderDns();
+    await screen.findByText('Ads');
+    expect(cell(rowOf('Ads'), 'For').textContent).toBe('Everyone');
+    expect(cell(rowOf('Mine'), 'For').textContent).toBe('Nobody: no policy that is on uses it');
+    expect(cell(rowOf('Games'), 'For').textContent).toBe('Only the policies School and Night');
+    expect(cell(rowOf('Videos'), 'For').textContent).toBe('Only the policy School');
+  });
+
+  // A policy goes by its own TOP1M, so the one of a group only for policies does nothing and does not show.
+  it.each([true, undefined])('has a group block only for policies, or for everyone again: %s', async (policyOnly) => {
+    const mock = routes({ '/api/v1/config/pfblockerng/dnsLists': ordered({ ...ads, policyOnly: policyOnly ? undefined : true }, mine) });
+    renderDns();
+    const editor = await editorOf('Edit group 1, Ads');
+    const only = editor.getByRole('switch', { name: /^Only for policies/ });
+    const top1m = () => editor.queryByRole('switch', { name: /^TOP1M/ });
+    expect(Boolean(top1m())).toBe(Boolean(policyOnly));
+    fireEvent.click(only);
+    expect(Boolean(top1m())).toBe(!policyOnly);
+    fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(operations(mock)).toHaveLength(1));
+    expect(operations(mock)[0]![0]!.value).toEqual({ ...ads, id: undefined, policyOnly });
+  });
+
   it('says that nothing is blocked while the DNS service is off, and where it is turned on', async () => {
     routes({ '/api/v1/config': { ...snapshot, value: { ...snapshot.value, dns: undefined } } });
     renderDns();
@@ -355,8 +385,18 @@ describe('the DNS settings', () => {
     expect(written(mock)[0]!.dohServers).toEqual(servers);
   });
 
-  it('asks for the token of Cloudflare, and drops it with the source', async () => {
-    const mock = routes(stored({ top1m: true, top1mTlds: ['com'] }));
+  it('takes the source of TOP1M while it is off, as a policy may use it', async () => {
+    const mock = routes(stored({}));
+    renderDns(allCaps, '/pfblockerng/dns?tab=settings');
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Source' }), { target: { value: 'majestic' } });
+    expect(screen.queryByRole('textbox', { name: 'Number of domains' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save DNS settings' }));
+    await waitFor(() => expect(written(mock)).toHaveLength(1));
+    expect(written(mock)[0]).toEqual({ ...dnsDefaults, top1mSource: 'majestic' });
+  });
+
+  it('asks for the token of Cloudflare, also while TOP1M is off', async () => {
+    const mock = routes(stored({}));
     await openSettings();
     fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'cloudflare' } });
     save();

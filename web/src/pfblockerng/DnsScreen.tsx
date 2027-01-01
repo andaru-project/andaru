@@ -6,7 +6,7 @@ import { useCallback, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { ApiClient } from '../api';
 import { t } from '../i18n';
-import { type PfbCredentials, type PfbFeed, type PfbScript, type PfbStatus } from '../pfblockerng';
+import { type PfbCredentials, type PfbFeed, type PfbPolicy, type PfbScript, type PfbStatus } from '../pfblockerng';
 import { Loaded } from '../screens/Loaded';
 import { EditMark, ErrorDot, Grip } from '../screens/Marks';
 import { DeleteModal } from '../screens/PfbScriptsCredentials';
@@ -15,6 +15,7 @@ import type { LoadedSettings } from '../pfbSettingsForm';
 import { useTimeZone } from '../timezone';
 import type { OrderedList, SavedObject, Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
+import { names } from './catalogText';
 import { deleteDnsList, orderDnsLists, readDnsFeeds, readDnsLists, readDnsSettings, saveDnsList, type PfbDNSList, type PfbDNSSettings } from './dnsApi';
 import { DnsGroupEditor } from './DnsGroupEditor';
 import { DnsSettingsForm } from './DnsSettingsForm';
@@ -28,8 +29,15 @@ function contents(list: PfbDNSList): string {
   return [feeds > 0 || categories === 0 ? t('pfb.lists.feeds', { count: feeds }) : '', categories > 0 ? t('pfb.dns.groups.categories', { count: categories }) : ''].filter(Boolean).join(' · ');
 }
 
-function Row({ item, position, status, statusRead, canWrite, unlocked, busy, timeZone, onToggle, onEdit, onDelete }: {
-  item: SavedObject<PfbDNSList>; position: number; status?: PfbStatus; statusRead: boolean; canWrite: boolean; unlocked: boolean; busy: boolean; timeZone: string;
+// forWhom says for whom a group blocks: for everyone, or for the policies that are on and name it.
+function forWhom({ id, policyOnly }: PfbDNSList, policies: PfbPolicy[]): string {
+  if (!policyOnly) return t('pfb.policies.everyone');
+  const on = policies.filter((p) => p.enabled && p.dnsLists?.includes(id)).map((p) => p.name);
+  return on.length > 0 ? t('pfb.dns.groups.for.policies', { count: on.length, names: names(on) }) : t('pfb.dns.groups.for.nobody');
+}
+
+function Row({ item, policies, position, status, statusRead, canWrite, unlocked, busy, timeZone, onToggle, onEdit, onDelete }: {
+  item: SavedObject<PfbDNSList>; policies: PfbPolicy[]; position: number; status?: PfbStatus; statusRead: boolean; canWrite: boolean; unlocked: boolean; busy: boolean; timeZone: string;
   onToggle(): void; onEdit(): void; onDelete(): void;
 }) {
   const list = item.value;
@@ -53,6 +61,7 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
         {list.description && <Text size="xs" c="dimmed">{list.description}</Text>}
       </Table.Td>
       <Table.Td data-label={t('pfb.list.entries')} data-column="does"><Text size="sm">{contents(list)}</Text></Table.Td>
+      <Table.Td className="labelled" data-label={t('pfb.dns.groups.for')} data-column="does"><Text size="sm">{forWhom(list, policies)}</Text></Table.Td>
       <Table.Td data-label={t('pfb.lists.column.state')}><GroupState list={list} status={status} statusRead={statusRead} timeZone={timeZone} /></Table.Td>
       <Table.Td className="rule-actions row-actions">
         {canWrite ? (
@@ -66,7 +75,7 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
   );
 }
 
-interface GroupsData { lists: OrderedList<PfbDNSList>; feeds: Array<SavedObject<PfbFeed>>; scripts: Array<SavedObject<PfbScript>>; credentials: Array<SavedObject<PfbCredentials>>; settings: LoadedSettings<PfbDNSSettings> }
+interface GroupsData { lists: OrderedList<PfbDNSList>; feeds: Array<SavedObject<PfbFeed>>; scripts: Array<SavedObject<PfbScript>>; credentials: Array<SavedObject<PfbCredentials>>; settings: LoadedSettings<PfbDNSSettings>; policies: PfbPolicy[] }
 
 function Groups({ api, data, status, statusRead, statusPending, canWrite, onSaved, onReload, onSessionLost }: {
   api: ApiClient; data: GroupsData; status?: PfbStatus; statusRead: boolean; statusPending: boolean; canWrite: boolean; onSaved(): Promise<void>; onReload(): Promise<void>; onSessionLost(): void;
@@ -97,10 +106,10 @@ function Groups({ api, data, status, statusRead, statusPending, canWrite, onSave
             <SortableContext items={order} strategy={verticalListSortingStrategy}>
               <ScrollArea>
                 <Table className="data-table rules compact" verticalSpacing="xs" aria-label={t('pfb.dns.groups.table')}>
-                  <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('pfb.lists.column.on')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.list.entries')}</Table.Th><Table.Th>{t('pfb.lists.column.state')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
+                  <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('pfb.lists.column.on')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.list.entries')}</Table.Th><Table.Th>{t('pfb.dns.groups.for')}</Table.Th><Table.Th>{t('pfb.lists.column.state')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {items.map((item, index) => (
-                      <Row key={item.value.id} item={item} position={index + 1} status={status} statusRead={statusRead && !statusPending} canWrite={canWrite} unlocked={unlocked} busy={busy} timeZone={timeZone}
+                      <Row key={item.value.id} item={item} policies={data.policies} position={index + 1} status={status} statusRead={statusRead && !statusPending} canWrite={canWrite} unlocked={unlocked} busy={busy} timeZone={timeZone}
                         onToggle={() => void change(() => saveDnsList(api, { ...item.value, enabled: !item.value.enabled }, item))} onEdit={() => setEditing(item)} onDelete={() => setDeleting(item)} />
                     ))}
                   </Table.Tbody>
@@ -134,7 +143,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: { api: ApiCl
   const resource = useResource(useCallback(async () => {
     const seq = ++readSeq.current;
     const [lists, feeds, scripts, credentials, snapshot, settings] = await Promise.all([readDnsLists(api), readDnsFeeds(api), api.pfbScripts(), api.pfbCredentials(), api.config(), readDnsSettings(api)]);
-    return { lists, feeds, scripts: scripts.items, credentials: credentials.items, service: Boolean(snapshot.value.dns), settings: { saved: settings, seq } satisfies LoadedSettings<PfbDNSSettings> };
+    return { lists, feeds, scripts: scripts.items, credentials: credentials.items, service: Boolean(snapshot.value.dns), policies: snapshot.value.pfblockerng?.policies ?? [], settings: { saved: settings, seq } satisfies LoadedSettings<PfbDNSSettings> };
   }, [api]), onSessionLost);
   const status = useResource(useCallback(() => (statusRead ? api.pfbStatus() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost);
   useVisiblePoll(status.refresh, status.data?.updating ? 3_000 : 15_000, statusRead);

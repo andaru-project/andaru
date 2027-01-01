@@ -341,7 +341,7 @@ Without this object each of these fields has Core's own default, and the lists c
 ### The configuration of the DNS lists
 
 What pfB-DNS blocks is in two collections beside those of the IP lists: `/api/v1/config/pfblockerng/dnsLists` and
-`…/dnsFeeds`. Core has both in its projection `feeds/dnsbl`. They have no page yet.
+`…/dnsFeeds`. Core has both in its projection `feeds/dnsbl`. Their page is **pfBlockerNG › DNS**.
 
 **A DNS list** (`pfblockerng.dnsLists`, IDs `dnl_…`) is one group of Core's. The lists have an order, as Core names the first
 one that blocks a name:
@@ -373,7 +373,7 @@ publish. A Custom List says in `content` what its `text` is: `domains`, `regex` 
 - **What fails of them is beside what fails of the IP lists,** in the status and the notification, with the family `dns`: their
   feeds, and what they share, such as TOP1M and the new lists that could not be put in use.
 
-**The DNS settings** (`pfblockerng.dnsSettings`, one object, without a page yet) are those of pfSense's tabs DNSBL and DNSBL
+**The DNS settings** (`pfblockerng.dnsSettings`, one object, on **pfBlockerNG › DNS › Settings**) are those of pfSense's tabs DNSBL and DNSBL
 SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest`, `schedule` and `extras`. Left out, they are those of a fresh install there:
 
 | Field | What it does |
@@ -381,12 +381,12 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest`, `schedule` an
 | `response` | The answer to a blocked name: `null` (the address `0.0.0.0` or `::`), `nxdomain` or `nodata` |
 | `wildcard`, `wildcardExclusions` | Blocks the domains of feeds with all below them, but for these |
 | `tldAllow`, `tlds` | Only names of these TLDs or public suffixes work, such as `com` or `co.uk`. Another domain in the list does nothing |
-| `top1m`, `top1mSource`, `top1mCount`, `top1mTlds` | The most visited domains of these TLDs are not blocked by the lists that say so |
+| `top1m`, `top1mSource`, `top1mCount`, `top1mTlds` | The most visited domains of these TLDs are not blocked by the lists that say so. In a policy, its own `top1m` counts and not that of its lists |
 | `cloudflareToken` | `extras.top1mToken`, the API token that Cloudflare Radar asks for, with the permission Account › Radar › Read. Its list is in no order, so a smaller `top1mCount` takes any of its domains. Part of the source `cloudflare`, and gone with it |
 | `idn`, `idnMalicious`, `idnSuspicious` | Blocks names with letters of other alphabets: all, or those that can be confused |
 | `cnameValidation` | Checks the names that an answer leads to as well |
 | `safeSearch`, `youtube` | Search sites and YouTube give restricted results |
-| `blockDoh`, `dohServers` | Blocks the DNS over HTTPS servers that pfBlockerNG knows: all, or only those of them that are named. Another name does nothing |
+| `blockDoh`, `dohServers` | Blocks the DNS over HTTPS servers that pfBlockerNG knows: all, or only those of them that are named |
 | `categories` | How often the category blacklists update, as the `every` of a feed |
 | `parsing`, `shortRegex`, `sharedSuffixes`, `allowSharedSuffixes`, `feedsAtPublicSuffixes`, `feedsAtSharedSuffixes` | How the lines of feeds are read, and what counts as a public suffix. With `shortRegex`, a longer expression in a Custom List is refused |
 
@@ -399,7 +399,9 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest`, `schedule` an
   any list, and the warning about the DNS service holds as for a list. pfSense has a switch for all of DNSBL instead.
 - **TLD Allow always lets `arpa` and the last part of the local domain through,** as on pfSense: an unknown name of the box's own
   network would be answered as a blocked one. TLD Allow and TOP1M need at least one TLD, without which Core does nothing.
-- **No `dohServers` means all of Core's list,** also a server that a later version adds. On pfSense each is chosen.
+- **No `dohServers` means all of Core's list,** also a server that a later version adds. On pfSense each is chosen. The engine
+  serves the list (`GET /api/v1/pfblockerng/doh-servers`) from the image, and a save that adds another name is refused, as Core
+  would block nothing for it, unless the list does not read. A name that a later list lacks stays, and stops no apply.
 - **Left out:** the Global Application Mode, as a list without an answer of its own follows the settings; the group order
   Primary, as the lists have an order; the size of the
   decision cache; DNSBL Control, which is a command line of pfSense's; and DNSBL IPs, which need a set and a rule.
@@ -407,8 +409,7 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest`, `schedule` an
 ### The configuration of the DNS policies
 
 What pfB-DNS does otherwise for some clients is in three collections, `/api/v1/config/pfblockerng/users`, `…/userGroups` and
-`…/policies`. Core has them in its projection `policy/clients`. Users and user groups are on
-**pfBlockerNG › Users**; the policies have no page yet.
+`…/policies`. Core has them in its projection `policy/clients`. Their pages are **pfBlockerNG › Users** and **pfBlockerNG › Policies**.
 
 **A user** (`pfblockerng.users`, IDs `pus_…`) is a person or a device, by its `identifiers`: IP addresses, networks and MAC
 addresses, each of one user only. **A user group** (`pfblockerng.userGroups`, IDs `pug_…`) has `users`, `networks` and address

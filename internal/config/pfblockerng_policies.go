@@ -13,6 +13,7 @@ import (
 // Message keys of pfBlockerNG's users, user groups and policies.
 const (
 	pfblockerngAliasUnknown       msg.Key = "config.pfblockerng.aliasUnknown"
+	pfblockerngDoHServerUnknown   msg.Key = "config.pfblockerng.dohServerUnknown"
 	pfblockerngIdentifierExpected msg.Key = "config.pfblockerng.identifierExpected"
 	pfblockerngIdentifierTaken    msg.Key = "config.pfblockerng.identifierTaken"
 	pfblockerngNameBaseline       msg.Key = "config.pfblockerng.nameBaseline"
@@ -74,6 +75,23 @@ type pfbPolicy struct {
 	DoHServers         []string `json:"dohServers,omitempty"`
 	// NoAAAA is false when the lists that hide IPv6 addresses do not do so for these clients; nothing turns it on.
 	NoAAAA *bool `json:"noAaaa,omitempty"`
+}
+
+// dohServers are the DNS over HTTPS servers that s names, by their paths.
+func (s *pfbSettings) dohServers() map[string]string {
+	out := map[string]string{}
+	add := func(path string, servers []string) {
+		for i, server := range servers {
+			out[fmt.Sprintf("/pfblockerng/%s/dohServers/%d", path, i)] = server
+		}
+	}
+	if s.DNSSettings != nil {
+		add("dnsSettings", s.DNSSettings.DoHServers)
+	}
+	for i, p := range s.Policies {
+		add(fmt.Sprintf("policies/%d", i), p.DoHServers)
+	}
+	return out
 }
 
 func isOn(b *bool) bool { return b != nil && *b }

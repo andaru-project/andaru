@@ -2,6 +2,7 @@ import { fieldErrors } from './api';
 import type { EngineMessage } from './i18n';
 import { locale, t } from './i18n';
 import { weekdayName, weekdays } from './schedules';
+import type { PfbResponse } from './pfblockerng/dnsApi';
 import { newSecretName } from './secrets';
 import type { FirewallCounters, RuleCount, SecretView, SecretWrite } from './types';
 
@@ -63,6 +64,23 @@ export interface PfbUserGroup { id: string; name: string; description?: string; 
 
 // What groups of addresses and of names have in common.
 export interface PfbGroup { id: string; name: string; description?: string; enabled: boolean; family: PfbKind; entries?: Array<{ kind: string; ref: string; enabled: boolean }> }
+
+// What pfB-DNS does otherwise for the members of the user groups, while the schedule is active, or always. What it leaves out is
+// for the next policy of a client to decide, and at last for the settings.
+export interface PfbPolicy {
+  id: string; name: string; description?: string; enabled: boolean; userGroups: string[]; schedule?: string;
+  bypass?: boolean;
+  dnsLists?: string[];
+  response?: PfbResponse;
+  wildcard?: boolean; wildcardExclusions?: string[];
+  tldAllow?: boolean; tlds?: string[];
+  top1m?: boolean; top1mCount?: number; top1mTlds?: string[];
+  idn?: 'off' | 'confusable' | 'all'; idnMalicious?: boolean; idnSuspicious?: boolean;
+  cnameValidation?: boolean; safeSearch?: boolean;
+  youtube?: 'off' | 'moderate' | 'strict';
+  blockDoh?: boolean; dohServers?: string[];
+  noAaaa?: false;
+}
 
 // ref is the ID of a feed, the two-letter code of a country, or an AS number such as AS64500.
 export interface PfbEntry { kind: 'feed' | 'country' | 'asn'; ref: string; enabled: boolean }

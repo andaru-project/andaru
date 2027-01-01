@@ -1,4 +1,4 @@
-import type { PfbFeed, PfbIPList, PfbIPSettings, PfbUserGroup } from './pfblockerng';
+import type { PfbFeed, PfbIPList, PfbIPSettings, PfbPolicy, PfbUserGroup } from './pfblockerng';
 import type { AddonCatalogs, EngineMessage, EngineParam } from './i18n';
 // ExternalIdentity is who a provider account is at its OpenID Connect provider. An account without one is local.
 export interface ExternalIdentity {
@@ -1473,24 +1473,18 @@ export interface Snapshot {
     pfblockerng?: {
       ipFeeds?: PfbFeed[];
       ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound' | 'log'>>;
-      dnsLists?: Array<{ id: string; name: string; enabled: boolean }>;
+      dnsLists?: Array<{ id: string; name: string; enabled: boolean; policyOnly?: boolean }>;
       dnsFeeds?: Array<Omit<PfbFeed, 'family'>>;
       userGroups?: PfbUserGroup[];
       dnsSettings?: PfbBlocks & { top1m?: boolean };
-      policies?: Array<PfbBlocks & { id: string; name: string; enabled: boolean; userGroups: string[] }>;
+      policies?: PfbPolicy[];
       ipSettings?: Partial<PfbIPSettings>;
     };
   };
 }
 
 // What pfB-DNS blocks or changes with no DNS group on, for everyone or by a policy.
-export interface PfbBlocks {
-  tldAllow?: boolean;
-  idn?: string;
-  safeSearch?: boolean;
-  youtube?: string;
-  blockDoh?: boolean;
-}
+export type PfbBlocks = Partial<Pick<PfbPolicy, 'tldAllow' | 'idn' | 'safeSearch' | 'youtube' | 'blockDoh'>>;
 
 // An address alias: one host, network or range, or a group of other address aliases.
 export interface AddressAlias {

@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 var systemRootActor = authz.Actor{Kind: authz.ActorSystem, ID: "root"}
@@ -104,6 +106,39 @@ func TestStorePreparationCancellation(t *testing.T) {
 	}
 	if result, err := s.Save(context.Background(), systemRootActor, createZone("healthy")); err != nil || result.SavedVersion != "1" {
 		t.Fatalf("cancelled preparation poisoned next save: %v %+v", err, result)
+	}
+}
+
+// A save looks up the DNS over HTTPS servers that it adds to what is saved, and no other.
+func TestSaveChecksAddedDoHServers(t *testing.T) {
+	s := openTestStore(t, ownedDir(t))
+	s.SetCoreCheck(func(context.Context, json.RawMessage, map[string]secret.SecretValue) (*pfblockerng.Report, error) {
+		return nil, nil
+	})
+	s.dohServers = filepath.Join(t.TempDir(), "doh_servers.txt")
+	save := func(version string, servers ...any) error {
+		value, err := json.Marshal(pfbDNSSettingsMap(map[string]any{"blockDoh": true, "dohServers": servers}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		input, err := DecodeChanges([]byte(`{"operations":[{"op":"replace","collection":"pfblockerng.dnsSettings","expectedVersion":"` + version + `","value":` + string(value) + `}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.Save(context.Background(), systemRootActor, input)
+		return err
+	}
+	if err := save("0", "old.example"); err != nil {
+		t.Fatalf("refused without a list: %v", err)
+	}
+	if err := os.WriteFile(s.dohServers, []byte("dns.google\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := save("1", "dns.google", "new.example", "old.example"); err == nil {
+		t.Error("an unknown server is added")
+	}
+	if err := save("1", "dns.google", "old.example"); err != nil {
+		t.Errorf("a saved server that the list lacks is refused: %v", err)
 	}
 }
 
