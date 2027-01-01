@@ -813,6 +813,11 @@ export class ApiClient {
     return addonTexts(await this.request<PfbCatalog>(`/api/v1/pfblockerng/catalog?locale=${locale}`));
   }
 
+  // pfbUseCatalog puts the newer catalog that waits to use.
+  pfbUseCatalog(version: string) {
+    return this.request<{ version: string }>('/api/v1/pfblockerng/catalog', { method: 'POST', body: JSON.stringify({ version }) }, true);
+  }
+
   // pfbCountries are the countries a list can hold.
   async pfbCountries() {
     return (await this.request<{ countries: PfbCountry[] }>('/api/v1/pfblockerng/countries')).countries ?? [];

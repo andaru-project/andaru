@@ -628,6 +628,65 @@ describe('PfbFeedsScreen', () => {
     expect(screen.getByRole('alert', { name: 'The feeds catalog is unavailable' })).toBeInTheDocument();
   });
 
+  describe('with a newer catalog in waiting', () => {
+    const canApply = [...allCaps, 'configuration.apply'];
+    const newer = { ...catalog, waiting: 'v2026-12-30.1.abcdef0' };
+    const title = 'A newer feeds catalog is available';
+
+    it('puts it to use when asked, reads it, and says when the feeds follow it', async () => {
+      const sent: unknown[] = [];
+      let now: object = newer;
+      routes({
+        '/api/v1/pfblockerng/catalog': () => jsonResponse(200, now),
+        'POST /api/v1/pfblockerng/catalog': (init: RequestInit) => {
+          sent.push(JSON.parse(String(init.body)), new Headers(init.headers).get('X-Andaru-CSRF'));
+          now = { ...catalog, ipv4: [{ id: 'id-new', name: 'New here', shortName: 'New', categories: ['cat.ip.attackers'], source: 'https://new.example/a.txt' }] };
+          return jsonResponse(200, { version: newer.waiting });
+        },
+      });
+      renderFeeds(canApply);
+      expect(await screen.findByText(title)).toBeInTheDocument();
+      expect(sent).toEqual([]);
+      fireEvent.click(screen.getByRole('button', { name: 'Use new catalog' }));
+      expect(await screen.findByText('The newer feeds catalog is in use')).toBeInTheDocument();
+      expect(screen.getByText('Each predefined feed follows it from its next download on.')).toBeInTheDocument();
+      expect(screen.queryByText(title)).toBeNull();
+      expect(sent).toEqual([{ version: newer.waiting }, 'csrf']);
+      await waitFor(() => expect(section('Predefined feeds')).toHaveTextContent('1 feed'));
+    });
+
+    it('does not offer it again when the catalog cannot be read after it', async () => {
+      let used = false;
+      routes({
+        '/api/v1/pfblockerng/catalog': () => (used ? jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'No catalog.' } }) : jsonResponse(200, newer)),
+        'POST /api/v1/pfblockerng/catalog': () => { used = true; return jsonResponse(200, { version: newer.waiting }); },
+      });
+      renderFeeds(canApply);
+      fireEvent.click(await screen.findByRole('button', { name: 'Use new catalog' }));
+      expect(await screen.findByText('No catalog.')).toBeInTheDocument();
+      expect(screen.getByText('The newer feeds catalog is in use')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Use new catalog' })).toBeNull();
+    });
+
+    it('says why it could not, and offers it again', async () => {
+      routes({
+        '/api/v1/pfblockerng/catalog': newer,
+        'POST /api/v1/pfblockerng/catalog': () => jsonResponse(503, { error: { code: 'PFBLOCKERNG_UNAVAILABLE', message: 'pfBlockerNG does not answer.' } }),
+      });
+      renderFeeds(canApply);
+      fireEvent.click(await screen.findByRole('button', { name: 'Use new catalog' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('pfBlockerNG does not answer.');
+      expect(screen.getByRole('button', { name: 'Use new catalog' })).toBeEnabled();
+    });
+
+    it('keeps it from an account that may not apply changes', async () => {
+      routes({ '/api/v1/pfblockerng/catalog': newer });
+      renderFeeds();
+      await category('Attackers');
+      expect(screen.queryByText(title)).toBeNull();
+    });
+  });
+
   it('keeps a stored field named __proto__, and refuses a new value of blanks', async () => {
     const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
     let body: { secrets?: object } = {};

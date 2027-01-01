@@ -4559,6 +4559,11 @@ export interface CatalogArgs {
   "pfb.feeds.method.curated": Record<never, never>;
   "pfb.feeds.method.honeypot": Record<never, never>;
   "pfb.feeds.needsCredentials": { provider: string | number };
+  "pfb.feeds.newer.text": Record<never, never>;
+  "pfb.feeds.newer.title": Record<never, never>;
+  "pfb.feeds.newer.use": Record<never, never>;
+  "pfb.feeds.newer.used": Record<never, never>;
+  "pfb.feeds.newer.usedText": Record<never, never>;
   "pfb.feeds.noLookups": Record<never, never>;
   "pfb.feeds.noMatch": Record<never, never>;
   "pfb.feeds.none": { family: string | number };

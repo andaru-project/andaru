@@ -41,6 +41,8 @@ export interface PfbCatalogFeed {
 }
 export interface PfbCatalogCredentials { label: string; register?: string; fields: Array<{ id: string; label: string }> }
 export interface PfbCatalog {
+  // The version of a newer catalog, which is used once it is accepted.
+  waiting?: string;
   categories: { ip: PfbCatalogCategory[]; dnsbl: PfbCatalogCategory[] };
   ipv4: PfbCatalogFeed[]; ipv6: PfbCatalogFeed[]; dnsbl: PfbCatalogFeed[];
   credentials: Record<string, PfbCatalogCredentials>;

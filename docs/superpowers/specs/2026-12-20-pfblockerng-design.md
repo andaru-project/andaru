@@ -761,7 +761,7 @@ everything where they know it, and its documentation fits both. The look is Anda
   one until somebody accepts it (`maintenance.feedCatalogUpdates` stays at its default, `notify`; there is no setting for it). The answer
   names the version in use and the one that waits, and `POST` to the same path accepts that (`AcceptFeedCatalog`). It is no change of the
   configuration, so it needs no apply: predefined feeds follow it from their next download on. As that changes what the firewall does,
-  it takes `configuration.apply`, as an unlock does. Core's check of the settings knows the scripts of the image's bundle only, and the
+  it takes `configuration.apply`, as an unlock does, and the page offers the newer catalog, above the predefined feeds, only to such an account. Core's check of the settings knows the scripts of the image's bundle only, and the
   engine cannot read Core's own folder, so the check refuses no feed for a name of pfBlockerNG's own scripts (`ip_pre_pfB_`, `dnsbl_pre_pfB_`):
   one that Core lacks fails in the feed's Update. Without either catalog the answer is a
   503, and the rest of the page works without it; the image's build runs pfBlockerNG's own test of the
