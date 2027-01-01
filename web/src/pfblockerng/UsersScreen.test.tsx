@@ -9,11 +9,11 @@ import { PfbUsersScreen } from './UsersScreen';
 const admin: Session = { account: { id: 'usr_1', login: 'admin', displayName: 'Administrator' }, capabilities: ['configuration.read', 'configuration.write', 'status.read'], csrfToken: 'csrf', expiresAt: '2026-12-29T00:00:00Z', idleTimeoutSeconds: 900 };
 const emma = { id: 'pus_emma', name: 'Emma', description: 'Phone and tablet', identifiers: ['02:00:00:aa:bb:01', '192.0.2.10'] };
 const noah = { id: 'pus_noah', name: 'Noah', identifiers: ['192.0.2.20'] };
-const children = { id: 'pug_children', name: 'Children', users: ['pus_emma'], networks: ['10.5.0.0/24'], aliases: ['adr_tablets'] };
+const children = { id: 'pug_children', name: 'Children', description: 'School', users: ['pus_emma'], networks: ['10.5.0.0/24'], aliases: ['adr_tablets'] };
 const guests = { id: 'pug_guests', name: 'Guests' };
 const list = (...items: object[]) => ({ state: 'saved', savedVersion: '5', items: items.map((value) => ({ value, version: '5' })) });
 // Noah has the phone by its address. The laptop also has an old lease.
-const leases = { v4: [{ segment: 's', address: '192.0.2.20', mac: '02:00:00:aa:bb:03', hostname: 'noahs-phone', state: 'active' }, { segment: 's', address: '192.0.2.99', mac: '02:00:00:aa:bb:02', hostname: 'noahs-laptop', state: 'expired' }, { segment: 's', address: '192.0.2.31', mac: '02:00:00:AA:BB:02', hostname: 'noahs-laptop', state: 'active' }, { segment: 's', address: '192.0.2.10', mac: '02:00:00:aa:bb:01', hostname: 'emmas-phone', state: 'active' }], v6: [] };
+const leases = { v4: [{ segment: 's', address: '192.0.2.20', mac: '02:00:00:aa:bb:03', hostname: 'noahs-phone', state: 'active' }, { segment: 's', address: '192.0.2.99', mac: '02:00:00:aa:bb:02', hostname: 'noahs-laptop', state: 'expired' }, { segment: 's', address: '192.0.2.31', mac: '02:00:00:aa:bb:02', hostname: 'noahs-laptop', state: 'active' }, { segment: 's', address: '192.0.2.10', mac: '02:00:00:aa:bb:01', hostname: 'emmas-phone', state: 'active' }], v6: [] };
 const users = '/api/v1/config/pfblockerng/users';
 const groups = '/api/v1/config/pfblockerng/userGroups';
 const changes = '/api/v1/config/changes';
@@ -21,7 +21,7 @@ const changes = '/api/v1/config/changes';
 function show(routes: Parameters<typeof fetchRoutes>[0] = {}, session = admin) {
   const fetch = fetchRoutes({
     [users]: list(noah, emma), [groups]: list(guests, children), '/api/v1/status/leases': leases,
-    '/api/v1/config': { state: 'saved', savedVersion: '5', value: { links: [], segments: [], zones: [], aliases: { addresses: [{ id: 'adr_tablets', name: 'Tablets', address: '10.6.0.1' }], ports: [] }, pfblockerng: { policies: [{ id: 'ppo_1', name: 'School', enabled: false, userGroups: ['pug_children'] }] } } },
+    '/api/v1/config': { state: 'saved', savedVersion: '5', value: { links: [], segments: [], zones: [], aliases: { addresses: [{ id: 'adr_tablets', name: 'Tablets', address: '10.6.0.1' }], ports: [] }, pfblockerng: { policies: [{ id: 'ppo_1', name: 'Homework', enabled: false, userGroups: ['pug_children'] }] } } },
     ...routes,
   });
   const onSaved = vi.fn();
@@ -38,7 +38,7 @@ it('shows each user with its addresses and groups, and each group with its membe
   show();
   expect(await row('Users', 'Emma')).toHaveTextContent('Phone and tablet02:00:00:aa:bb:01, 192.0.2.10Children');
   expect(await row('Users', 'Noah')).toHaveTextContent('no group');
-  expect(await row('User groups', 'Children')).toHaveTextContent('Emma, Tablets, and 10.5.0.0/24School');
+  expect(await row('User groups', 'Children')).toHaveTextContent('ChildrenSchoolEmma, Tablets, and 10.5.0.0/24Homework');
   expect(await row('User groups', 'Guests')).toHaveTextContent('nobody yetno policy');
 });
 
@@ -73,7 +73,7 @@ it('suggests no device that another user has', async () => {
   show();
   await user.click(await screen.findByRole('button', { name: 'Add user' }));
   await user.click(await screen.findByRole('combobox', { name: /Addresses/ }));
-  expect(await screen.findByRole('option', { name: /noahs-laptop/ })).toHaveTextContent('02:00:00:aa:bb:02 · 192.0.2.31');
+  expect(await screen.findByRole('option', { name: /noahs-laptop/ })).toHaveTextContent('02:00:00:aa:bb:02 · 192.0.2.31, 192.0.2.99');
   expect(screen.queryByRole('option', { name: /emmas-phone/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('option', { name: /noahs-phone/ })).not.toBeInTheDocument();
 });
@@ -152,7 +152,7 @@ it('saves networks and aliases of a group each in their place, and shows a refus
   refuse = false;
   await user.click(within(panel).getByRole('button', { name: 'Save user group' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
-  expect(sent(fetch, 'PUT').at(-1)).toEqual({ path: `${groups}/pug_children`, match: '"pug_children.5"', body: { name: 'Children', users: ['pus_emma'], networks: ['10.5.0.0/24', '10.7.0.0/24'], aliases: ['adr_tablets'] } });
+  expect(sent(fetch, 'PUT').at(-1)).toEqual({ path: `${groups}/pug_children`, match: '"pug_children.5"', body: { name: 'Children', description: 'School', users: ['pus_emma'], networks: ['10.5.0.0/24', '10.7.0.0/24'], aliases: ['adr_tablets'] } });
 });
 
 it('deletes only what nothing uses, and says what does', async () => {
@@ -165,7 +165,7 @@ it('deletes only what nothing uses, and says what does', async () => {
   await user.keyboard('{Escape}');
   await user.click(screen.getByRole('button', { name: 'Delete the user group Children' }));
   panel = await screen.findByRole('dialog', { name: 'Cannot delete Children' });
-  expect(panel).toHaveTextContent('The policy School uses this user group. Remove it from that policy first.');
+  expect(panel).toHaveTextContent('The policy Homework uses this user group. Remove it from that policy first.');
   await user.keyboard('{Escape}');
   await user.click(screen.getByRole('button', { name: 'Delete the user Noah' }));
   panel = await screen.findByRole('dialog', { name: 'Delete Noah?' });
@@ -220,4 +220,25 @@ it('says what uses a group once the engine refused to delete it', async () => {
   await user.click(within(await screen.findByRole('dialog', { name: 'Delete Noah?' })).getByRole('button', { name: 'Delete' }));
   expect(await screen.findByRole('dialog', { name: 'Cannot delete Noah' })).toHaveTextContent('The user group Guests has this user. Remove Noah from that group first.');
   expect(sent(fetch, 'DELETE')).toHaveLength(1);
+});
+
+it('never saves over a user group that changed while the panel was open', async () => {
+  const user = userEvent.setup();
+  let version = '5';
+  const { fetch } = show({
+    [groups]: () => jsonResponse(200, { state: 'saved', savedVersion: version, items: [{ value: { ...guests, users: version === '5' ? [] : ['pus_noah'] }, version }] }),
+    [`POST ${changes}`]: () => { version = '6'; return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.', current: { collection: 'pfblockerng.userGroups' } } }); },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Edit the user Emma' }));
+  const panel = await screen.findByRole('dialog', { name: 'Edit Emma' });
+  await user.click(within(panel).getByRole('combobox', { name: /User groups/ }));
+  await user.click(await screen.findByRole('option', { name: 'Guests' }));
+  for (const tries of [1, 2]) {
+    await user.click(within(panel).getByRole('button', { name: 'Save user' }));
+    // The page behind the panel reads the newer version.
+    await waitFor(() => expect(fetch.mock.calls.filter(([path, init]) => path === groups && (init?.method ?? 'GET') === 'GET')).toHaveLength(tries + 1));
+    await within(panel).findByRole('alert');
+  }
+  expect(screen.getByRole('table', { name: 'User groups', hidden: true })).toHaveTextContent('Noah');
+  expect(sent(fetch, 'POST').map(({ body }) => (body as { operations: Array<{ expectedVersion?: string }> }).operations[1].expectedVersion)).toEqual(['5', '5']);
 });

@@ -6770,7 +6770,7 @@
   "pfb.users.empty": "No users yet",
   "pfb.users.empty.add": "Add one for each person or device that needs its own DNS blocking.",
   "pfb.users.entryError": "{entry}: {message}",
-  "pfb.users.groups.help": "Policies are for groups, so a user in no group has no policy.",
+  "pfb.users.groups.help": "Policies are for groups, not for single users. An address of this user can also belong to a group by itself.",
   "pfb.users.help": "A user is a person or a device, with all its addresses.",
   "pfb.users.intro": "People and devices, and the groups that DNS policies are for.",
   "pfb.users.namePlaceholder": "Emma",
