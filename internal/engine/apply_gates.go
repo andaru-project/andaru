@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
@@ -140,7 +141,7 @@ func applyFindings(in gateInput) []render.Finding {
 		}
 		return in.Result.Files[i], true
 	}
-	out = append(out, portFindings(in.Declaration, in.Catalog)...)
+	out = append(out, savedFindings(in.Declaration, in.Catalog)...)
 	for _, m := range in.Managed {
 		if in.Standby || in.Seed && m.NetworkFile == factoryFile {
 			continue
@@ -164,15 +165,17 @@ func applyFindings(in gateInput) []render.Finding {
 	return out
 }
 
-// portFindings are the services on the port that Unbound has behind pfB-DNS, and the add-ons' endpoints on a port of the
+// savedFindings are what a save lets through and an apply does not: a certificate that the DNS service cannot serve,
+// services on the port that Unbound has behind pfB-DNS, and the add-ons' endpoints on a port of the
 // firewall's own services. The preview shows them too.
-func portFindings(declaration json.RawMessage, catalog *addon.Catalog) (out []render.Finding) {
+func savedFindings(declaration json.RawMessage, catalog *addon.Catalog) (out []render.Finding) {
 	add := func(code string, taken []config.FieldError) {
 		for _, e := range taken {
 			out = append(out, render.Finding{Severity: "error", Code: code, Path: e.Path, Key: e.Key, Message: e.Message, Params: e.Params})
 		}
 	}
 	add("DNS_PORT_TAKEN", config.UnboundPortTaken(declaration))
+	add("DNS_CERTIFICATE_UNUSABLE", config.EncryptedDNSUnusable(declaration, time.Now()))
 	add("ADDON_PORT_TAKEN", config.AddonEndpointPortsTaken(declaration, catalog))
 	return out
 }

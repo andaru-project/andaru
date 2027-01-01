@@ -19,6 +19,25 @@ export interface DnsDraft {
   localDomain: string;
   searchDomains: string;
   registerLeases: boolean;
+  dot: boolean;
+  doh: boolean;
+  doq: boolean;
+  encryptedName: string;
+  certificate: string;
+  dohPort: string;
+}
+
+const defaultDohPort = 4443;
+const firstDohPort = 1024; // pfBlockerNG's Core may open none below it
+
+export const encryptedDnsOn = (draft: DnsDraft) => draft.dot || draft.doh || draft.doq;
+
+export const encryptedDnsName = (draft: DnsDraft) => draft.encryptedName.trim().toLowerCase();
+
+// dohPort is the port that DNS over HTTPS can have, or null.
+export function dohPort(draft: DnsDraft): number | null {
+  const port = parseDecimalInt(draft.dohPort.trim());
+  return port >= firstDohPort && port <= 65535 ? port : null;
 }
 
 const words = (raw: string) => raw.split(/[\s,]+/).filter(Boolean);
@@ -86,6 +105,12 @@ export function dnsDraftOf(dns: DnsService | null | undefined, snapshot: Snapsho
     localDomain: dns?.localDomain ?? 'home.arpa',
     searchDomains: (dns?.searchDomains ?? []).join(', '),
     registerLeases: dns?.registerLeases ?? true,
+    dot: dns?.encrypted?.dot ?? false,
+    doh: dns?.encrypted?.doh ?? false,
+    doq: dns?.encrypted?.doq ?? false,
+    encryptedName: dns?.encrypted?.name ?? '',
+    certificate: dns?.encrypted?.certificate ?? '',
+    dohPort: String(dns?.encrypted?.dohPort || defaultDohPort),
   };
 }
 
@@ -129,6 +154,13 @@ export function checkDns(draft: DnsDraft): Map<string, string> {
   if (words(draft.searchDomains).length > 8) {
     found.set('searchDomains', t('dns.validation.searchDomainsMax'));
   }
+  if (encryptedDnsOn(draft)) {
+    if (!draft.encryptedName.trim()) found.set('encrypted/name', t('dns.validation.encryptedName'));
+    if (!draft.certificate) found.set('encrypted/certificate', t('dns.validation.certificate'));
+  }
+  if (draft.doh && dohPort(draft) === null) {
+    found.set('encrypted/dohPort', t('dns.validation.dohPort'));
+  }
   return found;
 }
 
@@ -154,6 +186,18 @@ export function dnsPayload(draft: DnsDraft): DnsService {
   if (draft.virtualAddresses.length > 0) {
     value.virtualAddresses = Array.from(new Set(draft.virtualAddresses)).sort();
   }
+  // Off, it goes as a whole: a certificate that it still named could not be deleted.
+  if (encryptedDnsOn(draft)) {
+    value.encrypted = {
+      dot: draft.dot,
+      doh: draft.doh,
+      doq: draft.doq,
+      // Without DNS over HTTPS its port is hidden, whatever is in it.
+      dohPort: dohPort(draft) ?? defaultDohPort,
+      name: encryptedDnsName(draft),
+      certificate: draft.certificate,
+    };
+  }
   return value;
 }
 
@@ -166,6 +210,7 @@ export function dnsErrors(error: unknown, protocol?: DnsUpstreamProtocol): Map<s
     if (/^upstreams(\/\d+(\/protocol)?)?$/.test(clean)) return 'upstreams';
     if (/^upstreams\/\d+\/address$/.test(clean)) return clean;
     if (/^upstreams\/\d+\/tlsName$/.test(clean)) return protocol === 'do53' ? 'upstreams' : clean;
+    if (/^encrypted\/(dot|doq|dohPort|name|certificate)$/.test(clean)) return clean;
     if (clean === 'mode' || clean === 'localDomain' || clean === 'registerLeases') return clean;
     return '';
   });

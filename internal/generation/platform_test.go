@@ -1,10 +1,12 @@
 package generation
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -21,7 +23,7 @@ func withPlatform(address string) map[string]string {
 }
 
 func platformDocument(address string) []byte {
-	return pfblockerng.Platform{Listen: []string{address}, Clients: []string{"192.168.40.0/24"}, Domain: "home.arpa"}.Document()
+	return pfblockerng.Platform{Listen: [][]string{{address}}, Clients: []string{"192.168.40.0/24"}, Domain: "home.arpa"}.Document()
 }
 
 func (b *bench) platform() string {
@@ -315,4 +317,34 @@ func TestAddressSyncWithoutPlatformDocument(t *testing.T) {
 	if got := f.took(); got != "" {
 		t.Fatalf("Core was asked %q", got)
 	}
+}
+
+// A renewed certificate of encrypted DNS takes the place of the one there, for Core's group, and Core is told once.
+func TestDNSCertificateSync(t *testing.T) {
+	b := newBench(t)
+	f := newFakePfBlockerNG(b)
+	path := b.net.root + pfblockerng.DNSCertificateFile
+	b.live(withPlatform("192.168.40.1"))
+	f.runs(true)
+	sync := func(what, pem, want string, told bool) {
+		t.Helper()
+		if err := b.r.SyncCertificates(t.Context(), CertSync{DNS: pem}); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != want || (f.took() == platformChanged) != told {
+			t.Fatalf("%s: %q", what, got)
+		}
+	}
+	sync("encrypted DNS is off", "NEW", "", false)
+	files := withPlatform("192.168.40.1")
+	files[pfblockerng.DNSCertificateFile] = "OLD"
+	b.live(files)
+	sync("none to serve", "", "OLD", false)
+	sync("a renewal", "NEW", "NEW", true)
+	// Core's group has its directory: here that of whoever runs the test, or as root the one of the group file.
+	group := " 0:" + strconv.Itoa(cmp.Or(os.Getgid(), 195))
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o640 || !strings.HasSuffix(b.net.chowns[len(b.net.chowns)-1], group) {
+		t.Fatalf("not for Core's group: %v %v %q", info, err, b.net.chowns)
+	}
+	sync("the same again", "NEW", "NEW", false)
 }

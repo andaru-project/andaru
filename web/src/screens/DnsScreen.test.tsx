@@ -1,10 +1,10 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient, ApiError } from '../api';
 import { newRowKey } from '../dhcpEdit';
 import {
-  checkDns, defaultDnsSegments, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, pruneDnsDraft, servedDnsIpv6,
+  checkDns, defaultDnsSegments, dnsDraftOf, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, pruneDnsDraft, servedDnsIpv6,
 } from '../dnsEdit';
 import { badgeColor } from '../test/badge';
 import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
@@ -74,6 +74,8 @@ const existingDns: DnsService = {
   searchDomains: ['home.arpa', 'lab.example'],
   registerLeases: true,
 };
+
+const encryptedOff = { dot: false, doh: false, doq: false, encryptedName: '', certificate: '', dohPort: '4443' };
 
 function renderDns(caps = rwCaps, onSaved = vi.fn()) {
   const api = new ApiClient('');
@@ -290,6 +292,45 @@ describe('DnsScreen', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Recursive' }));
     expect(screen.getByText('Needs an IPv4 address outside 169.254.x.x')).toBeInTheDocument();
     expect(screen.queryByText('169.254.7.1')).not.toBeInTheDocument();
+  });
+
+  it('turns encrypted DNS on with a certificate, and shows the whole address to enter on a device', async () => {
+    let putBody: DnsService | undefined;
+    const pki = { certificates: [{ id: 'crt_dns', name: 'dns', certPem: '' }] };
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, dns: existingDns, pki } },
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value: existingDns },
+      'PUT /api/v1/config/dns': (init) => {
+        putBody = JSON.parse(String(init?.body)) as DnsService;
+        return jsonResponse(422, {
+          error: {
+            code: 'VALIDATION_FAILED',
+            message: 'Validation failed.',
+            details: [{ path: '/dns/encrypted/dohPort', message: 'Port 8443/tcp is taken by the web interface.' }, { path: '/dns/encrypted/doq', message: 'Port 853/udp is taken by WireGuard.' }],
+          },
+        });
+      },
+    });
+    renderDns();
+    const section = within(await screen.findByRole('region', { name: 'Encrypted DNS for devices' }));
+    expect(section.queryByLabelText('Hostname')).not.toBeInTheDocument();
+    fireEvent.click(section.getByRole('switch', { name: /^DNS over HTTPS/ }));
+    fireEvent.click(section.getByRole('switch', { name: /^DNS over QUIC/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await section.findByText('Enter a hostname that is on the certificate.')).toBeInTheDocument();
+    expect(section.getByText('Choose the certificate to use.')).toBeInTheDocument();
+    expect(putBody).toBeUndefined();
+
+    fireEvent.change(section.getByLabelText('Hostname'), { target: { value: ' DNS.example.com ' } });
+    fireEvent.change(section.getByLabelText('Port for DNS over HTTPS'), { target: { value: '8443' } });
+    fireEvent.click(section.getByRole('combobox', { name: 'Certificate' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'dns' }));
+    expect(section.getByRole('button', { name: 'Copy https://dns.example.com:8443/dns-query' })).toBeInTheDocument();
+    expect(section.getByRole('button', { name: 'Copy dns.example.com' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await section.findByText('Port 8443/tcp is taken by the web interface.')).toBeInTheDocument();
+    expect(section.getByText('Port 853/udp is taken by WireGuard.')).toBeInTheDocument();
+    expect(putBody?.encrypted).toEqual({ dot: false, doh: true, doq: true, dohPort: 8443, name: 'dns.example.com', certificate: 'crt_dns' });
   });
 
   it('disables DNS service with two-step confirmation and If-Match header', async () => {
@@ -719,6 +760,7 @@ describe('dnsEdit helpers', () => {
       localDomain: 'home.arpa',
       searchDomains: 'home.arpa, lab.example',
       registerLeases: false,
+      ...encryptedOff,
     };
     const pruned = pruneDnsDraft(draft);
     expect(pruned.upstreams).toHaveLength(1);
@@ -746,8 +788,21 @@ describe('dnsEdit helpers', () => {
       localDomain: 'home.arpa',
       searchDomains: '',
       registerLeases: false,
+      ...encryptedOff,
     };
     expect([...checkDns(pruneDnsDraft(draft)).keys()]).toEqual(['upstreams/1/address']);
+  });
+
+  it('lets go of the certificate when encrypted DNS goes off, and refuses a port that Core cannot open', () => {
+    const encrypted = { dot: true, doh: false, doq: false, dohPort: 4443, name: 'dns.example.com', certificate: 'crt_dns' };
+    const draft = dnsDraftOf({ ...existingDns, encrypted }, sampleSnapshot);
+    expect(dnsPayload(draft).encrypted).toEqual(encrypted);
+    expect(dnsPayload({ ...draft, dot: false }).encrypted).toBeUndefined();
+    expect(dnsDraftOf({ ...existingDns, encrypted: { dot: true, doh: false, doq: false, dohPort: 0 } }, sampleSnapshot).dohPort).toBe('4443');
+    for (const dohPort of ['443', '65536', '', 'x']) {
+      expect([...checkDns({ ...draft, doh: true, dohPort }).keys()]).toEqual(['encrypted/dohPort']);
+      expect(checkDns({ ...draft, dot: true, dohPort }).size).toBe(0);
+    }
   });
 
   it('maps server DNS error pointers and falls back unrendered paths to top-level banner', () => {

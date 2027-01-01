@@ -320,3 +320,14 @@ func TestProxyNDPGate(t *testing.T) {
 		t.Fatalf("with the filter: %+v", got)
 	}
 }
+
+// An apply waits for a certificate that the DNS service can serve.
+func TestDNSCertificateGate(t *testing.T) {
+	in := taken()
+	in.Declaration = []byte(`{"dns":{"mode":"forward","encrypted":{"dot":true,"name":"dns.example.com","certificate":"crt_1"}},"pki":{"certificates":[{"id":"crt_1","certPEM":"none"}]}}`)
+	if got := applyFindings(in); !slices.ContainsFunc(got, func(f render.Finding) bool {
+		return f.Code == "DNS_CERTIFICATE_UNUSABLE" && f.Path == "/dns/encrypted/certificate"
+	}) {
+		t.Errorf("%+v", got)
+	}
+}

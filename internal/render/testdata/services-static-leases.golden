@@ -100,7 +100,14 @@ ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
             "192.168.40.1"
           ]
         }
-      }
+      },
+      "carriers": [
+        {
+          "addresses": [
+            "192.168.40.1"
+          ]
+        }
+      ]
     },
     "resolver": {
       "state": "loaded",

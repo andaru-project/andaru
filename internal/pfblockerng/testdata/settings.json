@@ -380,9 +380,16 @@
     "pfbdns": {
       "values": {
         "ddr": false,
+        "dnsName": "",
         "doh": false,
+        "dohInterfaces": "all",
+        "dohPort": "4443",
         "doq": false,
+        "doqInterfaces": "all",
+        "doqPort": "853",
         "dot": false,
+        "dotInterfaces": "all",
+        "dotPort": "853",
         "interfaces": "all",
         "mode": "unbound",
         "servers": "system",
@@ -447,5 +454,5 @@
       }
     }
   },
-  "revision": 2318912333623116
+  "revision": 2504234339525044
 }

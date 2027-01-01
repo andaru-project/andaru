@@ -30,6 +30,15 @@ type Settings struct {
 	Hooks       []Hook        `json:"hooks"`
 	Credentials []Credentials `json:"credentials"`
 	IPSettings  *IPSettings   `json:"ipSettings"`
+	// Encrypted is no part of the section: it comes from the DNS service.
+	Encrypted Encrypted `json:"-"`
+}
+
+// Encrypted is how pfB-DNS answers beside plain DNS, on the same addresses.
+type Encrypted struct {
+	DoT, DoH, DoQ bool
+	DoHPort       int
+	Name          string // what clients know it as, answered with the address that was asked
 }
 
 type IPList struct {
@@ -506,6 +515,11 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	if dns != DNSOff && dns != DNSRecursive {
 		mode, transport = "standalone", dns
 	}
+	e := s.Encrypted
+	if dns == DNSOff {
+		e = Encrypted{}
+	}
+	dot := strconv.Itoa(DNSTLSPort)
 	ip := s.IPSettings
 	feeds, groups := map[string][]any{"ipv4": {}, "ipv6": {}, familyDNS: {}}, map[string][]any{"ipv4": {}, "ipv6": {}, familyDNS: {}}
 	for _, f := range s.feeds() {
@@ -590,10 +604,11 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		"hooks":  {"rows": hooks},
 		// Core's default is to log each answer, which writes far too much to the disk (#841).
 		"dns": {"pfbDnsEnabled": dns != DNSOff, "replyLogging": false, "noAaaa": false, "control": false},
-		// It answers plain DNS, on the addresses in the platform document, and asks Unbound or the servers in that document, and
+		// It answers on the addresses in the platform document, and asks Unbound or the servers in that document, and
 		// no other: Core's default is to ask public servers while Unbound does not answer.
-		"pfbdns": {"mode": mode, "servers": "system", "transport": transport, "unboundFallback": false, "interfaces": "all", "vipOnly": false, "dot": false, "doh": false, "doq": false,
-			"ddr": false, "ztaMode": "off"},
+		"pfbdns": {"mode": mode, "servers": "system", "transport": transport, "unboundFallback": false, "interfaces": "all", "vipOnly": false,
+			"dot": e.DoT, "doh": e.DoH, "doq": e.DoQ, "dotPort": dot, "dohPort": strconv.Itoa(cmp.Or(e.DoHPort, DoHListenPort)), "doqPort": dot,
+			"dotInterfaces": "all", "dohInterfaces": "all", "doqInterfaces": "all", "dnsName": e.Name, "ddr": false, "ztaMode": "off"},
 		// A blocked name has the address 0.0.0.0 or ::. No block is logged, as no answer is (#841).
 		"policy/dnsbl": {"enabled": s.blocksNames(), "blockResponse": "null", "logBlocks": false, "groups": answers},
 		// The parts of Core that Andaru does not use yet.

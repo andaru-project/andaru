@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -105,6 +106,29 @@ func (r Realizer) tellPlatform(ctx context.Context) {
 	if err != nil && !errors.Is(err, syscall.ENOENT) && !errors.Is(err, syscall.ECONNREFUSED) {
 		slog.Warn("tell pfBlockerNG's Core that the platform changed", "error", err)
 	}
+}
+
+// syncDNSCertificate rewrites the certificate of DNS over TLS, HTTPS and QUIC when it changed, and tells Core, which then serves
+// it without a restart. A live generation without the file has none to rewrite. A Core that did not hear of it is told by the
+// address sync, a minute later at most.
+func (r Realizer) syncDNSCertificate(ctx context.Context, pem string) error {
+	path := r.Root + pfblockerng.DNSCertificateFile
+	on, err := os.ReadFile(path)
+	if pem == "" || errors.Is(err, fs.ErrNotExist) || err == nil && string(on) == pem {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	gid, err := r.group(filepath.Dir(pfblockerng.SettingsFile), coreGroup)
+	if err != nil {
+		return err
+	}
+	if err := writeAtomicOwned(path, []byte(pem), 0o640, func(tmp string) error { return r.Chown(tmp, 0, gid) }); err != nil {
+		return fmt.Errorf("place the DNS service's certificate: %w", err)
+	}
+	r.tellPlatform(ctx)
+	return nil
 }
 
 // followPlatform keeps the live generation's platform document, and Core, up to date with the names of withLeaseNames and

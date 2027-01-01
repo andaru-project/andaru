@@ -21,6 +21,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/pki"
 )
 
@@ -556,4 +557,66 @@ func TestCertSyncNeverPlacesAnOlderPayloadLast(t *testing.T) {
 			t.Fatalf("placed %q, want the newest payload last", placed)
 		}
 	})
+}
+
+func TestCertSyncStagesDNSCertificate(t *testing.T) {
+	const crt = "crt_00000001-0000-4000-8000-000000000001"
+	stateDir, runtimeDir := t.TempDir(), t.TempDir()
+	dir := generation.Dir(stateDir)
+	live := func(files map[string][]byte) {
+		var entries []generation.FileEntry
+		for path := range files {
+			entries = append(entries, generation.FileEntry{Path: path, Mode: "0640"})
+		}
+		id, err := generation.Create(dir, generation.Manifest{SavedVersion: "5", Files: entries}, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(map[string]any{"confirmed": id, "lastKnownGood": nil, "pending": nil, "live": id})
+		if err := os.WriteFile(filepath.Join(dir, "pointers.json"), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	leaf := func(name string, until int) string {
+		key, err := pki.GenerateKey("ecdsa-p256")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{name}, NotBefore: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Date(until, 1, 1, 0, 0, 0, 0, time.UTC)}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
+	var head string
+	bindings := func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
+		return []config.CertificateConsumer{{Kind: "dns", CertificateID: crt, Name: "dns.example.com"}},
+			map[string]config.CertificateMaterial{crt: {CertPEM: head, ChainPEM: "CHAIN", Key: "KEY"}}, nil
+	}
+	var got generation.CertSync
+	c := newCertSync(stateDir, runtimeDir, staticCatalog(addon.EmptyCatalog()), bindings, func(_ context.Context, file string) error {
+		b, _ := os.ReadFile(file)
+		got = generation.CertSync{}
+		return json.Unmarshal(b, &got)
+	})
+	good := leaf("dns.example.com", 9999)
+	with := map[string][]byte{pfblockerng.DNSCertificateFile: []byte("OLD\n")}
+	for _, step := range []struct {
+		what  string
+		files map[string][]byte
+		head  string
+		want  string
+	}{
+		{"a generation without encrypted DNS", nil, good, ""},
+		{"a renewal", with, good, good + "CHAIN\nKEY\n"},
+		{"an ended certificate", with, leaf("dns.example.com", 2001), ""},
+		{"a certificate for another name", with, leaf("other.example.com", 9999), ""},
+	} {
+		live(step.files)
+		head = step.head
+		if err := c.sync(context.Background()); err != nil || got.DNS != step.want {
+			t.Errorf("%s: staged %q %v", step.what, got.DNS, err)
+		}
+	}
 }

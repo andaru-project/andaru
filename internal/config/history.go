@@ -875,6 +875,11 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 				addCertKey(m.Certificate, coreValue(state.Secrets, c.KeyRef.Secret))
 			}
 		}
+		if s := state.Config.DNS; s != nil && s.Encrypted.on() {
+			if c, ok := certs[s.Encrypted.Certificate]; ok && !c.KeyRef.Unresolved {
+				addCertKey(c.ID, coreValue(state.Secrets, c.KeyRef.Secret))
+			}
+		}
 		for _, s := range state.Config.PfBlockerNG.realizedSecrets() {
 			result.Secrets[s.ref.Secret] = coreValue(state.Secrets, s.ref.Secret)
 		}
