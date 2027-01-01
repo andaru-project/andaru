@@ -53,6 +53,24 @@ export interface PfbUser { id: string; name: string; description?: string; ident
 // Whom a policy is for: users and address aliases by their IDs, and networks.
 export interface PfbUserGroup { id: string; name: string; description?: string; users?: string[]; networks?: string[]; aliases?: string[] }
 
+// What pfB-DNS does otherwise for the members of the user groups, while the schedule is active, or always. What it leaves out is
+// for the next policy of a client to decide, and at last for the settings.
+export interface PfbPolicy {
+  id: string; name: string; description?: string; enabled: boolean; userGroups: string[]; schedule?: string;
+  bypass?: boolean;
+  dnsLists?: string[];
+  response?: PfbResponse;
+  wildcard?: boolean; wildcardExclusions?: string[];
+  tldAllow?: boolean; tlds?: string[];
+  top1m?: boolean; top1mCount?: number; top1mTlds?: string[];
+  idn?: 'off' | 'confusable' | 'all'; idnMalicious?: boolean; idnSuspicious?: boolean;
+  cnameValidation?: boolean; safeSearch?: boolean;
+  youtube?: 'off' | 'moderate' | 'strict';
+  blockDoh?: boolean; dohServers?: string[];
+  noAaaa?: false;
+}
+export type PfbResponse = 'null' | 'nxdomain' | 'nodata';
+
 // ref is the ID of a feed, the two-letter code of a country, or an AS number such as AS64500.
 export interface PfbEntry { kind: 'feed' | 'country' | 'asn'; ref: string; enabled: boolean }
 

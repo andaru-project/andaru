@@ -393,7 +393,7 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. 
 ### The configuration of the DNS policies
 
 What pfB-DNS does otherwise for some clients is in three collections, `/api/v1/config/pfblockerng/users`, `…/userGroups` and
-`…/policies`. Core has them in its projection `policy/clients`. They have no page yet.
+`…/policies`. Core has them in its projection `policy/clients`. Their pages are **pfBlockerNG › Users** and **pfBlockerNG › Policies**.
 
 **A user** (`pfblockerng.users`, IDs `pus_…`) is a person or a device, by its `identifiers`: IP addresses, networks and MAC
 addresses, each of one user only. **A user group** (`pfblockerng.userGroups`, IDs `pug_…`) has `users`, `networks` and address

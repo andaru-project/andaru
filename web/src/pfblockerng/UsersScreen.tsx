@@ -1,14 +1,16 @@
-import { Alert, Button, Drawer, Fieldset, Group, Modal, MultiSelect, ScrollArea, Stack, Table, TagsInput, Text, Textarea, TextInput, Title } from '@mantine/core';
-import { useCallback, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { Alert, Button, Group, Modal, MultiSelect, Stack, Table, TagsInput, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { useCallback, useState, type FormEvent, type ReactNode } from 'react';
 import { isAliasLiteral } from '../aliasLiteral';
 import { ApiError, type ApiClient } from '../api';
-import { locale, t } from '../i18n';
+import { t } from '../i18n';
 import { usePanelSave, type PanelProps } from '../panelSave';
 import type { PfbUser, PfbUserGroup } from '../pfblockerng';
 import { AliasMultiSelect, type AliasOption } from '../screens/AliasPicker';
 import { Loaded } from '../screens/Loaded';
-import type { LeaseState, LeaseView, SavedList, SavedObject, Session } from '../types';
+import type { LeaseState, LeaseView, SavedObject, Session } from '../types';
 import { useResource } from '../useResource';
+import { byName, listed, listErrors, without } from './lists';
+import { EditorDrawer, Name, Names, Rows } from './parts';
 
 interface PfbUsersScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
 
@@ -16,8 +18,6 @@ type Open = { what: 'user' | 'group'; saved?: SavedObject<PfbUser> | SavedObject
 type SavedUser = SavedObject<PfbUser>;
 type SavedGroup = SavedObject<PfbUserGroup>;
 
-const byName = <T extends { name: string }>({ items }: SavedList<T>) => items.toSorted((a, b) => a.value.name.localeCompare(b.value.name, locale));
-const names = (items: string[]) => new Intl.ListFormat(locale).format(items);
 const has = (group: PfbUserGroup, user: string) => group.users?.includes(user) ?? false;
 
 export function PfbUsersScreen({ api, session, onSaved, onSessionLost }: PfbUsersScreenProps) {
@@ -88,7 +88,7 @@ export function PfbUsersScreen({ api, session, onSaved, onSessionLost }: PfbUser
                       <Table.Tr key={item.value.id}>
                         <Name {...item.value} />
                         <Table.Td className="labelled" data-label={t('pfb.groups.members')}><Names of={members(item.value)} none={t('pfb.groups.nobody')} /></Table.Td>
-                        <Table.Td className="labelled" data-label={t('pfb.groups.usedBy')}><Names of={policiesOf(item.value.id)} none={t('pfb.groups.noPolicy')} /></Table.Td>
+                        <Table.Td className="labelled" data-label={t('pfb.groups.usedBy')}><Names of={policiesOf(item.value.id)} none={t('pfb.groups.noPolicy')} to="/pfblockerng/policies" /></Table.Td>
                         {actions('group', item)}
                       </Table.Tr>
                     ))}
@@ -117,36 +117,6 @@ function Section({ id, title, text, add, children }: { id: string; title: string
     </Stack>
   );
 }
-
-function Rows({ label, columns, actions, children }: { label: string; columns: string[]; actions: boolean; children: ReactNode }) {
-  return (
-    <ScrollArea>
-      <Table className="data-table compact" verticalSpacing="xs" aria-label={label}>
-        <Table.Thead><Table.Tr>{columns.map((column) => <Table.Th key={column}>{column}</Table.Th>)}{actions && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
-        <Table.Tbody>{children}</Table.Tbody>
-      </Table>
-    </ScrollArea>
-  );
-}
-
-function Name({ name, description }: { name: string; description?: string }) {
-  return <Table.Td data-label={t('common.name')}><Text size="sm" fw={600}>{name}</Text>{description && <Text size="sm" c="dimmed">{description}</Text>}</Table.Td>;
-}
-
-function Names({ of, none }: { of: string[]; none: string }) {
-  return of.length > 0 ? <Text size="sm">{names(of)}</Text> : <Text size="sm" c="dimmed">{none}</Text>;
-}
-
-// listErrors is what the engine said about the entries of the list at path, each after the entry it is about.
-function listErrors(errors: Map<string, string>, path: string, entries: string[]) {
-  return [...errors].flatMap(([at, message]) => {
-    if (at === path) return [message];
-    const [list, index] = at.split('/');
-    return list === path ? [t('pfb.users.entryError', { entry: entries[Number(index)] ?? '', message })] : [];
-  }).join(' ');
-}
-
-const without = (errors: Map<string, string>, ...lists: string[]) => new Map([...errors].filter(([path]) => !lists.includes(path.split('/')[0])));
 
 interface Device { mac: string; name: string; addresses: string[] }
 
@@ -263,23 +233,6 @@ function GroupEditor({ saved, users, aliases, ...panel }: PanelProps & { saved?:
   );
 }
 
-function EditorDrawer({ title, submitLabel, form, alert, busy, onClose, submit, children }: { title: string; submitLabel: string; form: RefObject<HTMLFormElement | null>; alert: ReactNode; busy: boolean; onClose(): void; submit(event: FormEvent): void; children: ReactNode }) {
-  return (
-    <Drawer opened onClose={onClose} position="right" size="md" title={title} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
-      <form ref={form} onSubmit={submit} noValidate>
-        <Stack>
-          {alert}
-          <Fieldset variant="unstyled" disabled={busy}><Stack>{children}</Stack></Fieldset>
-          <Group justify="flex-end" className="drawer-actions">
-            <Button variant="default" onClick={onClose}>{t('common.cancel')}</Button>
-            <Button loading={busy} type="submit">{submitLabel}</Button>
-          </Group>
-        </Stack>
-      </form>
-    </Drawer>
-  );
-}
-
 function DeletePanel({ what, saved, usedBy, ...panel }: PanelProps & { what: Open['what']; saved: SavedUser | SavedGroup; usedBy: string[] }) {
   const { api, onClose } = panel;
   const { alert, busy, save } = usePanelSave(/^$/, t(`pfb.${what}s.noun`), panel);
@@ -291,7 +244,7 @@ function DeletePanel({ what, saved, usedBy, ...panel }: PanelProps & { what: Ope
       <Stack>
         {/* A group or a policy may have begun to use it: once the page has read that, the text below says so. */}
         {!used && alert}
-        <Text size="sm">{used ? t(`pfb.${what}s.delete.used`, { count: usedBy.length, name, names: names(usedBy) }) : t(`pfb.${what}s.delete.text`)}</Text>
+        <Text size="sm">{used ? t(`pfb.${what}s.delete.used`, { count: usedBy.length, name, names: listed(usedBy) }) : t(`pfb.${what}s.delete.text`)}</Text>
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>{t(used ? 'common.close' : 'common.cancel')}</Button>
           {!used && <Button color="red" loading={busy} onClick={() => void save(remove, t(`pfb.${what}s.deleted`, { name }))}>{t('common.delete')}</Button>}

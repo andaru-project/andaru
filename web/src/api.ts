@@ -2,7 +2,7 @@ import { filenameFromDisposition } from './download';
 import { addonTexts, engineText, type EngineParam, locale, localized, t } from './i18n';
 import type { PfbCatalog } from './pfbCatalog';
 import type { PfbCountry } from './pfbCountries';
-import type { PfbCredentials, PfbCredentialsWrite, PfbFeed, PfbForced, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks, PfbUser, PfbUserGroup } from './pfblockerng';
+import type { PfbCredentials, PfbCredentialsWrite, PfbFeed, PfbForced, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbPolicy, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks, PfbUser, PfbUserGroup } from './pfblockerng';
 import type {
   AcmeAccount,
   AcmeAccountWrite,
@@ -745,6 +745,22 @@ export class ApiClient {
 
   deletePfbUserGroup(id: string, version: string) {
     return this.request(`/api/v1/config/pfblockerng/userGroups/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }, true);
+  }
+
+  pfbPolicies() {
+    return this.request<OrderedList<PfbPolicy>>('/api/v1/config/pfblockerng/policies');
+  }
+
+  savePfbPolicy(policy: Omit<PfbPolicy, 'id'>, saved?: SavedObject<PfbPolicy>) {
+    return this.save('/api/v1/config/pfblockerng/policies', policy, saved);
+  }
+
+  deletePfbPolicy(id: string, version: string) {
+    return this.request(`/api/v1/config/pfblockerng/policies/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }, true);
+  }
+
+  orderPfbPolicies(ids: string[], version: string) {
+    return this.request('/api/v1/config/pfblockerng/policies/order', { method: 'PUT', headers: { 'If-Match': `"order.${version}"` }, body: JSON.stringify(ids) }, true);
   }
 
   pfbFeeds() {
