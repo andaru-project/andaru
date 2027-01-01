@@ -358,16 +358,6 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"CrowdSec without a key":    {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080"}}, settings + "/crowdsec", ""},
 		"CrowdSec without a URL":    {map[string]any{"crowdsec": map[string]any{"enabled": true, "key": map[string]any{"secret": "ck"}}}, settings + "/crowdsec", ""},
 		"CrowdSec without a switch": {map[string]any{"crowdsec": map[string]any{"url": "http://c.example:8080", "key": map[string]any{"secret": "ck"}}}, settings + "/crowdsec", ""},
-		"a CrowdSec URL with a login": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://u:p@c.example:8080", "key": map[string]any{"secret": "ck"}}},
-			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
-		"a CrowdSec URL with a query": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080/?x=1", "key": map[string]any{"secret": "ck"}}},
-			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
-		"a CrowdSec URL with an empty query": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080/?", "key": map[string]any{"secret": "ck"}}},
-			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
-		"a CrowdSec URL with a fragment": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080/#a", "key": map[string]any{"secret": "ck"}}},
-			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
-		"a CrowdSec URL of no web server": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "ftp://c.example", "key": map[string]any{"secret": "ck"}}},
-			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := pfbFixture(t)

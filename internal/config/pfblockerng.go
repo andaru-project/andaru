@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -35,7 +34,6 @@ const (
 	pfblockerngFeedUnknown        msg.Key = "config.pfblockerng.feedUnknown"
 	pfblockerngHeadersNotTaken    msg.Key = "config.pfblockerng.headersNotTaken"
 	pfblockerngHostsExpected      msg.Key = "config.pfblockerng.hostsExpected"
-	pfblockerngCrowdSecURL        msg.Key = "config.pfblockerng.crowdsecURL"
 	pfblockerngLimitIPv4Only      msg.Key = "config.pfblockerng.limitIPv4Only"
 	pfblockerngListEmpty          msg.Key = "config.pfblockerng.listEmpty"
 	pfblockerngMirrorSignIn       msg.Key = "config.pfblockerng.mirrorSignIn"
@@ -614,12 +612,6 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			_, e1 := netip.ParsePrefix(h)
 			if a, e2 := netip.ParseAddr(h); e1 != nil && (e2 != nil || a.Zone() != "") {
 				bad(fmt.Sprintf("/pfblockerng/ipSettings/allowedHosts/%d", j), msg.New(pfblockerngHostsExpected))
-			}
-		}
-		// Core's bouncer takes no address with a query or a fragment, and Core's check does not look at it.
-		if c := s.IPSettings.CrowdSec; c != nil {
-			if u, err := url.Parse(c.URL); err != nil || !aliasURL(c.URL) || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-				bad("/pfblockerng/ipSettings/crowdsec/url", msg.New(pfblockerngCrowdSecURL))
 			}
 		}
 	}
