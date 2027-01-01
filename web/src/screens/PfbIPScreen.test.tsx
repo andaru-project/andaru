@@ -1297,6 +1297,22 @@ describe('PfbIPScreen', () => {
     expect(bodies[1]).toEqual({ ...base, maxmind: { account: '42', licenseKey: {} }, ip2locationToken: {} });
   });
 
+  it('says that the token of a chosen source is missing, and what Core says of it', async () => {
+    let failures: unknown[] = [];
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: { ...base, countrySource: 'ipinfo', asnSource: 'ip2location' }, version: '4' },
+      '/api/v1/pfblockerng/status': () => jsonResponse(200, { ...status, failures }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'GeoIP' }));
+    expect(await screen.findByText(/^No IPinfo token is saved/)).toBeInTheDocument();
+    expect(screen.getByText(/^No IP2Location token is saved/)).toBeInTheDocument();
+    failures = [{ kind: 'shared', id: '', name: '', family: '', since: '2026-12-21T09:30:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.countryOldToken', params: { date: '2026-12-21', source: 'IPinfo' } } }];
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/^The country data has had no successful check since 2026-12-21, because no IPinfo token/)).toBeInTheDocument();
+    expect(screen.queryByText(/^No IPinfo token is saved/)).toBeNull();
+  });
+
   it('saves dMax and the countries that Max and dMax leave alone, and says what they lack without access', async () => {
     let body: Record<string, unknown> = {};
     routes({

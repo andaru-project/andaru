@@ -723,7 +723,7 @@ everything where they know it, and its documentation fits both. The look is Anda
   credentials and their fields. Each is `{"i18n": key}` with the texts beside the catalog, in the page's language where
   pfBlockerNG has it, and the page resolves them as an add-on's. Warnings stand out. The names of feeds are names, never translated. Andaru has no texts of its own about them.
 - **Countries** are chosen in a list's editor: a search, and the continents with their countries, each continent as a whole or
-  opened. A search shows the matches alone, below plain headings. IP › GeoIP holds only the access to the data. The table of lists says how many countries a list has. AS numbers are typed there one by one, and each feed, country and AS
+  opened. A search shows the matches alone, below plain headings. IP › GeoIP holds only the sources of the data and the access to them. The table of lists says how many countries a list has. AS numbers are typed there one by one, and each feed, country and AS
   number can be switched off without leaving the list.
 - **Entries and hits** show beside each list on IP › IPv4 and IPv6, and beside the combined lists. Both come with the
   rule counters (`GET /api/v1/status/rule-counters`, `sets`): the renderer writes each set's list, its ID or

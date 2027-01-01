@@ -635,18 +635,18 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		}
 		sets = append(sets, map[string]any{"id": s.setID(c.ID), "values": fields})
 	}
-	proxyURL, proxyUser, proxyPassword, ipinfo, ip2location, account, licenseKey := "", "", "", "", "", "", ""
+	proxyURL, proxyUser, proxyPassword, account, licenseKey := "", "", "", "", ""
 	if p := ip.Proxy; p != nil {
 		proxyURL, proxyUser = p.URL, p.Username
 		if p.Password != nil {
 			proxyPassword = value(p.Password.Secret)
 		}
 	}
-	if ip.IPinfoToken != nil {
-		ipinfo = value(ip.IPinfoToken.Secret)
-	}
-	if ip.IP2LocationToken != nil {
-		ip2location = value(ip.IP2LocationToken.Secret)
+	token := func(t *Secret) string {
+		if t == nil {
+			return ""
+		}
+		return value(t.Secret)
 	}
 	if m := ip.MaxMind; m != nil {
 		account, licenseKey = m.Account, value(m.LicenseKey.Secret)
@@ -701,7 +701,7 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		},
 		"maintenance": {"enabled": true, "scheduledWorkDisabled": false, "metricsExport": false, "clearIpCounters": "never", "clearDnsblCounters": "never"},
 		// The locale names countries in Core's own texts, which Andaru does not show.
-		"extras": {"countryProvider": ip.countries(), "asnProvider": ip.asns(), "ipinfoToken": ipinfo, "ip2locationToken": ip2location,
+		"extras": {"countryProvider": ip.countries(), "asnProvider": ip.asns(), "ipinfoToken": token(ip.IPinfoToken), "ip2locationToken": token(ip.IP2LocationToken),
 			"maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en", "top1mProvider": names.Top1MSource},
 		"hooks": {"rows": hooks},
 		// Core's default is to log each answer, which writes far too much to the disk (#841).

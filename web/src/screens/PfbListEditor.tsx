@@ -38,7 +38,6 @@ interface PfbListEditorProps {
   scripts: Array<SavedObject<PfbScript>>;
   credentials: Array<SavedObject<PfbCredentials>>;
   place: PfbPlace;
-  // Whether the settings hold the access to country data.
   missingAccess?: string; // the source of country data whose access is not saved
   onClose(): void;
   // A save met a list changed elsewhere: the page reads the lists again, so the list reopens as it is now.

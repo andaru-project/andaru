@@ -84,6 +84,8 @@ export function Linked({ text, to, href, onClick, place }: { text(place: string)
   const [before, after] = text(mark).split(mark);
   if (after === undefined) return before;
   // A place on the same page, such as a tab, is a button.
-  const anchor = href ? <Anchor href={href} target="_blank" rel="noopener noreferrer" fz="inherit">{place}</Anchor> : to ? <Anchor component={Link} to={to}>{place}</Anchor> : <Anchor component="button" type="button" fz="inherit" onClick={onClick}>{place}</Anchor>;
+  let anchor = <Anchor component="button" type="button" fz="inherit" onClick={onClick}>{place}</Anchor>;
+  if (to) anchor = <Anchor component={Link} to={to}>{place}</Anchor>;
+  if (href) anchor = <Anchor href={href} target="_blank" rel="noopener noreferrer" fz="inherit">{place}</Anchor>;
   return <>{before}{anchor}{after}</>;
 }

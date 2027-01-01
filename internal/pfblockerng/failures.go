@@ -2,6 +2,7 @@ package pfblockerng
 
 import (
 	"context"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -16,6 +17,8 @@ const (
 	failedArchive      msg.Key = "pfblockerng.failed.archive"
 	failedASNData      msg.Key = "pfblockerng.failed.asnData"
 	failedASNDownload  msg.Key = "pfblockerng.failed.asnDownload"
+	failedASNStatus    msg.Key = "pfblockerng.failed.asnStatus"
+	failedASNToken     msg.Key = "pfblockerng.failed.asnToken"
 	failedASNNone      msg.Key = "pfblockerng.failed.asnNoData"
 	failedCountryData  msg.Key = "pfblockerng.failed.countryData"
 	failedCountryEmpty msg.Key = "pfblockerng.failed.countryEmpty"
@@ -61,10 +64,12 @@ const (
 	failedWebPage      msg.Key = "pfblockerng.failed.webPage"
 )
 
-// Which source a failure's text names: Failed puts its name there, as the settings have it.
+// sourceOf stands in a failure's text for the source that the settings have, whose name Failed puts there.
+type sourceOf string
+
 const (
-	ofCountries = "countries"
-	ofASNs      = "asns"
+	ofCountries sourceOf = "countries"
+	ofASNs      sourceOf = "asns"
 )
 
 // failures are the texts of Core's codes of an Update's failures, but those that reason fills in. Every other code, which an
@@ -158,45 +163,65 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 	status, answered, _ := number("status")
 	answered = answered && status >= 100 && status <= 999
 	refused := answered && (status == 401 || status == 403) // a source's answer to a wrong key or token
+	named, _ := params["provider"].(string)
+	provider := Source(named)
 	switch code {
 	case "country_data_old":
 		// Its reason is the code of the failure that keeps it old, with that one's params.
 		why, _ := params["reason"].(string)
 		date := time.Unix(since, 0).UTC().Format(time.DateOnly)
+		var source any = ofCountries
+		if name, ok := sourceNames[provider]; ok {
+			source = name
+		}
 		switch {
 		case why == "token_missing":
-			return msg.New(failedCountryToken).With(map[string]any{"date": date, "source": ofCountries})
+			return msg.New(failedCountryToken).With(map[string]any{"date": date, "source": source})
 		case why == "country_conversion_failed":
 			return msg.New(failedCountryLists).With(map[string]any{"date": date})
 		case why != "http_status" || !answered:
 			return msg.New(failedCountryOld).With(map[string]any{"date": date})
 		case refused:
-			return msg.New(failedCountryDeny).With(map[string]any{"date": date, "source": ofCountries})
+			return msg.New(failedCountryDeny).With(map[string]any{"date": date, "source": source})
 		default:
-			return msg.New(failedCountryAging).With(map[string]any{"date": date, "status": status, "source": ofCountries})
+			return msg.New(failedCountryAging).With(map[string]any{"date": date, "status": status, "source": source})
 		}
 	case "country_database_missing":
 		return msg.New(failedCountryGone).With(map[string]any{"source": ofCountries})
 	case "country_set_empty": // of the source that the lists were made of, which the settings may have left since
-		provider, _ := params["provider"].(string)
-		if name, ok := sourceNames[Source(provider)]; ok {
+		if name, ok := sourceNames[provider]; ok {
 			return msg.New(failedCountryEmpty).With(map[string]any{"source": name})
 		}
 	case "country_lookup_failed": // the database is there and cannot be opened
 		return msg.New(failedCountryOpen)
 	}
-	if resource == "geoip" || strings.HasPrefix(resource, "extra/geoip/") {
+	if file, ok := strings.CutPrefix(resource, "extra/geoip/"); ok || resource == "geoip" {
+		// The file says whose it is: until the next Update the settings may have another source than the one that failed.
+		source := sourceNames[SourceMaxMind]
+		switch file {
+		case "ipinfo_lite.mmdb":
+			source = sourceNames[SourceIPinfo]
+		case "ip2location_lite.mmdb":
+			source = sourceNames[SourceIP2Location]
+		}
 		switch {
 		case code != "http_status" || !answered:
 			return msg.New(failedCountryData)
 		case refused:
-			return msg.New(failedCountryKey).With(map[string]any{"source": ofCountries})
+			return msg.New(failedCountryKey).With(map[string]any{"source": source})
 		default:
-			return msg.New(failedCountryState).With(map[string]any{"status": status, "source": ofCountries})
+			return msg.New(failedCountryState).With(map[string]any{"status": status, "source": source})
 		}
 	}
-	if strings.HasPrefix(resource, "extra/asn/") {
-		return msg.New(failedASNDownload).With(map[string]any{"source": ofASNs})
+	if strings.HasPrefix(resource, "extra/asn/") { // the file is the same for each source, so the texts name none
+		switch {
+		case code != "http_status" || !answered:
+			return msg.New(failedASNDownload)
+		case refused:
+			return msg.New(failedASNToken)
+		default:
+			return msg.New(failedASNStatus).With(map[string]any{"status": status})
+		}
 	}
 	switch code {
 	case "http_status":
@@ -319,11 +344,8 @@ func (s *IPSettings) named(m *msg.Error) *msg.Error {
 
 // with is m with one parameter more, or another value of it.
 func with(m *msg.Error, name string, value any) *msg.Error {
-	params := map[string]any{name: value}
-	for k, v := range m.Params {
-		if k != name {
-			params[k] = v
-		}
-	}
+	params := map[string]any{}
+	maps.Copy(params, m.Params)
+	params[name] = value
 	return m.With(params)
 }

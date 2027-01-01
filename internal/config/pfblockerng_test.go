@@ -820,6 +820,18 @@ func TestPfBlockerNGMaxMind(t *testing.T) {
 	if s.Config.PfBlockerNG.IPSettings.MaxMind != nil || s.Secrets.Scopes["core"]["mk"].Value != "" {
 		t.Fatal("the key outlives the account")
 	}
+	// So are the tokens of the other sources.
+	token := func(name string) map[string]any {
+		return map[string]any{"secret": name, "set": "hunter-" + name, "expectedVersion": "0"}
+	}
+	mustRun(t, &s, `{"operations":[`+settings(map[string]any{"countrySource": "ip2location", "ipinfoToken": token("it"), "ip2locationToken": token("lt")})+`]}`)
+	if snap, err = publicSnapshot(s); err != nil || bytes.Contains(snap.Value, []byte("hunter")) || !bytes.Contains(snap.Value, []byte(`"ip2locationToken":{"secret":"lt","isSet":true`)) ||
+		s.Secrets.Scopes["core"]["it"].Value != "hunter-it" || s.Secrets.Scopes["core"]["lt"].Value != "hunter-lt" {
+		t.Fatalf("tokens: %s %v", snap.Value, err)
+	}
+	if _, err = run(t, &s, `{"operations":[`+settings(map[string]any{"countrySource": "other"})+`]}`); !strings.Contains(faultText(err), "/countrySource") {
+		t.Fatalf("unknown source: %s", faultText(err))
+	}
 	if _, err = run(t, &s, `{"operations":[`+settings(key("a\nb"))+`]}`); !strings.Contains(faultText(err), "/maxmind/licenseKey") {
 		t.Fatalf("control character: %s", faultText(err))
 	}

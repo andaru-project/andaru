@@ -1135,9 +1135,9 @@ func TestRealCore(t *testing.T) {
 	}
 }
 
-// updatedCore is a Core with s in force and countries as its data of countries (the networks of each, by code), once an Update of it
+// updatedCore is a Core with s in force and the files geoip, by their names, as its data of countries, once an Update of it
 // has ended.
-func updatedCore(t *testing.T, program string, s *Settings, countries map[string]string) Client {
+func updatedCore(t *testing.T, program string, s *Settings, geoip map[string]string) Client {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute) // Core looks domain names up for one at most
 	defer cancel()
@@ -1148,8 +1148,8 @@ func updatedCore(t *testing.T, program string, s *Settings, countries map[string
 	}
 	content, _ := s.File(secrets, DNSForward)
 	write := map[string]string{"settings": content}
-	for code, networks := range countries {
-		write["geoip/cc/"+code+"_v4.txt"] = networks
+	for name, text := range geoip {
+		write["geoip/"+name] = text
 	}
 	for name, text := range write {
 		if err := os.WriteFile(file(name), []byte(text), 0o600); err != nil {
@@ -1246,7 +1246,7 @@ func TestRealCoreExempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core := updatedCore(t, program, s, map[string]string{"BR": "198.51.100.0/24\n203.0.113.0/24\n", "DE": "203.0.113.128/25\n"})
+	core := updatedCore(t, program, s, map[string]string{"cc/BR_v4.txt": "198.51.100.0/24\n203.0.113.0/24\n", "cc/DE_v4.txt": "203.0.113.128/25\n"})
 	if text, err := core.Metrics(t.Context()); err != nil || !strings.Contains(string(text), "\npfblockerng_metrics_source_up{") {
 		t.Errorf("metrics: %q %v", text, err)
 	}
@@ -1297,7 +1297,9 @@ func TestRealCoreSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core := updatedCore(t, program, s, map[string]string{"BR": "198.51.100.0/24\n"})
+	core := updatedCore(t, program, s, map[string]string{"cc/BR_v4.txt": "198.51.100.0/24\n",
+		// The rest of what an Update with MaxMind's data leaves, without which Core asks any source.
+		"cc/.geoip_isos": "BR\n", "cc/Top_Spammers_v4.info": "BR\n", "cc/.geoip_locale": "en"})
 	mu.Lock()
 	if want := map[string]bool{"CONNECT ipinfo.io:443": true, "CONNECT www.ip2location.com:443": true}; !maps.Equal(asked, want) {
 		t.Errorf("asked %v, not %v", asked, want)
@@ -1314,7 +1316,7 @@ func TestRealCoreSources(t *testing.T) {
 	for _, f := range s.Failed(failures) {
 		got[f.Reason.Key] = f.Reason.Params["source"]
 	}
-	if want := map[msg.Key]any{failedCountryData: nil, failedASNDownload: "IP2Location", failedASNData: "IP2Location"}; !maps.Equal(got, want) {
+	if want := map[msg.Key]any{failedCountryData: nil, failedASNDownload: nil, failedASNData: "IP2Location"}; !maps.Equal(got, want) {
 		t.Errorf("failed: %v, of %+v", got, failures)
 	}
 }

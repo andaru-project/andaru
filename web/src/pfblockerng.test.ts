@@ -53,8 +53,8 @@ describe('pfblockerng', () => {
     expect(missingCountryAccess({ ...settings, countrySource: 'ip2location' })).toBe('IP2Location');
     expect(missingCountryAccess({ countrySource: 'ip2location', ip2locationToken: stored })).toBeUndefined();
     expect(missingCountryAccess({ countrySource: 'ipinfo', ipinfoToken: { ...stored, isSet: false } })).toBe('IPinfo');
-    const refused = settingsErrors(refusal('/pfblockerng/ipSettings/maxmind/licenseKey', '/pfblockerng/ipSettings/reputation/dMaxLimit', '/pfblockerng/ipSettings/reputation/excludedCountries/0'));
-    expect([...refused.keys()]).toEqual(['maxmind/licenseKey', 'reputation/dMaxLimit', 'reputation/excludedCountries']);
+    const refused = settingsErrors(refusal('/pfblockerng/ipSettings/countrySource', '/pfblockerng/ipSettings/asnSource', '/pfblockerng/ipSettings/ip2locationToken', '/pfblockerng/ipSettings/maxmind/licenseKey', '/pfblockerng/ipSettings/reputation/dMaxLimit', '/pfblockerng/ipSettings/reputation/excludedCountries/0'));
+    expect([...refused.keys()]).toEqual(['countrySource', 'asnSource', 'ip2locationToken', 'maxmind/licenseKey', 'reputation/dMaxLimit', 'reputation/excludedCountries']);
   });
 
   it('knows a failure of the country data from those of lists and feeds', () => {

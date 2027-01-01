@@ -476,7 +476,11 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, on
   // Without an access Core counts a daily check that asked nothing, and an old failure is not one of this access.
   const access = missingCountryAccess(saved) === undefined;
   const checkedAt = access ? status?.countriesCheckedAt : undefined;
-  const failed = access ? countryDataFailure(status) : undefined;
+  const failure = countryDataFailure(status);
+  const failed = access || failure?.reason?.key === 'pfblockerng.failed.countryOldToken' ? failure : undefined;
+  // A source that was chosen, with its token still to come.
+  const noToken = (source?: PfbSource) => source && source !== 'maxmind' && !saved?.[`${source}Token`]?.isSet
+    && <Alert color="yellow" role="status">{t('pfb.geoip.noToken', { source: sourceName[source] })}</Alert>;
   const account = draft.account.trim();
   const licenseKey = tokenPayload(draft.maxmind, 'pfb_maxmind');
   // Both or neither: MaxMind takes no account without a key, nor the other way round.
@@ -517,6 +521,7 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, on
             </Radio.Group>
             <Text size="sm" c="dimmed">{t('pfb.geoip.when')}</Text>
             {failed && <Alert color="orange" role="status" title={failed.since ? t('pfb.geoip.failed', { time: formatTimestamp(failed.since, timeZone) }) : undefined}>{engineText(failed.reason!)}</Alert>}
+            {!failed && noToken(saved?.countrySource)}
             {checkedAt && <Text size="sm" className="tabular">{t('pfb.geoip.checked', { time: formatTimestamp(checkedAt, timeZone) })}</Text>}
           </Stack>
         </Paper>
@@ -530,6 +535,7 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, on
               </Stack>
             </Radio.Group>
             <Text size="sm" c="dimmed">{t('pfb.geoip.asn.when')}</Text>
+            {noToken(saved?.asnSource)}
           </Stack>
         </Paper>
         {accesses.map((s) => (
