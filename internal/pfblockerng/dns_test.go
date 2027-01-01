@@ -150,6 +150,7 @@ func TestDNSPaths(t *testing.T) {
 		"feeds/dnsbl.groups[0].entries[2].action": p + "/dnsLists/0/entries/2/action",
 		"feeds/dnsbl.feeds[1].text":               p + "/dnsFeeds/1/text",
 		"feeds/dnsbl.feeds[1].content":            p + "/dnsFeeds/1/content",
+		"feeds/dnsbl.feeds[1].mirrors[2].url":     p + "/dnsFeeds/1/mirrors/2",
 		"feeds/dnsbl.feeds[6].text":               p,
 		"feeds/dnsbl.groups[3].name":              p,
 	} {

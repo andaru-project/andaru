@@ -145,6 +145,7 @@ type Feed struct {
 	Update               *Update  `json:"update"` // nil is never
 	DownloadFrom         string   `json:"downloadFrom"`
 	Source               string   `json:"source"`
+	Mirrors              []string `json:"mirrors"` // tried in order when Source fails
 	Format               string   `json:"format"`
 	Credential           string   `json:"credential"`
 	UserField            string   `json:"userField"`
@@ -838,7 +839,7 @@ func (s *Settings) feed(f Feed, value func(string) string) map[string]any {
 	}
 	out := slot.fields()
 	maps.Copy(out, map[string]any{"skipCertificateCheck": f.SkipCertificateCheck, "allowOldTls": f.AllowOldTLS, "id": f.ID, "catalogFeed": f.CatalogFeed, "name": f.Name, "state": cmp.Or(f.State, feedEnabled), "typed": f.Kind == "custom", "text": f.Text,
-		"format": cmp.Or(f.Format, "auto"), "url": f.Source, "credentials": "", "credential": s.setID(f.Credential), "basicUser": f.UserField, "basicPassword": f.PasswordField,
+		"format": cmp.Or(f.Format, "auto"), "url": f.Source, "mirrors": items("url", f.Mirrors), "credentials": "", "credential": s.setID(f.Credential), "basicUser": f.UserField, "basicPassword": f.PasswordField,
 		"headers": headers, "preScript": s.script(f.Script), "postScript": "", "updateFrequency": every[update.Every], "ownTime": update.At != nil,
 		"bindAddress": f.DownloadFrom, "bindAddressV6": ""})
 	if f.Family == familyDNS {

@@ -36,6 +36,7 @@ const (
 
 	basicAndAuthorization msg.Key = "pfblockerng.check.basicAndAuthorization"
 	characters            msg.Key = "pfblockerng.check.characters"
+	credentialsInMirror   msg.Key = "pfblockerng.check.credentialsInMirror"
 	credentialsInSource   msg.Key = "pfblockerng.check.credentialsInSource"
 	fieldInHost           msg.Key = "pfblockerng.check.fieldInHost"
 	headerName            msg.Key = "pfblockerng.check.headerName"
@@ -232,6 +233,8 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		switch {
 		case strings.HasSuffix(path, "/maxmind/licenseKey"):
 			m = msg.New(licenseKey)
+		case e.Code == "credentials_in_url" && strings.Contains(path, "/mirrors/"): // no set of credentials goes with a mirror
+			m = msg.New(credentialsInMirror)
 		case e.Code == "reserved_value" && strings.HasSuffix(path, "/name"):
 			m = msg.New(nameReserved)
 		case e.Code == "invalid_header_value" && named:
@@ -534,8 +537,8 @@ var (
 	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "entries": "/entries", "cidrLimit": "/cidrLimit",
 		"statesRemoval": "/killStates"}
 	entryFields  = map[string]string{"kind": "/kind", "ref": "/ref", "enabled": "/enabled", "action": "/action"}
-	headerFields = map[string]string{"name": "/name", "value": "/value"}
-	feedFields   = map[string]string{"catalogFeed": "/catalogFeed", "name": "/name", "state": "/state", "skipCertificateCheck": "/skipCertificateCheck", "allowOldTls": "/allowOldTls", "text": "/text", "content": "/content", "format": "/format", "url": "/source",
+	headerFields = map[string]string{"name": "/name", "value": "/value"} // a mirror's url is the item itself
+	feedFields   = map[string]string{"catalogFeed": "/catalogFeed", "name": "/name", "state": "/state", "skipCertificateCheck": "/skipCertificateCheck", "allowOldTls": "/allowOldTls", "text": "/text", "content": "/content", "format": "/format", "url": "/source", "mirrors": "/mirrors",
 		"credentials": "/credential", "credential": "/credential", "basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers", "preScript": "/script",
 		"updateFrequency": "/update/every", "weekday": "/update/at/weekday", "hour": "/update/at/hour", "minute": "/update/at/minute", "bindAddress": "/downloadFrom"}
 	settingsFields = map[string]string{

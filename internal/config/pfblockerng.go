@@ -38,6 +38,8 @@ const (
 	pfblockerngCrowdSecURL        msg.Key = "config.pfblockerng.crowdsecURL"
 	pfblockerngLimitIPv4Only      msg.Key = "config.pfblockerng.limitIPv4Only"
 	pfblockerngListEmpty          msg.Key = "config.pfblockerng.listEmpty"
+	pfblockerngMirrorSignIn       msg.Key = "config.pfblockerng.mirrorSignIn"
+	pfblockerngMirrorTwice        msg.Key = "config.pfblockerng.mirrorTwice"
 	pfblockerngPlaceholder        msg.Key = "config.pfblockerng.placeholderNotTaken"
 	pfblockerngScriptKind         msg.Key = "config.pfblockerng.scriptKind"
 	pfblockerngScriptReserved     msg.Key = "config.pfblockerng.scriptReserved"
@@ -164,7 +166,9 @@ type pfbFeed struct {
 	// DownloadFrom is the box's address that downloads leave from.
 	DownloadFrom string `json:"downloadFrom,omitempty"`
 	Source       string `json:"source,omitempty"`
-	Format       string `json:"format,omitempty"`
+	// Mirrors are addresses that are tried in order when Source fails. They do not go with Credential.
+	Mirrors []string `json:"mirrors,omitempty"`
+	Format  string   `json:"format,omitempty"`
 	// Credential names a set of credentials. UserField and PasswordField are its fields that the download signs in with, and
 	// {field} in Source or a header's value stands for one.
 	Credential    string      `json:"credential,omitempty"`
@@ -615,6 +619,14 @@ func validatePfbFeed(p string, f *pfbFeed, prefix string, scripts map[string]str
 	}
 	if f.AllowOldTLS && f.Credential != "" {
 		bad(p+"/allowOldTls", msg.New(pfblockerngCredentialNeedsTLS))
+	}
+	if len(f.Mirrors) > 0 && f.Credential != "" {
+		bad(p+"/mirrors", msg.New(pfblockerngMirrorSignIn))
+	}
+	for i, mirror := range f.Mirrors {
+		if mirror == f.Source || slices.Contains(f.Mirrors[:i], mirror) {
+			bad(fmt.Sprintf("%s/mirrors/%d", p, i), msg.New(pfblockerngMirrorTwice))
+		}
 	}
 	switch own := strings.HasSuffix(f.Script, ".star"); { // a file name is that of one of pfBlockerNG's own, for Core's check
 	case own && scripts[f.Script] != "":

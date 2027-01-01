@@ -81,6 +81,7 @@
             "hour": 4,
             "id": "00000000-0000-4000-8000-000000000001",
             "minute": 45,
+            "mirrors": [],
             "name": "basic",
             "ownTime": true,
             "postScript": "",
@@ -112,6 +113,7 @@
             "hour": 0,
             "id": "00000000-0000-4000-8000-000000000003",
             "minute": 0,
+            "mirrors": [],
             "name": "header",
             "ownTime": false,
             "postScript": "",
@@ -138,6 +140,7 @@
             "hour": 0,
             "id": "00000000-0000-4000-8000-000000000004",
             "minute": 0,
+            "mirrors": [],
             "name": "ftp",
             "ownTime": false,
             "postScript": "",
@@ -164,6 +167,14 @@
             "hour": 0,
             "id": "00000000-0000-4000-8000-000000000005",
             "minute": 0,
+            "mirrors": [
+              {
+                "url": "rsync://m.example/a"
+              },
+              {
+                "url": "rsync://n.example/a"
+              }
+            ],
             "name": "sync",
             "ownTime": false,
             "postScript": "",
@@ -190,6 +201,7 @@
             "hour": 0,
             "id": "00000000-0000-4000-8000-000000000006",
             "minute": 0,
+            "mirrors": [],
             "name": "typed",
             "ownTime": false,
             "postScript": "",
@@ -314,6 +326,7 @@
             "hour": 0,
             "id": "00000000-0000-4000-8000-000000000002",
             "minute": 0,
+            "mirrors": [],
             "name": "names",
             "ownTime": false,
             "postScript": "",
@@ -493,5 +506,5 @@
       }
     }
   },
-  "revision": 4479841806591532
+  "revision": 1869456879306663
 }

@@ -96,6 +96,8 @@ type CatalogFeed struct {
 	Languages         []string `json:"languages,omitempty"`     // none for no language in particular
 
 	Source string `json:"source"`
+	// Mirrors are tried in order when Source fails.
+	Mirrors []string `json:"mirrors,omitempty"`
 	// Script is the file name of a script pfBlockerNG ships, which the feed needs to be read.
 	Script string `json:"script,omitempty"`
 	// Credential names one of the catalog's Credentials; the fields sign in, or are {field} in Source or a header.
@@ -163,6 +165,7 @@ type rawFeed struct {
 	Feed       string
 	Website    string
 	URL        string
+	Mirrors    []string
 	Header     string
 	Script     string
 	Credential string
@@ -346,7 +349,7 @@ func catalogFeed(f rawFeed, cron string, permit bool) CatalogFeed {
 		Discontinued: f.Status == discontinued, Experimental: f.Status == experimental, Every: updateEvery(cron, f.UpdateFrequency), Website: link(f.Website), IncludedIn: f.IncludedIn,
 		Method: known(f.Method), FirstPublished: known(f.FirstPublished), FirstPublishedURL: link(f.FirstPublishedURL), UpdateFrequency: known(f.UpdateFrequency),
 		License: known(f.License), LicenseURL: link(f.LicenseURL), CommercialUse: known(f.CommercialUse), Languages: f.Languages,
-		Source: f.URL, Script: f.Script, Credential: f.Credential,
+		Source: f.URL, Mirrors: f.Mirrors, Script: f.Script, Credential: f.Credential,
 	}
 	for _, i := range f.Info {
 		out.Info = append(out.Info, catalogInfo{catalogText{i.I18n}, i.Warning})
