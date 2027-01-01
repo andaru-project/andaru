@@ -2,12 +2,12 @@ name: Release
 
 # A pushed tag builds Andaru's image for both architectures, signs it with the image-release environment's cosign key,
 # builds the ISOs from it, and only once the install gate passes gives it its version tag, next, and stable for a release.
-# An installed box tracks its channel's moving tag: stable for a release's ISO, next for a prerelease's, which every
-# prerelease and release moves. Tags: v1.2.3, v1.2.3-a.N, -b.N or -rc.N (a prerelease).
+# An installed box tracks its channel's moving tag: stable for a release's ISO, next for a prerelease's, which
+# prereleases and releases move. Tags: v1.2.3, v1.2.3-a.N, -b.N or -rc.N (a prerelease).
 # Standalone Netplane's image and its Home Assistant add-on's go the same way, tagged with the version (and latest, for
 # a release); Netplane's binaries, with their licenses, go into the release beside the ISOs. None of these tags
 # moves and no release is published before the gate; a build that fails it does have signatures and attestations, under
-# its digest.
+# its digest. A tag that moves never goes back to an older version.
 on:
   push:
     tags: ['v*']
@@ -33,8 +33,6 @@ jobs:
     outputs:
       version: ${{ steps.map.outputs.version }}
       prerelease: ${{ steps.map.outputs.prerelease }}
-      base: ${{ steps.base.outputs.base }}
-      pfblockerng: ${{ steps.pfblockerng.outputs.commit }}
       gate: ${{ steps.gate.outputs.gate }}
       previous: ${{ steps.gate.outputs.previous }}
     steps:
@@ -42,15 +40,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # All of main's history, for the ancestry check.
+          # All branches with their history, for the check that the commit is on its release branch.
           fetch-depth: 0
-
-      - name: Refuse a tag outside main
-        run: |
-          # Every box runs a release as its operating system, so only a commit already on main may become one.
-          # HEAD is the tag's commit, also for an annotated tag.
-          git merge-base --is-ancestor HEAD origin/main ||
-            { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
 
       - name: Map the tag
         id: map
@@ -70,32 +61,16 @@ jobs:
             echo "prerelease=$prerelease"
           } >>"$GITHUB_OUTPUT"
 
-      - name: Pin the base
-        id: base
-        # bash -e -o pipefail: a failed lookup must not hash empty output into a digest.
-        shell: bash
+      - name: Refuse a commit outside the release branch, or without its pins
         env:
-          # A digest pin for the base, set as a repository variable when a Fedora CoreOS release must be avoided.
-          FCOS_BASE: ${{ vars.FCOS_BASE }}
+          VERSION: ${{ steps.map.outputs.version }}
+          PRERELEASE: ${{ steps.map.outputs.prerelease }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          # One digest for both architectures: stable may move between the two builds.
-          if [ -z "$FCOS_BASE" ]; then
-            FCOS_BASE="quay.io/fedora/fedora-coreos@$(skopeo inspect --raw docker://quay.io/fedora/fedora-coreos:stable | sha256sum | cut -d' ' -f1 | sed 's/^/sha256:/')"
-          fi
-          echo "base=$FCOS_BASE" >>"$GITHUB_OUTPUT"
-
-      - name: Choose pfBlockerNG's commit
-        id: pfblockerng
-        # bash -e -o pipefail: a failed lookup must not give an empty commit.
-        shell: bash
-        run: |
-          set -eu
-          # One commit for both architectures: devel may move between the two builds.
-          # Andaru's first release has to pin a commit here, in place of the newest of devel.
-          commit=$(git ls-remote --exit-code https://github.com/pfBlockerNG/pfBlockerNG.git refs/heads/devel | cut -f1)
-          echo "pfBlockerNG $commit" >>"$GITHUB_STEP_SUMMARY"
-          echo "commit=$commit" >>"$GITHUB_OUTPUT"
+          # On its own line, so that a refusal fails the workflow. The build takes the pins from image/Containerfile, too.
+          pins=$(sh scripts/ci/release-check.sh "$VERSION" "$PRERELEASE")
+          echo "$pins" >>"$GITHUB_STEP_SUMMARY"
 
       - name: Decide on the install gate
         id: gate
@@ -142,12 +117,9 @@ jobs:
       - name: Build and check
         env:
           VERSION: ${{ needs.version.outputs.version }}
-          BASE: ${{ needs.version.outputs.base }}
-          PFBLOCKERNG: ${{ needs.version.outputs.pfblockerng }}
         run: |
           set -eu
-          podman build -f image/Containerfile --build-arg VERSION="$VERSION" --build-arg BASE_IMAGE="$BASE" \
-            --build-arg PFBLOCKERNG_COMMIT="$PFBLOCKERNG" -t andaru:build .
+          podman build -f image/Containerfile --build-arg VERSION="$VERSION" -t andaru:build .
           sh scripts/ci/rechunk.sh andaru:build
           sh scripts/ci/image-smoke.sh andaru:build "$VERSION"
 
@@ -310,6 +282,11 @@ jobs:
       contents: read
       packages: write
     steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Tag
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -329,14 +306,20 @@ jobs:
             done
             echo "$source: $*" >>"$GITHUB_STEP_SUMMARY"
           }
-          stable='' latest=''
-          [ "$PRERELEASE" = true ] || stable=stable latest=latest
+          # Each lookup on its own line, so that a failure stops the job before any tag.
+          netplane='' netplane_ha='' stable=''
+          if [ "$PRERELEASE" = false ]; then
+            stable=stable
+            netplane=$(sh scripts/ci/moving-tags.sh "$NETPLANE_IMAGE" "$VERSION" latest)
+            netplane_ha=$(sh scripts/ci/moving-tags.sh "$NETPLANE_HA_IMAGE" "$VERSION" latest)
+          fi
           # Andaru's last: a failure before it moves no tag that boxes follow. Home Assistant pulls the add-on's version.
-          # shellcheck disable=SC2086 # no argument for a prerelease
+          # shellcheck disable=SC2086 # one argument per tag, and none for a tag that stays
           {
-            tag "$NETPLANE_IMAGE" "$NETPLANE_DIGEST" "$VERSION" $latest
-            tag "$NETPLANE_HA_IMAGE" "$NETPLANE_HA_DIGEST" "$VERSION" $latest
-            tag "$IMAGE" "$DIGEST" "$VERSION" next $stable
+            andaru=$(sh scripts/ci/moving-tags.sh "$IMAGE" "$VERSION" next $stable)
+            tag "$NETPLANE_IMAGE" "$NETPLANE_DIGEST" "$VERSION" $netplane
+            tag "$NETPLANE_HA_IMAGE" "$NETPLANE_HA_DIGEST" "$VERSION" $netplane_ha
+            tag "$IMAGE" "$DIGEST" "$VERSION" $andaru
           }
 
   # Quay mirrors the signed image, which pulls faster from there (image/signing/andaru-mirror.conf). Boxes resolve
@@ -364,11 +347,15 @@ jobs:
         run: |
           set -eu
           printf '%s\n' "$QUAY_TOKEN" | skopeo login quay.io -u "$QUAY_USERNAME" --password-stdin
-          tags="$VERSION next"
-          [ "$PRERELEASE" = true ] || tags="$tags stable"
+          stable=''
+          [ "$PRERELEASE" = true ] || stable=stable
+          # By what Quay's tags name: this job may run again after a newer release.
           # shellcheck disable=SC2086 # one argument per tag
-          sh scripts/ci/mirror-image.sh "$IMAGE" quay.io/andaru-project/andaru "$DIGEST" $tags
-          echo "quay.io/andaru-project/andaru@$DIGEST: $tags" >>"$GITHUB_STEP_SUMMARY"
+          {
+            tags=$(sh scripts/ci/moving-tags.sh quay.io/andaru-project/andaru "$VERSION" next $stable)
+            sh scripts/ci/mirror-image.sh "$IMAGE" quay.io/andaru-project/andaru "$DIGEST" "$VERSION" $tags
+            echo "quay.io/andaru-project/andaru@$DIGEST: $VERSION" $tags >>"$GITHUB_STEP_SUMMARY"
+          }
 
   netplane-image:
     needs: version
@@ -797,4 +784,12 @@ jobs:
           files=$(cut -d' ' -f3- SHA256SUMS)
           # shellcheck disable=SC2086 # one argument per file
           gh release upload "$TAG" --clobber $files SHA256SUMS SHA256SUMS.cosign.bundle
-          gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE" --notes "$notes" # the draft may be an older attempt's
+          # GitHub shows one release as the latest, which a fix of an older line must not replace.
+          latest=false
+          if [ "$PRERELEASE" = false ]; then
+            released=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName -q '.[].tagName | ltrimstr("v")')
+            # shellcheck disable=SC2086 # one argument per version
+            newest=$(sh "$GITHUB_WORKSPACE/scripts/ci/newest.sh" "$VERSION" $released)
+            [ "$newest" != "$VERSION" ] || latest=true
+          fi
+          gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE" --latest="$latest" --notes "$notes" # the draft may be an older attempt's
