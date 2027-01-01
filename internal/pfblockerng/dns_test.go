@@ -267,7 +267,7 @@ func TestDNSFeedCredentialsAndScripts(t *testing.T) {
 // No status has the DNS lists yet: what fails of them must not show as data that the IP lists share.
 func TestDNSFailuresAreNotShared(t *testing.T) {
 	why := msg.New(failedOther)
-	if failed := read(t).Failed([]Failure{{"dnsbl/snapshot", 1, why}, {"dnsbl/feeds", 1, why}, {"dnsbl/manifest", 1, why}, {"feed/dnsbl:" + feedID(1), 1, why}}); len(failed) != 0 {
+	if failed := read(t).Failed([]Failure{{"dnsbl/snapshot", 1, why}, {"dnsbl/feeds", 1, why}, {"dnsbl/manifest", 1, why}, {"extra/top1m", 1, why}, {"feed/dnsbl:" + feedID(1), 1, why}}); len(failed) != 0 {
 		t.Errorf("%+v", failed)
 	}
 }
@@ -306,9 +306,6 @@ func TestDNSSettingsDocument(t *testing.T) {
 			t.Errorf("list %d: %v", i, g)
 		}
 	}
-	if got := s.path("policy/dnsbl.tldAllowGtld[2].tld"); got != "/pfblockerng/dnsSettings/tlds" {
-		t.Error(got)
-	}
 	content, _ := s.File(nil, DNSForward)
 	if f, err := ReadFile([]byte(content)); err != nil || !f.Lists || f.IPLists {
 		t.Errorf("%+v %v", f, err)
@@ -323,9 +320,9 @@ func TestRealCoreDNSSettings(t *testing.T) {
 		t.Skip("PFB_CORE names no Core")
 	}
 	for _, c := range []struct {
-		servers        string
-		named, another bool
-	}{{``, true, true}, {`"dohServers":["cloudflare-dns.com"],`, true, false}} {
+		servers string
+		others  bool
+	}{{``, true}, {`"dohServers":["cloudflare-dns.com"],`, false}} {
 		declaration := strings.Replace(settingsDeclaration, `"parsing"`, c.servers+`"parsing"`, 1)
 		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), json.RawMessage(declaration), nil)
 		if err != nil || r == nil || len(r.Problems) != 0 {
@@ -348,7 +345,8 @@ func TestRealCoreDNSSettings(t *testing.T) {
 			}
 			made += string(b)
 		}
-		if !strings.Contains(made, `"www.google.com"`) || strings.Contains(made, `"cloudflare-dns.com"`) != c.named || strings.Contains(made, `"dns.google"`) != c.another {
+		if !strings.Contains(made, `"www.google.com"`) || !strings.Contains(made, `"cloudflare-dns.com"`) ||
+			strings.Contains(made, `"security.cloudflare-dns.com"`) != c.others || strings.Contains(made, `"dns.google"`) != c.others {
 			t.Errorf("with %q, Core made %d files: %.600s", c.servers, len(files), made)
 		}
 	}

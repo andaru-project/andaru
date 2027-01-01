@@ -641,10 +641,14 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		slices.Sort(tlds)
 		tlds = slices.Compact(tlds)
 	}
-	// Core blocks the servers of its own list whose line has one of these texts: a dot is in each.
-	doh := names.DoHServers
-	if len(doh) == 0 {
-		doh = []string{"."}
+	// Core blocks the servers of its own list whose line has one of these texts: a dot is in each, and a name with its
+	// quotes is that server alone.
+	doh := []string{"."}
+	if len(names.DoHServers) > 0 {
+		doh = nil
+		for _, server := range names.DoHServers {
+			doh = append(doh, `"`+server+`"`)
+		}
 	}
 	return map[string]map[string]any{
 		"feeds/ipv4":  {"feeds": feeds["ipv4"], "groups": groups["ipv4"]},

@@ -110,7 +110,7 @@ requests with `http` and cannot start programs. No other kind is accepted. Andar
 only place that says when, as it is in Core's own check. The hooks are a list with an order, as the IP lists are, and
 those of a point in time run one after another in it.
 
-- **They run only while a list is on.** Without one the settings file, if there is one for DNS, names no hook and has no Update.
+- **They run only while a list, or a DNS setting that blocks by itself, is on.** Without one the settings file, if there is one for DNS, names no hook and has no Update.
   `pre` hooks run only when an Update builds something, `post` hooks only after an apply that succeeded: a `post` hook is
   no alarm for a failed Update, and an Update can still fail after it.
 - **A save and the preflight load each hook** with Core's own interpreter, as they load list scripts, and look for its
@@ -365,6 +365,9 @@ names. Core takes `noAaaa` only for a Custom List of domains or TLDs, and only w
   revision, so that an Update follows. How pfB-DNS asks changes nothing of the lists, nor the revision.
 - **No block is logged,** as no answer is: `logBlocks` is stated `false` for all lists and for each, where Core's default is
   on. The DNS log waits for [#841](https://github.com/andaru-project/andaru/issues/841).
+- **What fails of a DNS feed or of TOP1M is not shown yet:** the status and the notifications have the IP lists alone. This comes with the
+  status of the DNS lists, later in slice 9.
+
 **The DNS settings** (`pfblockerng.dnsSettings`, one object, without a page yet) are those of pfSense's tabs DNSBL and DNSBL
 SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. Left out, they are those of a fresh install there:
 
@@ -386,11 +389,8 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. 
   network would be answered as a blocked one. TLD Allow and TOP1M need at least one TLD, without which Core does nothing.
 - **No `dohServers` means all of Core's list,** also a server that a later version adds. On pfSense each is chosen.
 - **Left out:** the Global Application Mode, as a list without an answer of its own follows the settings; the group order
-  Primary, as the lists have an order; Cloudflare as a source of TOP1M, which needs a token; the size of the decision cache;
+  Primary, as the lists have an order; Cloudflare as a source of TOP1M, which needs a token and comes later; the size of the decision cache;
   DNSBL Control, which is a command line of pfSense's; and DNSBL IPs, which need a set and a rule.
-
-- **What fails of a DNS feed is not shown yet:** the status and the notifications have the IP lists alone. This comes with the
-  status of the DNS lists, later in slice 9.
 
 ### Countries
 

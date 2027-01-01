@@ -1602,22 +1602,13 @@ func owner(d *declaration, path string) (objectKey, string) {
 	if col := Collection(p[0]); slices.Contains(singletons, col) {
 		return listKey(col), rest(1)
 	}
+	if len(p) > 1 {
+		if col := Collection(p[0] + "." + p[1]); slices.Contains(singletons, col) {
+			return listKey(col), rest(2)
+		}
+	}
 	switch p[0] {
-	case "nat":
-		if len(p) > 1 && p[1] == "outbound" {
-			return listKey(CollectionOutboundNAT), rest(2)
-		}
-		if len(p) < 2 {
-			return objectKey{}, ""
-		}
-		p = append([]string{"nat." + p[1]}, p[2:]...)
-	case "aliases", "notifications", "pki", "acme", "vpn", "pfblockerng", "netplane":
-		if len(p) > 1 && p[0] == "pfblockerng" && p[1] == "ipSettings" {
-			return listKey(CollectionPfBlockerNGIPSettings), rest(2)
-		}
-		if len(p) > 1 && p[0] == "pfblockerng" && p[1] == "dnsSettings" {
-			return listKey(CollectionPfBlockerNGDNSSettings), rest(2)
-		}
+	case "nat", "aliases", "notifications", "pki", "acme", "vpn", "pfblockerng", "netplane":
 		if len(p) < 2 {
 			return objectKey{}, ""
 		}

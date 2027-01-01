@@ -10971,6 +10971,11 @@
       ],
       "unevaluatedProperties": false
     },
+    "pfbDomain": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+)*$"
+    },
     "pfbDNSSettings": {
       "type": "object",
       "properties": {
@@ -10987,9 +10992,7 @@
         "wildcardExclusions": {
           "type": "array",
           "items": {
-            "type": "string",
-            "maxLength": 253,
-            "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+)*$"
+            "$ref": "#/$defs/pfbDomain"
           },
           "maxItems": 10000,
           "uniqueItems": true
@@ -11000,9 +11003,7 @@
         "tlds": {
           "type": "array",
           "items": {
-            "type": "string",
-            "maxLength": 253,
-            "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+)*$"
+            "$ref": "#/$defs/pfbDomain"
           },
           "maxItems": 2000,
           "uniqueItems": true
@@ -11065,9 +11066,7 @@
         "dohServers": {
           "type": "array",
           "items": {
-            "type": "string",
-            "maxLength": 253,
-            "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+)*$"
+            "$ref": "#/$defs/pfbDomain"
           },
           "maxItems": 1000,
           "uniqueItems": true
