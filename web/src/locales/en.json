@@ -6668,7 +6668,7 @@
   "pfb.feeds.method.curated": "Curated by hand",
   "pfb.feeds.method.honeypot": "Honeypots",
   "pfb.feeds.needsCredentials": "Needs an account with {provider}",
-  "pfb.feeds.newer.text": "Predefined feeds follow the catalog, so their addresses, mirrors, credential sets and scripts can change with their next download. Feeds of your own, and your own versions of predefined feeds, keep their settings.",
+  "pfb.feeds.newer.text": "Predefined feeds follow the catalog, so their addresses, mirrors, credential sets and scripts can change with their next download. Feeds of your own, and your own versions of predefined feeds, keep their settings, but a script of pfBlockerNG that they use can change too.",
   "pfb.feeds.newer.title": "A newer feeds catalog is available",
   "pfb.feeds.newer.use": "Use it",
   "pfb.feeds.newer.used": "The newer feeds catalog is in use",
