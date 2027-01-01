@@ -34,7 +34,7 @@ const catalogSample = `{
   },
   "ipv4": {
     "PRI1": {"action": "block", "cron": "01hour", "feeds": [
-      {"id": "feodo", "feed": "Feodo Tracker", "website": "https://feodotracker.abuse.ch/", "url": "https://feodotracker.abuse.ch/recommended.txt", "header": "Feodo",
+      {"id": "feodo", "feed": "Feodo Tracker", "website": "https://feodotracker.abuse.ch/", "url": "https://feodotracker.abuse.ch/recommended.txt", "mirrors": ["https://m.example/feodo.txt"], "header": "Feodo",
        "categories": ["cat.ip.malware"], "method": "automatic", "first_published": "< 2020-11-15", "first_published_url": "https://example.com/commit", "update_frequency": "PT5M",
        "license": "CC0-1.0", "license_url": "https://abuse.ch/terms-of-use/", "commercial_use": "yes", "languages": ["de"], "included_in": ["feodo_all"], "info": [{"i18n": "active"}, {"i18n": "mistakes", "warning": true}],
        "alternate": [
@@ -66,11 +66,11 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
 		ID: "feodo", Name: "Feodo Tracker", ShortName: "Feodo", Categories: []string{"cat.ip.malware"}, Every: "1h", Website: "https://feodotracker.abuse.ch/",
 		Info: []catalogInfo{{text("active"), false}, {text("mistakes"), true}}, IncludedIn: []string{"feodo_all"},
 		Method: "automatic", FirstPublished: "< 2020-11-15", FirstPublishedURL: "https://example.com/commit", UpdateFrequency: "PT5M", License: "CC0-1.0",
-		LicenseURL: "https://abuse.ch/terms-of-use/", CommercialUse: "yes", Languages: []string{"de"}, Source: "https://feodotracker.abuse.ch/recommended.txt",
+		LicenseURL: "https://abuse.ch/terms-of-use/", CommercialUse: "yes", Languages: []string{"de"}, Source: "https://feodotracker.abuse.ch/recommended.txt", Mirrors: []string{"https://m.example/feodo.txt"},
 	}
-	// An alternative has what its feed says where it says nothing, but not what the feed is included in.
+	// An alternative has what its feed says where it says nothing, but not what the feed is included in, nor its mirrors.
 	all := feodo
-	all.ID, all.ShortName, all.AlternativeOf, all.IncludedIn, all.Source = "feodo_all", "Feodo_all", "feodo", nil, "https://feodotracker.abuse.ch/all.txt"
+	all.ID, all.ShortName, all.AlternativeOf, all.IncludedIn, all.Source, all.Mirrors = "feodo_all", "Feodo_all", "feodo", nil, "https://feodotracker.abuse.ch/all.txt", nil
 	// What it does say counts, and the feed's links do not go with it.
 	month := all
 	month.ID, month.Name, month.ShortName, month.Source, month.Experimental = "feodo_30", "Feodo Tracker (30 Days)", "Feodo_30", "https://feodotracker.abuse.ch/30.txt", true

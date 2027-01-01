@@ -36,7 +36,7 @@ const declaration = `{"links":[],"pfblockerng":{"ipFeeds":[
 	{"id":"00000000-0000-4000-8000-000000000002","name":"names","family":"ipv6","kind":"custom","text":"2001:db8::/32\nhost.example\n","update":{"every":"1h"}},
 	{"id":"00000000-0000-4000-8000-000000000003","name":"header","family":"ipv4","kind":"download","source":"https://y.example/a","format":"regex","state":"enabled","script":"ip_pre_pfB_AWS_EU.star","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}],"update":{"every":"never"}},
 	{"id":"00000000-0000-4000-8000-000000000004","name":"ftp","family":"ipv4","kind":"download","source":"ftp://z.example/a","format":"auto","state":"hold","credential":"fcr_2","userField":"user","passwordField":"token","update":{"every":"12h"}},
-	{"id":"00000000-0000-4000-8000-000000000005","name":"sync","family":"ipv4","kind":"download","catalogFeed":"00000000-0000-4000-8000-000000000099","source":"rsync://z.example/a","format":"rsync","state":"enabled","skipCertificateCheck":true,"allowOldTls":true,"update":{"every":"weekly"}},
+	{"id":"00000000-0000-4000-8000-000000000005","name":"sync","family":"ipv4","kind":"download","catalogFeed":"00000000-0000-4000-8000-000000000099","source":"rsync://z.example/a","mirrors":["https://m.example/a","https://n.example/a"],"format":"rsync","state":"enabled","skipCertificateCheck":true,"allowOldTls":true,"update":{"every":"weekly"}},
 	{"id":"00000000-0000-4000-8000-000000000006","name":"typed","family":"ipv4","kind":"custom","text":"198.51.100.0/24\n"}],
 	"ipLists":[
 	{"id":"ipl_1","name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"outbound":{"ports":["tcp/443"]},"cidrLimit":20,
@@ -380,6 +380,8 @@ func TestPaths(t *testing.T) {
 		"feeds/ipv4.groups[0].entries[2].ref":                 p + "/ipLists/0/entries/2/ref",
 		"feeds/ipv4.groups[0].entries[1].name":                p + "/ipLists/0/entries/1",
 		"feeds/ipv4.feeds[1].url":                             p + "/ipFeeds/2/source",
+		"feeds/ipv4.feeds[3].mirrors":                         p + "/ipFeeds/4/mirrors",
+		"feeds/ipv4.feeds[3].mirrors[1].url":                  p + "/ipFeeds/4/mirrors/1",
 		"feeds/ipv4.feeds[1].headers[0].value":                p + "/ipFeeds/2/headers/0/value",
 		"feeds/ipv4.feeds[1].headers[0].name":                 p + "/ipFeeds/2/headers/0/name",
 		"feeds/ipv4.feeds[0].minute":                          p + "/ipFeeds/0/update/at/minute",
@@ -1100,6 +1102,9 @@ func TestRealCore(t *testing.T) {
 		{declare("Mine", `"source":"https://u:p@x.example/"`, ""), "/ipFeeds/0/source", credentialsInSource},
 		{declare("Mine", `"source":"https://x.example/_API_KEY_"`, ""), "/ipFeeds/0/source", keyPlaceholder},
 		{declare("Mine", `"source":"https://x.example/<a>"`, ""), "/ipFeeds/0/source", characters},
+		{declare("Mine", good+`,"mirrors":["https://m.example/","/etc/passwd"]`, ""), "/ipFeeds/0/mirrors/1", localSource},
+		{declare("Mine", good+`,"mirrors":["https://u:p@m.example/"]`, ""), "/ipFeeds/0/mirrors/0", credentialsInSource},
+		{declare("Mine", good+`,"mirrors":["https://m.example/<a>"]`, ""), "/ipFeeds/0/mirrors/0", characters},
 		{declare("Mine", `"source":"https://{key}.example/","credential":"crd_1"`, ""), "/ipFeeds/0/credential", fieldInHost},
 		{declare("Mine", `"source":"ftp://x.example/","credential":"crd_1","headers":[{"name":"X","value":"y"}]`, ""), "/ipFeeds/0/credential", headersNeedHTTP},
 		{declare("Mine", `"source":"x.example/","credential":"crd_1","userField":"user"`, ""), "/ipFeeds/0/credential", schemeRequired},
@@ -1318,6 +1323,49 @@ func TestRealCoreSources(t *testing.T) {
 	}
 	if want := map[msg.Key]any{failedCountryData: nil, failedASNDownload: nil, failedASNData: "IP2Location"}; !maps.Equal(got, want) {
 		t.Errorf("failed: %v, of %+v", got, failures)
+	}
+}
+
+// Core asks a feed's mirrors in order once its address fails, until one answers.
+func TestRealCoreMirrors(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	var mu sync.Mutex
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Contains(asked, r.URL.Path) {
+			asked = append(asked, r.URL.Path)
+		}
+		if r.URL.Path != "/second" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		fmt.Fprintln(w, "192.0.2.1")
+	}))
+	defer server.Close()
+	at := func(path string) string { return `"` + server.URL + path + `"` }
+	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipFeeds":[{"id":"` + feedID(1) + `","name":"Mirrored","family":"ipv4","source":` + at("/own") + `,
+			"mirrors":[` + at("/first") + `,` + at("/second") + `,` + at("/third") + `],"update":{"every":"daily"}}],
+		"ipLists":[{"id":"ipl_1","name":"One","enabled":true,"family":"ipv4","action":"alias","entries":[{"kind":"feed","ref":"` + feedID(1) + `","enabled":true}]}],
+		"ipSettings":{"updateAt":{"weekday":7,"hour":0,"minute":0}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := updatedCore(t, program, s, nil)
+	mu.Lock()
+	if want := []string{"/own", "/first", "/second"}; !slices.Equal(asked, want) {
+		t.Errorf("asked %v, not %v", asked, want)
+	}
+	mu.Unlock()
+	if failures, err := core.Failures(t.Context()); err != nil || len(failures) != 0 {
+		t.Errorf("failed: %+v %v", failures, err)
+	}
+	if holders, err := core.Holders(t.Context(), []string{"pfB_One_v4"}, netip.MustParseAddr("192.0.2.1")); err != nil || len(holders) != 1 {
+		t.Errorf("the mirror's list is not there: %v %v", holders, err)
 	}
 }
 

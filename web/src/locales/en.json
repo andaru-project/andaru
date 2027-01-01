@@ -3121,6 +3121,8 @@
   "engine.config.pfblockerng.identifierTaken": "The user {user} already has this address, network or MAC address.",
   "engine.config.pfblockerng.limitIPv4Only": "Only an IPv4 group has a limit of its own. Clear it.",
   "engine.config.pfblockerng.listEmpty": "The group {list} is on and needs at least one entry that is on. Add a feed, a country or an AS number, or turn off the group.",
+  "engine.config.pfblockerng.mirrorSignIn": "A feed with a credential set has no mirrors. Remove them, or the credential set.",
+  "engine.config.pfblockerng.mirrorTwice": "This address is there already. Enter another one, or remove it.",
   "engine.config.pfblockerng.nameBaseline": "pfBlockerNG uses the name Baseline itself. Choose another name.",
   "engine.config.pfblockerng.networkTwice": "The user group has this network more than once. Keep only one.",
   "engine.config.pfblockerng.placeholderNotTaken": "pfBlockerNG signs in to this feed with a user and password only. Remove the field {field} from its address.",

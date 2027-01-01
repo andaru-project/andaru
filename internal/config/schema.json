@@ -10755,6 +10755,15 @@
               "type": "string",
               "maxLength": 2048
             },
+            "mirrors": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "maxItems": 16
+            },
             "credential": {
               "$ref": "#/$defs/pfbCredentialsRef"
             },
@@ -10819,6 +10828,7 @@
               "allowOldTls": false,
               "downloadFrom": false,
               "source": false,
+              "mirrors": false,
               "format": false,
               "credential": false,
               "userField": false,
