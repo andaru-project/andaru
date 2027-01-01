@@ -370,7 +370,7 @@ func secretFields(collection Collection, value map[string]any) []secretField {
 	case CollectionDDNS, CollectionPfBlockerNGCredentials, CollectionNetplaneDevices:
 		return ddnsSecretFields(value)
 	case CollectionPfBlockerNGIPSettings:
-		fields := []secretField{{"/ipinfoToken", value, "ipinfoToken"}}
+		fields := []secretField{{"/ipinfoToken", value, "ipinfoToken"}, {"/ip2locationToken", value, "ip2locationToken"}}
 		if maxmind, ok := value["maxmind"].(map[string]any); ok {
 			fields = append(fields, secretField{"/maxmind/licenseKey", maxmind, "licenseKey"})
 		}

@@ -736,7 +736,7 @@ func realized(value json.RawMessage) []byte {
 			for _, o := range slices.Concat(p.IPFeeds, p.IPLists, p.DNSFeeds, p.DNSLists, p.Scripts, p.Hooks, p.Credentials) {
 				delete(o, "description")
 			}
-			references := []any{p.IPSettings["ipinfoToken"]}
+			references := []any{p.IPSettings["ipinfoToken"], p.IPSettings["ip2locationToken"]}
 			if maxmind, ok := p.IPSettings["maxmind"].(map[string]any); ok {
 				references = append(references, maxmind["licenseKey"])
 			}

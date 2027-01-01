@@ -44,6 +44,9 @@
     },
     "extras": {
       "values": {
+        "asnProvider": "ip2location",
+        "countryProvider": "ip2location",
+        "ip2locationToken": "ip2location-token",
         "ipinfoToken": "ipinfo-token",
         "maxmindAccount": "123456",
         "maxmindKey": "maxmind_key",

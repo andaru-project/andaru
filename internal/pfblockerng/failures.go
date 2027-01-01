@@ -15,13 +15,16 @@ import (
 const (
 	failedArchive      msg.Key = "pfblockerng.failed.archive"
 	failedASNData      msg.Key = "pfblockerng.failed.asnData"
+	failedASNDownload  msg.Key = "pfblockerng.failed.asnDownload"
 	failedASNNone      msg.Key = "pfblockerng.failed.asnNoData"
 	failedCountryData  msg.Key = "pfblockerng.failed.countryData"
+	failedCountryEmpty msg.Key = "pfblockerng.failed.countryEmpty"
 	failedCountryGone  msg.Key = "pfblockerng.failed.countryDatabase"
 	failedCountryKey   msg.Key = "pfblockerng.failed.countryKey"
 	failedCountryOld   msg.Key = "pfblockerng.failed.countryOld"
 	failedCountryLists msg.Key = "pfblockerng.failed.countryOldLists"
 	failedCountryDeny  msg.Key = "pfblockerng.failed.countryOldKey"
+	failedCountryToken msg.Key = "pfblockerng.failed.countryOldToken"
 	failedCountryAging msg.Key = "pfblockerng.failed.countryOldStatus"
 	failedCountryOpen  msg.Key = "pfblockerng.failed.countryLookup"
 	failedCountryNone  msg.Key = "pfblockerng.failed.countryNoData"
@@ -58,6 +61,12 @@ const (
 	failedWebPage      msg.Key = "pfblockerng.failed.webPage"
 )
 
+// Which source a failure's text names: Failed puts its name there, as the settings have it.
+const (
+	ofCountries = "countries"
+	ofASNs      = "asns"
+)
+
 // failures are the texts of Core's codes of an Update's failures, but those that reason fills in. Every other code, which an
 // IP list cannot end with or which is an error in Core, is failedOther.
 var failures = func() map[string]*msg.Error {
@@ -80,9 +89,9 @@ var failures = func() map[string]*msg.Error {
 		"proxy_unusable":                                                      msg.New(failedProxy),
 		"feed_redirect_refused":                                               msg.New(failedRedirect),
 		"names_unanswered whois_partial":                                      msg.New(failedResolve),
-		"country_not_in_data":                                                 msg.New(failedCountryNone),
+		"country_not_in_data":                                                 msg.New(failedCountryNone).With(map[string]any{"source": ofCountries}),
 		"asn_not_in_data":                                                     msg.New(failedASNNone),
-		"asn_data_missing":                                                    msg.New(failedASNData),
+		"asn_data_missing":                                                    msg.New(failedASNData).With(map[string]any{"source": ofASNs}),
 		"rsync_failed rsync_unavailable":                                      msg.New(failedRsync),
 		"script_failed":                                                       msg.New(failedScript),
 		"list_script_refused":                                                 msg.New(failedScriptUnused),
@@ -137,7 +146,8 @@ func (c Client) Failures(ctx context.Context) ([]Failure, error) {
 }
 
 // reason is the text of a failure's code. Of params it takes only what the text names, by its type: one that does not read
-// gives the code's text without it. The country data has texts of its own: it is MaxMind's, and no feed's.
+// gives the code's text without it. The data of countries and of AS numbers has texts of
+// its own, as it is no feed's.
 func reason(resource, code string, since int64, params map[string]any) *msg.Error {
 	// number is a whole number of params from 0 below a billion; absent says that params has none by that name.
 	number := func(name string) (n int, ok, absent bool) {
@@ -147,24 +157,31 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 	}
 	status, answered, _ := number("status")
 	answered = answered && status >= 100 && status <= 999
-	refused := answered && (status == 401 || status == 403) // MaxMind's answer to a wrong account ID or license key
+	refused := answered && (status == 401 || status == 403) // a source's answer to a wrong key or token
 	switch code {
 	case "country_data_old":
 		// Its reason is the code of the failure that keeps it old, with that one's params.
 		why, _ := params["reason"].(string)
 		date := time.Unix(since, 0).UTC().Format(time.DateOnly)
 		switch {
+		case why == "token_missing":
+			return msg.New(failedCountryToken).With(map[string]any{"date": date, "source": ofCountries})
 		case why == "country_conversion_failed":
 			return msg.New(failedCountryLists).With(map[string]any{"date": date})
 		case why != "http_status" || !answered:
 			return msg.New(failedCountryOld).With(map[string]any{"date": date})
 		case refused:
-			return msg.New(failedCountryDeny).With(map[string]any{"date": date})
+			return msg.New(failedCountryDeny).With(map[string]any{"date": date, "source": ofCountries})
 		default:
-			return msg.New(failedCountryAging).With(map[string]any{"date": date, "status": status})
+			return msg.New(failedCountryAging).With(map[string]any{"date": date, "status": status, "source": ofCountries})
 		}
 	case "country_database_missing":
-		return msg.New(failedCountryGone)
+		return msg.New(failedCountryGone).With(map[string]any{"source": ofCountries})
+	case "country_set_empty": // of the source that the lists were made of, which the settings may have left since
+		provider, _ := params["provider"].(string)
+		if name, ok := sourceNames[Source(provider)]; ok {
+			return msg.New(failedCountryEmpty).With(map[string]any{"source": name})
+		}
 	case "country_lookup_failed": // the database is there and cannot be opened
 		return msg.New(failedCountryOpen)
 	}
@@ -173,10 +190,13 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 		case code != "http_status" || !answered:
 			return msg.New(failedCountryData)
 		case refused:
-			return msg.New(failedCountryKey)
+			return msg.New(failedCountryKey).With(map[string]any{"source": ofCountries})
 		default:
-			return msg.New(failedCountryState).With(map[string]any{"status": status})
+			return msg.New(failedCountryState).With(map[string]any{"status": status, "source": ofCountries})
 		}
+	}
+	if strings.HasPrefix(resource, "extra/asn/") {
+		return msg.New(failedASNDownload).With(map[string]any{"source": ofASNs})
 	}
 	switch code {
 	case "http_status":
@@ -265,6 +285,7 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 		if !ok {
 			of.Kind = FailedShared
 		}
+		f.reason = s.IPSettings.named(f.reason)
 		// All countries mostly fail together, as do the files of the country data: once is enough.
 		if len(of.Refs) > 0 || of.Kind == FailedShared {
 			if i := slices.IndexFunc(out, func(o ListFailure) bool {
@@ -279,8 +300,30 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 	}
 	for i := range out {
 		if key := out[i].Reason.Key; key == failedCountryNone || key == failedASNNone {
-			out[i].Reason = out[i].Reason.With(map[string]any{"count": len(out[i].Refs)})
+			out[i].Reason = with(out[i].Reason, "count", len(out[i].Refs))
 		}
 	}
 	return out
+}
+
+// named is m with the name of the source that it is about.
+func (s *IPSettings) named(m *msg.Error) *msg.Error {
+	switch m.Params["source"] {
+	case ofCountries:
+		return with(m, "source", sourceNames[s.countries()])
+	case ofASNs:
+		return with(m, "source", sourceNames[s.asns()])
+	}
+	return m
+}
+
+// with is m with one parameter more, or another value of it.
+func with(m *msg.Error, name string, value any) *msg.Error {
+	params := map[string]any{name: value}
+	for k, v := range m.Params {
+		if k != name {
+			params[k] = v
+		}
+	}
+	return m.With(params)
 }

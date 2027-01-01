@@ -107,7 +107,7 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		pfbCustomMap(map[string]any{"id": id(17), "name": "g", "text": "host.example # mine\n", "update": map[string]any{"every": "1h"}, "script": pfbPre}))
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"combined": []any{"permit", "deny"}, "maxFailures": 3,
 		"allowedHosts": []any{"192.168.0.0/16", "fd00::1"}, "proxy": map[string]any{"url": "http://proxy.example:3128", "username": "u", "password": map[string]any{"secret": "pp"}},
-		"ipinfoToken": map[string]any{"secret": "it"}, "cidrLimitV4": 17, "cidrLimitV6": 64, "killStates": true,
+		"countrySource": "ip2location", "asnSource": "ipinfo", "ipinfoToken": map[string]any{"secret": "it"}, "ip2locationToken": map[string]any{"secret": "lt"}, "cidrLimitV4": 17, "cidrLimitV6": 64, "killStates": true,
 		"reputation": map[string]any{"max": true, "maxLimit": 1, "dMax": true, "dMaxLimit": 50, "pMax": false, "pMaxLimit": 50, "excludedCountries": []any{"NL", "DE"}},
 		"maxmind":    map[string]any{"account": "123456", "licenseKey": map[string]any{"secret": "mk"}}})
 	got := accepted(t, d).PfBlockerNG
@@ -641,7 +641,8 @@ func TestPfBlockerNGRealized(t *testing.T) {
 			"hooks":       []any{map[string]any{"id": pfbHook1, "name": "hook_pre_a.star", "description": description, "content": hookContent, "timeout": 60, "enabled": true}},
 			"credentials": []any{map[string]any{"id": pfbCreds, "name": "feed account", "secrets": map[string]any{"k": map[string]any{"secret": "x", "isSet": true, "version": "3", "updatedAt": updated}}}},
 			"ipSettings": map[string]any{"place": "listsFirst", "ipinfoToken": map[string]any{"secret": "y", "version": "3", "updatedAt": updated},
-				"maxmind": map[string]any{"account": "1", "licenseKey": map[string]any{"secret": "z", "version": "3", "updatedAt": updated}}}}})
+				"ip2locationToken": map[string]any{"secret": "l", "version": "3", "updatedAt": updated},
+				"maxmind":          map[string]any{"account": "1", "licenseKey": map[string]any{"secret": "z", "version": "3", "updatedAt": updated}}}}})
 		return raw
 	}
 	if !bytes.Equal(realized(view(true, "a", "2026-01-01")), realized(view(true, "b", "2026-02-02"))) {
@@ -701,8 +702,8 @@ func TestPfBlockerNGSearchable(t *testing.T) {
 // Core judges the section also while no list is on, with its secrets, and again when one of them changes.
 func TestPfBlockerNGSecretsWhileOff(t *testing.T) {
 	p := accepted(t, pfbFixture(t, pfbListMap(map[string]any{"enabled": false}))).PfBlockerNG
-	p.IPSettings = &pfbIPSettings{IPinfoToken: &secretReference{Secret: "it"}}
-	if len(p.realizedSecrets()) != 0 || len(p.coreSecrets()) != 1 || !pfBlockerNGChanged(&p, &p, map[string]bool{"core\x00it": true}) {
+	p.IPSettings = &pfbIPSettings{IPinfoToken: &secretReference{Secret: "it"}, IP2LocationToken: &secretReference{Secret: "lt"}}
+	if len(p.realizedSecrets()) != 0 || len(p.coreSecrets()) != 2 || !pfBlockerNGChanged(&p, &p, map[string]bool{"core\x00lt": true}) {
 		t.Fatalf("%+v %+v", p.realizedSecrets(), p.coreSecrets())
 	}
 }

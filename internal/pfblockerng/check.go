@@ -542,7 +542,7 @@ var (
 		"schedule.scheduledUpdates": "/scheduledUpdates", "schedule.weekday": "/updateAt/weekday", "schedule.hour": "/updateAt/hour", "schedule.minute": "/updateAt/minute",
 		"ingest.skipFeedLimit": "/maxFailures", "ingest.feedSanity": "/checkText", "ingest.feedHostFilter": "/blockPrivateHosts",
 		"ingest.feedHostAllowlist": "/allowedHosts", "ingest.proxyUrl": "/proxy/url", "ingest.proxyUser": "/proxy/username", "ingest.proxyPassword": "/proxy/password",
-		"policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken", "ingest.reservedFilter": "/reservedFilter",
+		"policy/ip.aggregates": "/combined", "extras.countryProvider": "/countrySource", "extras.asnProvider": "/asnSource", "extras.ipinfoToken": "/ipinfoToken", "extras.ip2locationToken": "/ip2locationToken", "ingest.reservedFilter": "/reservedFilter",
 		"ingest.cidrLimitV4": "/cidrLimitV4", "ingest.cidrLimitV6": "/cidrLimitV6", "policy/ip.killStates": "/killStates",
 		"policy/ip.max": "/reputation/max", "policy/ip.maxLimit": "/reputation/maxLimit", "policy/ip.pMax": "/reputation/pMax", "policy/ip.pMaxLimit": "/reputation/pMaxLimit",
 		"policy/ip.dMax": "/reputation/dMax", "policy/ip.dMaxLimit": "/reputation/dMaxLimit", "policy/ip.countryWhitelist": "/reputation/excludedCountries",
