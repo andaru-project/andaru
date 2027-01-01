@@ -45,7 +45,7 @@ Important details:
 - **Inbound Permit groups apply to forwarded traffic only:** To avoid accidentally exposing services running on the firewall itself, inbound Permit groups are placed in the `forward` chain only. To open a firewall-hosted service to a group, use an **Alias** group and reference it in your own firewall rule.
 - **Match groups** only count and log packets, and always evaluate ahead of Permit/Deny rules.
 - **Logging:** A group logs what its rules match, unless you turn off **Log what this group matches** in its settings. **System › Logs**, source **Firewall**, shows such a packet with the group, and the feed, country or AS number that had the address, and forwarding to a syslog server includes them.
-- **DNS log:** **System › Logs**, source **DNS**, shows each query that devices ask the firewall, and which were blocked. Turn it off with **Log DNS queries and their answers** on the same page; what is recorded already stays until it is too old, and blocks are logged until the next Update succeeds.
+- **DNS log:** **System › Logs**, source **DNS**, shows each query with the device that asked and the answer, or the group and feed that blocked it. Turn it off with **Log DNS queries and their answers** on the same page; what is recorded already stays until it is too old, and blocks are logged until the next Update succeeds.
 - **Which group has an address:** Select an address under **Diagnostics › Connections** or in the firewall log. A box says which groups have it now, and the feed, country or AS number behind each, whether an unlock or an Exempt group takes it out of them, whether CrowdSec bans it, and where the address is, as far as GeoIP knows. Of several Deny groups that list an address and act in the same directions, usually only the first one keeps it, so the box may not name the others. It needs the right to read the configuration, and at least one IP group that is on.
 - **Firewall › Rules** displays the rules of active pfBlockerNG groups read-only in their actual evaluation position with live hit counters. **Logged packets**, in the row of each group and rule that logs, opens the firewall log with its packets.
 
@@ -63,10 +63,9 @@ Important details:
 
 The DNS service under **Network › DNS** answers every device that uses this firewall for DNS, and pfBlockerNG decides which names it blocks. While that service is off, nothing is blocked.
 
-- **Groups** (**pfBlockerNG › DNS › Groups**) hold DNS feeds, Custom Lists and the category blacklists of Université Toulouse Capitole. Each entry has the action Deny or Permit. Permit wins over Deny, whichever group it is in, but what a Custom List denies only another Custom List can permit. When several groups block a name, the first one gives the answer and is named in the log.
+- **Groups** (**pfBlockerNG › DNS › Groups**) hold DNS feeds, Custom Lists and the category blacklists of Université Toulouse Capitole. Each entry has the action Deny, Permit or No AAAA. Permit wins over Deny, whichever group it is in, but what a Custom List denies only another Custom List can permit. When several groups block a name, one whose Custom List has it comes before those whose feeds have it, and the first of them gives the answer and is named in the log.
 - **No AAAA** is an action for a Custom List of domain names or TLDs: its names get no IPv6 address.
-- **Settings** (**pfBlockerNG › DNS › Settings**) hold the answer to a blocked name, Wildcard Blocking, the most visited domains that are never blocked (TOP1M), and what blocks without a group: TLD Allow, IDN Blocking, SafeSearch, YouTube Restrictions and DNS over HTTPS servers.
-- **The log:** **System › Logs**, source **DNS**, shows each query with the device that asked, the answer, and the group and feed that blocked it. It can be turned off in the settings there.
+- **Settings** (**pfBlockerNG › DNS › Settings**) hold the answer to a blocked name, Wildcard Blocking, the most visited domains that feeds and categories do not block in groups with **TOP1M** on, and what blocks without a group: TLD Allow, IDN Blocking, SafeSearch, YouTube Restrictions and DNS over HTTPS servers. The list of those servers also has the names by which Firefox and Apple's Private Relay find out whether they may go around this firewall's DNS.
 
 ## Backups, resets, and memory sizing
 

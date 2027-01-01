@@ -42,7 +42,7 @@ The rules of pfBlockerNG's groups now log what they match, as on pfSense. The fi
 
 Select an address under Diagnostics > Connections or in the firewall log to see which of pfBlockerNG's groups have it now, and the feed, country or AS number behind each. Under Firewall > Rules and Firewall > NAT, each rule, pfBlockerNG group and port forward that logs links to the packets that it logged, and so does the default policy, for an account that may read the logs.
 
-pfBlockerNG can now block domain names for every device that uses the firewall for DNS. Add a group of DNS feeds, categories or your own names under pfBlockerNG > DNS. Its settings also have SafeSearch, YouTube Restrictions, TLD Allow and the blocking of DNS over HTTPS servers. Nothing is blocked until you turn one of these on, or a group.
+pfBlockerNG can now block domain names for every device that uses the firewall for DNS. Add a group of DNS feeds, categories or your own names under pfBlockerNG > DNS. Its settings also have SafeSearch, YouTube Restrictions, TLD Allow, IDN Blocking and the blocking of DNS over HTTPS servers. Nothing is blocked until you turn one of these on, or a group.
 
 Andaru now logs each DNS query with the device that asked and the answer, or the group and feed that blocked it, as on pfSense. Choose the source DNS under Logs to read it. The log is kept as long as the other logs, grows to at most 1 GB, and is forwarded to a syslog server that gets the DNS logs. It writes to the disk all the time, so you may want it off on a box with small flash storage: turn off "Log DNS queries and their answers" in the settings under Logs.
 
