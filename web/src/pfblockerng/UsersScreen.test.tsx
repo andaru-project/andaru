@@ -1,0 +1,156 @@
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
+import { ApiClient } from '../api';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { render, screen, waitFor, within } from '../test/render';
+import type { Session } from '../types';
+import { PfbUsersScreen } from './UsersScreen';
+
+const admin: Session = { account: { id: 'usr_1', login: 'admin', displayName: 'Administrator' }, capabilities: ['configuration.read', 'configuration.write', 'status.read'], csrfToken: 'csrf', expiresAt: '2026-12-29T00:00:00Z', idleTimeoutSeconds: 900 };
+const emma = { id: 'pus_emma', name: 'Emma', description: 'Phone and tablet', identifiers: ['02:00:00:aa:bb:01', '192.0.2.10'] };
+const noah = { id: 'pus_noah', name: 'Noah', identifiers: ['192.0.2.20'] };
+const children = { id: 'pug_children', name: 'Children', users: ['pus_emma'], networks: ['10.5.0.0/24'], aliases: ['adr_tablets'] };
+const guests = { id: 'pug_guests', name: 'Guests' };
+const list = (...items: object[]) => ({ state: 'saved', savedVersion: '5', items: items.map((value) => ({ value, version: '5' })) });
+const leases = { v4: [{ segment: 's', address: '192.0.2.31', mac: '02:00:00:AA:BB:02', hostname: 'noahs-laptop', state: 'active' }, { segment: 's', address: '192.0.2.10', mac: '02:00:00:aa:bb:01', hostname: 'emmas-phone', state: 'active' }], v6: [] };
+const users = '/api/v1/config/pfblockerng/users';
+const groups = '/api/v1/config/pfblockerng/userGroups';
+const changes = '/api/v1/config/changes';
+
+function show(routes: Parameters<typeof fetchRoutes>[0] = {}, session = admin) {
+  const fetch = fetchRoutes({
+    [users]: list(noah, emma), [groups]: list(guests, children), '/api/v1/status/leases': leases,
+    '/api/v1/config': { state: 'saved', savedVersion: '5', value: { links: [], segments: [], zones: [], aliases: { addresses: [{ id: 'adr_tablets', name: 'Tablets', address: '10.6.0.1' }], ports: [] }, pfblockerng: { policies: [{ id: 'ppo_1', name: 'School', enabled: false, userGroups: ['pug_children'] }] } } },
+    ...routes,
+  });
+  const onSaved = vi.fn();
+  const onSessionLost = vi.fn();
+  render(<PfbUsersScreen api={new ApiClient()} session={session} onSaved={onSaved} onSessionLost={onSessionLost} />);
+  return { fetch, onSaved, onSessionLost };
+}
+const table = (name: string) => screen.findByRole('table', { name });
+const row = async (of: string, name: string) => within(await table(of)).getByText(name).closest('tr')!;
+const sent = (fetch: ReturnType<typeof fetchRoutes>, method: string) => fetch.mock.calls.filter(([, init]) => init?.method === method).map(([path, init]) => ({ path, match: new Headers(init?.headers).get('If-Match'), body: init?.body ? JSON.parse(String(init.body)) as unknown : undefined }));
+const refusal = (...details: object[]) => () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details } });
+
+it('shows each user with its addresses and groups, and each group with its members and policies', async () => {
+  show();
+  expect(await row('Users', 'Emma')).toHaveTextContent('Phone and tablet02:00:00:aa:bb:01, 192.0.2.10Children');
+  expect(await row('Users', 'Noah')).toHaveTextContent('no group');
+  expect(await row('User groups', 'Children')).toHaveTextContent('Emma, Tablets, and 10.5.0.0/24School');
+  expect(await row('User groups', 'Guests')).toHaveTextContent('Nobody yetno policy');
+});
+
+it('adds a user with a device from the leases and a group, in one change', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ [`POST ${changes}`]: () => jsonResponse(200, { savedVersion: '6' }) });
+  await user.click(await screen.findByRole('button', { name: 'Add user' }));
+  const panel = await screen.findByRole('dialog', { name: 'Add user' });
+  await user.click(within(panel).getByRole('button', { name: 'Save user' }));
+  expect(within(panel).getByText('Enter a name.')).toBeInTheDocument();
+  expect(within(panel).getByText('Enter at least one address.')).toBeInTheDocument();
+  expect(sent(fetch, 'POST')).toEqual([]);
+
+  await user.type(within(panel).getByRole('textbox', { name: /Name/ }), 'Liam');
+  await user.type(within(panel).getByRole('combobox', { name: /Addresses/ }), 'laptop');
+  await user.click(await screen.findByRole('option', { name: /noahs-laptop/ }));
+  expect(within(panel).queryByText('Enter at least one address.')).not.toBeInTheDocument();
+  // Another user has the other device already.
+  await user.type(within(panel).getByRole('combobox', { name: /Addresses/ }), '2001:db8::7 ');
+  await user.click(within(panel).getByRole('combobox', { name: /User groups/ }));
+  await user.click(await screen.findByRole('option', { name: 'Guests' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save user' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(screen.getByRole('status')).toHaveTextContent('The user Liam is saved.');
+  expect(sent(fetch, 'POST').map(({ body }) => body)).toEqual([{ operations: [
+    { op: 'create', collection: 'pfblockerng.users', localId: 'user', value: { name: 'Liam', identifiers: ['02:00:00:aa:bb:02', '2001:db8::7'] } },
+    { op: 'replace', collection: 'pfblockerng.userGroups', id: 'pug_guests', expectedVersion: '5', value: { name: 'Guests', users: ['@user'] } },
+  ] }]);
+});
+
+it('suggests no device that another user has', async () => {
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole('button', { name: 'Add user' }));
+  await user.click(await screen.findByRole('combobox', { name: /Addresses/ }));
+  expect(await screen.findByRole('option', { name: /noahs-laptop/ })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: /emmas-phone/ })).not.toBeInTheDocument();
+});
+
+it('takes a user out of a group and leaves the other groups alone', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ [`POST ${changes}`]: () => jsonResponse(200, { savedVersion: '6' }) });
+  await user.click(await screen.findByRole('button', { name: 'Edit the user Emma' }));
+  const panel = await screen.findByRole('dialog', { name: 'Edit Emma' });
+  await user.click(within(panel).getByRole('combobox', { name: /User groups/ }));
+  await user.click(await screen.findByRole('option', { name: 'Children' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save user' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  const { id, ...value } = emma;
+  const { id: group, ...rest } = children;
+  expect(sent(fetch, 'POST').map(({ body }) => body)).toEqual([{ operations: [
+    { op: 'replace', collection: 'pfblockerng.users', id, expectedVersion: '5', value },
+    { op: 'replace', collection: 'pfblockerng.userGroups', id: group, expectedVersion: '5', value: { ...rest, users: [] } },
+  ] }]);
+});
+
+it('says which address was refused, until the addresses change', async () => {
+  const user = userEvent.setup();
+  show({ [`POST ${changes}`]: refusal({ path: '/operations/0/value/identifiers/1', message: 'The user Noah already has this address.' }) });
+  await user.click(await screen.findByRole('button', { name: 'Edit the user Emma' }));
+  const panel = await screen.findByRole('dialog', { name: 'Edit Emma' });
+  await user.click(within(panel).getByRole('button', { name: 'Save user' }));
+  expect(await within(panel).findByText('192.0.2.10: The user Noah already has this address.')).toBeInTheDocument();
+  await user.type(within(panel).getByRole('combobox', { name: /Addresses/ }), '192.0.2.11 ');
+  expect(within(panel).queryByText(/already has this address/)).not.toBeInTheDocument();
+});
+
+it('saves networks and aliases of a group each in their place, and shows a refusal beside them', async () => {
+  const user = userEvent.setup();
+  let refuse = true;
+  const { fetch, onSaved } = show({ [`PUT ${groups}/pug_children`]: () => (refuse ? refusal({ path: '/networks/1', message: 'Too wide.' })() : jsonResponse(200, { value: children, version: '6' })), '/api/v1/config/aliases/search': { items: [] } });
+  await user.click(await screen.findByRole('button', { name: 'Edit the user group Children' }));
+  const panel = await screen.findByRole('dialog', { name: 'Edit Children' });
+  expect(within(panel).getByText('Tablets', { selector: '.mantine-Pill-label' })).toBeInTheDocument();
+  await user.type(within(panel).getByRole('combobox', { name: /networks and aliases/ }), '10.7.0.0/24{Enter}');
+  await user.click(within(panel).getByRole('button', { name: 'Save user group' }));
+  expect(await within(panel).findByText('10.7.0.0/24: Too wide.')).toBeInTheDocument();
+  refuse = false;
+  await user.click(within(panel).getByRole('button', { name: 'Save user group' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(sent(fetch, 'PUT').at(-1)).toEqual({ path: `${groups}/pug_children`, match: '"pug_children.5"', body: { name: 'Children', users: ['pus_emma'], networks: ['10.5.0.0/24', '10.7.0.0/24'], aliases: ['adr_tablets'] } });
+});
+
+it('deletes only what nothing uses, and says what does', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ [`DELETE ${users}/pus_noah`]: () => new Response(null, { status: 204 }) });
+  await user.click(await screen.findByRole('button', { name: 'Delete the user Emma' }));
+  let panel = await screen.findByRole('dialog', { name: 'Delete Emma?' });
+  expect(panel).toHaveTextContent('The user group Children has this user. Remove it from that group first.');
+  expect(within(panel).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'Delete the user group Children' }));
+  panel = await screen.findByRole('dialog', { name: 'Delete Children?' });
+  expect(panel).toHaveTextContent('The policy School uses this user group. Remove it from that policy first.');
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'Delete the user Noah' }));
+  panel = await screen.findByRole('dialog', { name: 'Delete Noah?' });
+  await user.click(within(panel).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(sent(fetch, 'DELETE')).toEqual([{ path: `${users}/pus_noah`, match: '"pus_noah.5"', body: undefined }]);
+});
+
+it('offers no changes and reads no leases without the capabilities', async () => {
+  const { fetch } = show({}, { ...admin, capabilities: ['configuration.read'] });
+  await row('Users', 'Emma');
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  expect(fetch.mock.calls.map(([path]) => path)).not.toContain('/api/v1/status/leases');
+});
+
+it('opens the editor of a user for someone who may not see the leases', async () => {
+  const user = userEvent.setup();
+  const { fetch } = show({}, { ...admin, capabilities: ['configuration.read', 'configuration.write'] });
+  await user.click(await screen.findByRole('button', { name: 'Add user' }));
+  await screen.findByRole('dialog', { name: 'Add user' });
+  expect(fetch.mock.calls.map(([path]) => path)).not.toContain('/api/v1/status/leases');
+});

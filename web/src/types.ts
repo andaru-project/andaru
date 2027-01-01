@@ -1,4 +1,4 @@
-import type { PfbFeed, PfbIPList, PfbIPSettings } from './pfblockerng';
+import type { PfbFeed, PfbIPList, PfbIPSettings, PfbUserGroup } from './pfblockerng';
 import type { AddonCatalogs, EngineMessage, EngineParam } from './i18n';
 // ExternalIdentity is who a provider account is at its OpenID Connect provider. An account without one is local.
 export interface ExternalIdentity {
@@ -1452,9 +1452,9 @@ export interface Snapshot {
       ipFeeds?: PfbFeed[];
       ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound' | 'log'>>;
       dnsLists?: Array<{ id: string; name: string; enabled: boolean }>;
-      userGroups?: Array<{ id: string; name: string; aliases?: string[] }>;
+      userGroups?: PfbUserGroup[];
       dnsSettings?: PfbBlocks;
-      policies?: Array<PfbBlocks & { enabled: boolean }>;
+      policies?: Array<PfbBlocks & { id: string; name: string; enabled: boolean; userGroups: string[] }>;
       ipSettings?: Partial<PfbIPSettings>;
     };
   };
