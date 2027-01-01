@@ -555,6 +555,9 @@ describe('PfbFeedsScreen', () => {
     // A version of your own is the same list.
     await choose('My_allow');
     expect(drawer.getByRole('group', { name: 'My_allow' })).toHaveTextContent(allows);
+    expect(drawer.getByRole('group', { name: 'My_allow' })).not.toHaveTextContent('already has its entries');
+    fireEvent.click(drawer.getByRole('switch', { name: 'Somebody enabled' }));
+    expect(drawer.getByRole('group', { name: 'My_allow' })).toHaveTextContent('This group already has its entries, from Somebody.');
     fireEvent.click(drawer.getByRole('button', { name: 'Remove CINS Army' }));
     expect(notice).toHaveTextContent(/^Not saved yetReview the group, then save\.$/);
   });

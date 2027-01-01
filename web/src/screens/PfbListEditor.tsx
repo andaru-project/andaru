@@ -130,10 +130,11 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
   const notes = (known: PfbCatalogFeed, ref: string) => {
     const warnings = (known.info ?? []).filter((i) => i.warning).map((i) => i.text);
     if (!draft.entries.some((e) => e.ref === ref && e.enabled)) return warnings;
-    const includedIn = draft.entries.filter((e) => e.enabled).flatMap((e) => {
+    // Another entry with the same list has its entries too.
+    const includedIn = draft.entries.filter((e) => e.enabled && e.ref !== ref).flatMap((e) => {
       const feed = feedOf(e.ref);
       const other = feed && knownAs(catalog.data, feed);
-      return other && !other.discontinued && known.includedIn?.includes(other.id) ? [feedTitle(catalog.data, feed)] : [];
+      return other && !other.discontinued && (other.id === known.id || known.includedIn?.includes(other.id)) ? [feedTitle(catalog.data, feed)] : [];
     });
     return [
       ...warnings, ...(includedIn.length > 0 ? [t('pfb.list.added.included', { feeds: names(includedIn) })] : []),

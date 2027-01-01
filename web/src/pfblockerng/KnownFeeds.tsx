@@ -9,7 +9,7 @@ import { FeedName } from './FeedInfo';
 import { factValues, feedFacts, plain, searchFeeds, sortFeeds, unknownFact, type FeedFact, type FeedOrder } from './feedSearch';
 
 // A group that a feed can be added to: does is what it does, in a word, and feeds are those it has, by the catalog's ID.
-export interface FeedGroup { id: string; name: string; enabled: boolean; does?: string; feeds: Array<{ id: string; enabled: boolean }> }
+export interface FeedGroup { id: string; name: string; enabled: boolean; does: string; feeds: Array<{ id: string; enabled: boolean }> }
 
 // Where a feed goes: to a group that is there, or to a new one of a name that is free, for the category it was found in.
 export type FeedTarget = { group: string } | { name: string; category: PfbCatalogCategory };
