@@ -311,8 +311,8 @@ func TestDNSListsWithoutDNS(t *testing.T) {
 	}
 }
 
-// Core finds in the platform document what its policies for DNS clients refer to, and no more: the networks of an alias, the source
-// of one that is fetched, and the times of a Schedule. Its zone is the Schedules'.
+// Core finds what its policies refer to in the platform document. With a policy, every address alias and Schedule is there, as Core
+// goes by the policies of its last Update, which may refer to others than those of the configuration.
 func TestPolicyReferences(t *testing.T) {
 	input := func(policies ...any) Input {
 		return change(t, fixture(t, "services-recursive"), func(d map[string]any) {
@@ -344,7 +344,10 @@ func TestPolicyReferences(t *testing.T) {
 		Aliases   map[string][]string
 		Schedules map[string][]pfblockerng.PlatformRange
 	}
-	var d struct{ Aliases, Schedules section }
+	var d struct {
+		Aliases, Schedules section
+		AndaruFeeds        map[string]string
+	}
 	night := map[string]any{"id": "pol_1", "name": "Night", "enabled": true, "userGroups": []any{"pug_1"}, "schedule": "sch_night", "bypass": true}
 	document := file(input(night), pfblockerng.PlatformFile)
 	if err := json.Unmarshal([]byte(document), &d); err != nil {
@@ -353,7 +356,7 @@ func TestPolicyReferences(t *testing.T) {
 	if want := map[string][]string{"adr_group": {"192.0.2.9/32", "10.0.0.0/8", "192.0.2.4/31", "2001:db8::/64"}, "adr_names": {}, "adr_host": {"192.0.2.9/32"}, "adr_unused": {"192.0.2.10/32"}}; d.Aliases.State != "loaded" || !reflect.DeepEqual(d.Aliases.Aliases, want) {
 		t.Errorf("aliases: %+v", d.Aliases)
 	}
-	if feeds := pfblockerng.Feeds([]byte(document)); len(feeds) != 1 || feeds["adr_names"] != aliasfeed.Hash("hostnames", "", []string{"laptop.example"}) {
+	if feeds := d.AndaruFeeds; len(feeds) != 1 || feeds["adr_names"] != aliasfeed.Hash("hostnames", "", []string{"laptop.example"}) {
 		t.Errorf("sources: %v", feeds)
 	}
 	if want := map[string][]pfblockerng.PlatformRange{"sch_night": {{Position: "5", Hour: "22:00-24:00"}, {Position: "6", Hour: "0:00-06:00"}, {Position: "7", Hour: "22:00-24:00"}, {Position: "1", Hour: "0:00-06:00"}}, "sch_unused": {{Position: "1", Hour: "08:00-09:00"}}}; d.Schedules.State != "loaded" || !reflect.DeepEqual(d.Schedules.Schedules, want) {
