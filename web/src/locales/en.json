@@ -6476,7 +6476,7 @@
   "pfb.dns.settings.top1mTlds.help": "Only domains that end in these count. One on each line.",
   "pfb.dns.settings.what": "the DNS settings",
   "pfb.dns.settings.wildcard": "Wildcard Blocking",
-  "pfb.dns.settings.wildcard.help": "Also blocks all subdomains when a feed lists a registrable domain such as example.com.",
+  "pfb.dns.settings.wildcard.help": "Also blocks all subdomains when a feed or category lists a registrable domain such as example.com.",
   "pfb.dns.settings.wildcardExclusions": "Wildcard Blocking Exclusions",
   "pfb.dns.settings.wildcardExclusions.help": "These are blocked only as the feeds list them. One domain on each line.",
   "pfb.dns.settings.youtube": "YouTube Restrictions",

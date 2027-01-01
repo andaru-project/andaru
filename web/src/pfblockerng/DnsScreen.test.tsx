@@ -325,13 +325,14 @@ describe('the DNS settings', () => {
     expect(written(mock)[0]!.cloudflareToken).toMatchObject({ set: 'typed', expectedVersion: '0' });
   });
 
-  it('keeps the stored token of Cloudflare until another one is typed', async () => {
+  it.each([['', {}], ['typed', { secret: 'pfb_cloudflare_1', set: 'typed', expectedVersion: '1' }]])('keeps the stored token of Cloudflare until another one is typed: %j', async (typed, sent) => {
     const mock = routes(stored({ top1m: true, top1mTlds: ['com'], top1mSource: 'cloudflare', cloudflareToken: token }));
     await openSettings();
     fireEvent.click(screen.getByRole('switch', { name: /^SafeSearch/ }));
+    if (typed) fireEvent.change(screen.getByLabelText('Cloudflare API token'), { target: { value: typed } });
     save();
     await waitFor(() => expect(written(mock)).toHaveLength(1));
-    expect(written(mock)[0]).toMatchObject({ safeSearch: true, cloudflareToken: {} });
+    expect(written(mock)[0]!.cloudflareToken).toEqual(sent);
   });
 
   it('refuses a number of domains that the list cannot have', async () => {
