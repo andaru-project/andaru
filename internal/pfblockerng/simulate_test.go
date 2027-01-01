@@ -206,6 +206,9 @@ func TestSimulateDNS(t *testing.T) {
 	if _, hasReqID := gotBody["requestId"]; hasReqID {
 		t.Fatalf("SimulateTraffic must not send requestId: %v", gotBody)
 	}
+	if gotBody["resolveUpstream"] != true {
+		t.Fatalf("resolveUpstream = %v, want true", gotBody["resolveUpstream"])
+	}
 	change := pfblockerng.Change{Layer: pfblockerng.ChangeDNS, Code: pfblockerng.ChangeAdd, Action: pfblockerng.ChangePermit, List: "fed_1", Group: "Ads", Entry: "ads.example", Policies: []string{"pol_1"}}
 	if !reflect.DeepEqual(res.Changes, []pfblockerng.Change{change}) {
 		t.Errorf("changes: %+v", res.Changes)
@@ -214,10 +217,6 @@ func TestSimulateDNS(t *testing.T) {
 	got, err := c.AddressChanges(t.Context(), netip.MustParseAddr("192.168.1.50"), netip.MustParseAddr("192.0.2.1"))
 	if err != nil || !reflect.DeepEqual(got, res.Changes) || gotBody["target"] != "192.0.2.1" || gotBody["client"] != "192.168.1.50" || gotBody["direction"] != "egress" {
 		t.Errorf("of an address: %+v %v, asked %v", got, err, gotBody)
-	}
-	gotBody["resolveUpstream"] = true
-	if gotBody["resolveUpstream"] != true {
-		t.Fatalf("resolveUpstream = %v, want true", gotBody["resolveUpstream"])
 	}
 	if !res.Blocked || res.Target != "ads.example" || !res.AddressesKnown {
 		t.Fatalf("unexpected res: %+v", res)

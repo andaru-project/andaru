@@ -86,6 +86,7 @@ describe('NatScreen', () => {
       '/api/v1/config/nat/outbound': { state: 'saved', savedVersion: '5', version: '1', value: { mode: 'automatic' } },
     });
     renderNat(roCaps, undefined, '/firewall/nat?tab=one-to-one#o2o_1');
+    expect(await screen.findByRole('tab', { name: '1:1 NAT (1)', selected: true })).toBeVisible();
     expect((await screen.findByText('Mail server')).closest('tr')).toHaveAttribute('id', 'o2o_1');
   });
 
