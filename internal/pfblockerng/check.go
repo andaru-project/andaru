@@ -57,6 +57,7 @@ const (
 	typedNoAAAA           msg.Key = "pfblockerng.check.typedNoAaaa"
 	typedNoAAAALine       msg.Key = "pfblockerng.check.typedNoAaaaLine"
 	typedRegex            msg.Key = "pfblockerng.check.typedRegex"
+	typedRegexLong        msg.Key = "pfblockerng.check.typedRegexLong"
 	typedLine             msg.Key = "pfblockerng.check.typedLine"
 	typedOtherFamily      msg.Key = "pfblockerng.check.typedOtherFamily"
 	unknownCredentials    msg.Key = "pfblockerng.check.unknownCredentials"
@@ -127,14 +128,14 @@ type Problem struct {
 }
 
 // Check has Core judge a declaration's document and the administrator's scripts, and looks the codes of countries up; nil
-// when the declaration has no list that is on and nothing is wrong with what it has. An error is a check that could not be made, as a *msg.Error.
+// when the declaration has no list, no DNS setting that blocks by itself, and nothing is wrong with what it has. An error is a check that could not be made, as a *msg.Error.
 func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*Report, error) {
 	s, err := section(declaration)
 	if err != nil {
 		return nil, err
 	}
 	countries := c.unknownCountries(ctx, s)
-	judged := len(s.feeds())+len(s.IPLists)+len(s.DNSLists) > 0 // by Core, which has nothing to say of the settings alone
+	judged := len(s.feeds())+len(s.IPLists)+len(s.DNSLists) > 0 || s.DNSSettings.Blocks() // by Core, which has nothing to say of the other settings alone
 	if !judged && len(s.Scripts)+len(s.Hooks)+len(countries) == 0 {
 		return nil, nil
 	}
@@ -246,6 +247,9 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		case e.Code == "typed_regex" && line > 0:
 			detail, _ := e.Params["detail"].(string)
 			m = msg.New(typedRegex).With(map[string]any{"line": int(line), "detail": say(detail, maxEcho)})
+		case e.Code == "typed_regex_too_long" && line > 0:
+			longest, _ := e.Params["max"].(float64)
+			m = msg.New(typedRegexLong).With(map[string]any{"line": int(line), "max": int(longest)})
 		case e.Code == "no_aaaa_line" && line > 0:
 			m = msg.New(typedNoAAAALine).With(of)
 		case e.Code == "typed_line" && line > 0 && strings.HasPrefix(path, "/pfblockerng/dnsFeeds/"):

@@ -120,12 +120,12 @@ usage: andaru ctl pfblockerng
        andaru ctl pfblockerng unlock ADDRESS [1m|5m|15m|1h|24h]
        andaru ctl pfblockerng lock ADDRESS
 
-Without a command, prints as JSON on stdout whether a group is on and, while
-one is, whether pfBlockerNG runs, its last Update, whether a confirmed change
-still waits for one, each feed\(aqs last successful check and that of the
-country data, and the groups, feeds, countries and AS numbers that failed,
-with why and since when. Without a group that is on, core and outpost are
-false whether they run or not.
+Without a command, prints as JSON on stdout whether a group, or a DNS setting
+that blocks by itself, is on and, while one is, whether pfBlockerNG runs, its
+last Update, whether a confirmed change still waits for one, each feed\(aqs last
+successful check and that of the country data, and the groups, feeds, countries
+and AS numbers that failed, with why and since when. Without either,
+core and outpost are false whether they run or not.
 A change waits until it is confirmed; pfBlockerNG then puts it into effect in
 an Update at the next quarter hour, whether or not a scheduled download is
 due. A feed whose address or script changed keeps its entries until its next
@@ -135,15 +135,17 @@ updated, has no scheduled check: only \-\-force\-download feeds or all gets it
 again.
 The IP groups are the configuration collection pfblockerng/ipLists, and the
 feeds that they hold are pfblockerng/ipFeeds. Those that block names in DNS are
-pfblockerng/dnsLists and pfblockerng/dnsFeeds: they need the DNS service. The
-JSON calls the groups lists. The hooks, pfblockerng/hooks, are Starlark scripts
-that pfBlockerNG runs, in order and not as root, before an Update builds the
-lists (hook_pre_*.star) and after it applies them (hook_post_*.star). They run
-only while a group is on: pre hooks when an Update builds something, post hooks
-after an apply that put them in place, so none runs when the lists were not
-applied. One that fails or runs out of time does not fail the Update. A hook can
-make web requests with http, which refuses a redirect unless
-follow_redirects = True is given; it cannot start programs.
+pfblockerng/dnsLists and pfblockerng/dnsFeeds. They need the DNS service, as do
+the settings in pfblockerng/dnsSettings, of which some block without a group:
+tldAllow, idn, safeSearch, youtube and blockDoh. The JSON calls the groups
+lists. The hooks, pfblockerng/hooks, are Starlark scripts that pfBlockerNG
+runs, in order and not as root, before an Update builds the lists
+(hook_pre_*.star) and after it applies them (hook_post_*.star). They run only
+while a group or such a setting is on: pre hooks when an Update builds
+something, post hooks after an apply that put them in place, so none runs when
+the lists were not applied. One that fails or runs out of time does not fail
+the Update. A hook can make web requests with http, which refuses a redirect
+unless follow_redirects = True is given; it cannot start programs.
 Keep secrets out of a hook\(aqs text: whoever may read the configuration reads
 it, and history and backups keep it. A secret written into a hook is the
 administrator\(aqs own responsibility.
@@ -161,8 +163,8 @@ Commands:
           feeds      every feed
           all        every feed, and the country data
           Refused while an Update runs (UPDATE_RUNS), while an apply awaits
-          its confirmation (APPLY_PENDING) and while no group is on
-          (PFBLOCKERNG_OFF)
+          its confirmation (APPLY_PENDING) and while no group, and no DNS
+          setting that blocks by itself, is on (PFBLOCKERNG_OFF)
   unlocks Print as JSON the addresses that a group blocks and that are let
           through for a while, each with the groups and its end. queued says
           that the last change is not carried out yet: it takes seconds with
@@ -218,7 +220,7 @@ Collections: links, segments, zones, aliases/addresses, aliases/ports, dhcp,
   pfblockerng/dnsFeeds, pfblockerng/scripts, pfblockerng/hooks,
   pfblockerng/credentials
 Singletons: management, nat/outbound, dns, upnp, metrics, logs, system,
-  oidc, clock, pfblockerng/ipSettings
+  oidc, clock, pfblockerng/ipSettings, pfblockerng/dnsSettings
 Lists: rules, nat/port\-forwards, nat/one\-to\-one, pfblockerng/ipLists,
   pfblockerng/dnsLists, pfblockerng/hooks
 

@@ -39,6 +39,7 @@ const (
 	CollectionPfBlockerNGHooks       Collection = "pfblockerng.hooks"
 	CollectionPfBlockerNGCredentials Collection = "pfblockerng.credentials"
 	CollectionPfBlockerNGIPSettings  Collection = "pfblockerng.ipSettings"
+	CollectionPfBlockerNGDNSSettings Collection = "pfblockerng.dnsSettings"
 	CollectionNetplaneDevices        Collection = "netplane.devices"
 	CollectionManagement             Collection = "management"
 	CollectionDNS                    Collection = "dns"

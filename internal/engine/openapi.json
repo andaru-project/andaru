@@ -9621,7 +9621,7 @@
             }
           }
         },
-        "description": "The administrator's own hooks, in Starlark, in order. The name is a hook's file name: hook_pre_….star runs before an Update builds the lists, when it builds something, and hook_post_….star after an apply that succeeded. Each point in time runs its own in this order, not as root, and only while a list is on. A hook can make web requests with http, which refuses a redirect unless follow_redirects = True is given; it cannot start programs. Its text is no place for a secret: one written into it is the administrator's own responsibility. At most 32, of 64 Ki characters each; `version` and the `ETag` (\"order.N\") guard the order."
+        "description": "The administrator's own hooks, in Starlark, in order. The name is a hook's file name: hook_pre_….star runs before an Update builds the lists, when it builds something, and hook_post_….star after an apply that succeeded. Each point in time runs its own in this order, not as root, and only while a list, or a DNS setting that blocks by itself, is on. A hook can make web requests with http, which refuses a redirect unless follow_redirects = True is given; it cannot start programs. Its text is no place for a secret: one written into it is the administrator's own responsibility. At most 32, of 64 Ki characters each; `version` and the `ETag` (\"order.N\") guard the order."
       },
       "head": {
         "x-required-capability": "configuration.read",
@@ -11803,6 +11803,427 @@
       },
       "delete": {
         "operationId": "deleteSavedObjectPfBlockerNGIPSettings",
+        "x-required-capability": "configuration.write",
+        "responses": {
+          "200": {
+            "description": "Saved state; never applied networking",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The settings wait for decisions after an upgrade (SETTINGS_UPGRADE_PENDING)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Singleton ETag \"<collection>.<version>\" (\"<collection>.0\" while unset); no wildcard/weak/list form."
+          }
+        ],
+        "description": "A single object without an ID; If-Match \"<collection>.<version>\", \"…0\" while unset."
+      }
+    },
+    "/api/v1/config/pfblockerng/dnsSettings": {
+      "get": {
+        "operationId": "getSavedObjectPfBlockerNGDNSSettings",
+        "x-required-capability": "configuration.read",
+        "responses": {
+          "200": {
+            "description": "Saved state; never applied networking. While unset: a null value at version 0, the version a first save names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectResponse"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Strong quoted <id>.<object version>"
+              },
+              "Andaru-Saved-Version": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "description": "A single object without an ID; If-Match \"<collection>.<version>\", \"…0\" while unset."
+      },
+      "head": {
+        "operationId": "headGetSavedObjectPfBlockerNGDNSSettings",
+        "x-required-capability": "configuration.read",
+        "responses": {
+          "200": {
+            "description": "Saved state; never applied networking. While unset: a null value at version 0, the version a first save names",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Strong quoted <id>.<object version>"
+              },
+              "Andaru-Saved-Version": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "description": "A single object without an ID; If-Match \"<collection>.<version>\", \"…0\" while unset."
+      },
+      "put": {
+        "operationId": "replaceSavedObjectPfBlockerNGDNSSettings",
+        "x-required-capability": "configuration.write",
+        "responses": {
+          "200": {
+            "description": "Saved state; never applied networking",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The settings wait for decisions after an upgrade (SETTINGS_UPGRADE_PENDING)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Structured failure; no secret values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "/api/v1/schema#/$defs/pfbDNSSettings"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Singleton ETag \"<collection>.<version>\" (\"<collection>.0\" while unset); no wildcard/weak/list form."
+          }
+        ],
+        "description": "A single object without an ID; If-Match \"<collection>.<version>\", \"…0\" while unset."
+      },
+      "delete": {
+        "operationId": "deleteSavedObjectPfBlockerNGDNSSettings",
         "x-required-capability": "configuration.write",
         "responses": {
           "200": {
@@ -16548,7 +16969,7 @@
                       "rules",
                       "management",
                       "nat.outbound",
-                      "dhcp", "dhcp6", "virtualAddresses", "addons", "notifications.channels", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "schedules", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "nat.portForwards", "nat.oneToOne", "upnp", "metrics", "logs", "system", "oidc", "clock", "pfblockerng.ipLists", "pfblockerng.ipFeeds", "pfblockerng.dnsLists", "pfblockerng.dnsFeeds", "pfblockerng.scripts", "pfblockerng.hooks", "pfblockerng.credentials", "pfblockerng.ipSettings", "netplane.devices",
+                      "dhcp", "dhcp6", "virtualAddresses", "addons", "notifications.channels", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "schedules", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "nat.portForwards", "nat.oneToOne", "upnp", "metrics", "logs", "system", "oidc", "clock", "pfblockerng.ipLists", "pfblockerng.ipFeeds", "pfblockerng.dnsLists", "pfblockerng.dnsFeeds", "pfblockerng.scripts", "pfblockerng.hooks", "pfblockerng.credentials", "pfblockerng.ipSettings", "pfblockerng.dnsSettings", "netplane.devices",
                       "dns"
                     ]
                   },
@@ -16770,7 +17191,7 @@
               "rules",
               "management",
               "nat.outbound",
-              "dhcp", "dhcp6", "virtualAddresses", "addons", "notifications.channels", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "schedules", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "nat.portForwards", "nat.oneToOne", "upnp", "metrics", "logs", "system", "oidc", "clock", "pfblockerng.ipLists", "pfblockerng.ipFeeds", "pfblockerng.dnsLists", "pfblockerng.dnsFeeds", "pfblockerng.scripts", "pfblockerng.hooks", "pfblockerng.credentials", "pfblockerng.ipSettings", "netplane.devices",
+              "dhcp", "dhcp6", "virtualAddresses", "addons", "notifications.channels", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "schedules", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "nat.portForwards", "nat.oneToOne", "upnp", "metrics", "logs", "system", "oidc", "clock", "pfblockerng.ipLists", "pfblockerng.ipFeeds", "pfblockerng.dnsLists", "pfblockerng.dnsFeeds", "pfblockerng.scripts", "pfblockerng.hooks", "pfblockerng.credentials", "pfblockerng.ipSettings", "pfblockerng.dnsSettings", "netplane.devices",
               "dns"
             ]
           },

@@ -1189,6 +1189,7 @@ export interface CatalogArgs {
   "changes.object.pfblockerng.credentials": Record<never, never>;
   "changes.object.pfblockerng.dnsFeeds": Record<never, never>;
   "changes.object.pfblockerng.dnsLists": Record<never, never>;
+  "changes.object.pfblockerng.dnsSettings": Record<never, never>;
   "changes.object.pfblockerng.hooks": Record<never, never>;
   "changes.object.pfblockerng.ipFeeds": { family: string | number };
   "changes.object.pfblockerng.ipLists": { family: string | number };

@@ -73,8 +73,8 @@ export function findingPlace({ code, path }: Finding, declaration: Record<string
   const device = code === 'WOULD_UNCONFIGURE' ? path : code === 'NETDEV_CHANGE_UNSUPPORTED' ? /-andaru-(.+)\.netdev$/.exec(path)?.[1] : undefined;
   if (device) parts = ['links'];
   const place = pages.find(([part]) => `${parts.join('/')}/`.startsWith(`${part}/`));
-  // No page has the hooks of pfBlockerNG, or its DNS lists and their feeds.
-  if (!place || (parts[0] === 'pfblockerng' && ['hooks', 'dnsLists', 'dnsFeeds'].includes(parts[1]!))) return undefined;
+  // No page has the hooks of pfBlockerNG, or its DNS lists, their feeds and their settings.
+  if (!place || (parts[0] === 'pfblockerng' && ['hooks', 'dnsLists', 'dnsFeeds', 'dnsSettings'].includes(parts[1]!))) return undefined;
   const [, group, page, to, need] = place;
   const links = (declaration?.links ?? []) as SavedLink[];
   const names = device ? [links.find((link) => kernelName(link, links) === device)?.name ?? device] : declaration ? objectNames(declaration, parts) : [];

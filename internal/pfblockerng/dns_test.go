@@ -267,7 +267,143 @@ func TestDNSFeedCredentialsAndScripts(t *testing.T) {
 // No status has the DNS lists yet: what fails of them must not show as data that the IP lists share.
 func TestDNSFailuresAreNotShared(t *testing.T) {
 	why := msg.New(failedOther)
-	if failed := read(t).Failed([]Failure{{"dnsbl/snapshot", 1, why}, {"dnsbl/feeds", 1, why}, {"dnsbl/manifest", 1, why}, {"feed/dnsbl:" + feedID(1), 1, why}}); len(failed) != 0 {
+	if failed := read(t).Failed([]Failure{{"dnsbl/snapshot", 1, why}, {"dnsbl/feeds", 1, why}, {"dnsbl/manifest", 1, why}, {"extra/top1m", 1, why}, {"feed/dnsbl:" + feedID(1), 1, why}}); len(failed) != 0 {
 		t.Errorf("%+v", failed)
+	}
+}
+
+// Each DNS setting that blocks by itself has Core run, and no other one does.
+func TestDNSSettingsThatBlock(t *testing.T) {
+	c, _ := fake(t, "echo '{}'")
+	for fields, blocks := range map[string]bool{`"tldAllow":true`: true, `"idn":"confusable"`: true, `"safeSearch":true`: true, `"youtube":"moderate"`: true, `"blockDoh":true`: true, `"top1m":true`: false} {
+		// The last of two fields with one name counts.
+		d := json.RawMessage(`{"pfblockerng":{"dnsSettings":{"idn":"off","youtube":"off",` + fields + `}}}`)
+		s, err := Read(d)
+		if err != nil || (s != nil) != blocks {
+			t.Errorf("%s: %v %v", fields, s, err)
+		}
+		// Whatever reads the settings has a report to go with them.
+		if r, err := c.Check(t.Context(), d, nil); err != nil || (r != nil) != blocks {
+			t.Errorf("%s: %v %v", fields, r, err)
+		}
+	}
+	s := read(t)
+	s.DNSSettings.IDN, s.DNSSettings.YouTube, s.DNSSettings.DoHServers = "confusable", "moderate", []string{"dns.google"}
+	doc := s.document(func(string) string { return "" }, DNSForward)
+	if doc["dns"]["idnMode"] != "confusable" || doc["policy/dnsbl"]["safeSearchYoutube"] != "Moderate" ||
+		!reflect.DeepEqual(doc["policy/dnsbl"]["safeSearchDohList"], items("host", []string{`"dns.google"`})) {
+		t.Errorf("%v %v", doc["dns"]["idnMode"], doc["policy/dnsbl"])
+	}
+}
+
+// An IP list counts as on by its own switch, in either family, whatever the DNS lists are.
+func TestReadFileIPLists(t *testing.T) {
+	for _, family := range []string{"ipv4", "ipv6"} {
+		for _, on := range []bool{true, false} {
+			s := read(t)
+			s.DNSSettings.SafeSearch = true
+			s.IPLists = []IPList{{Name: "A", Family: family, Action: "deny", Enabled: on}}
+			content, _ := s.File(nil, DNSForward)
+			if f, err := ReadFile([]byte(content)); err != nil || f.IPLists != on || !f.Lists {
+				t.Errorf("%s, on is %v: %+v %v", family, on, f, err)
+			}
+		}
+	}
+}
+
+// settingsDeclaration has each DNS setting that blocks by itself, no list, and each other one away from Core's default.
+const settingsDeclaration = `{"dns":{"localDomain":"home.lan"},"pfblockerng":{"dnsSettings":{"response":"nxdomain","wildcard":true,"wildcardExclusions":["co.example"],
+	"tldAllow":true,"tlds":["org","com"],"top1m":false,"top1mSource":"majestic","top1mCount":50,"top1mTlds":["net"],"idn":"all","idnMalicious":false,"idnSuspicious":true,
+	"cnameValidation":true,"safeSearch":true,"youtube":"strict","blockDoh":true,"parsing":"lenient","shortRegex":true,"sharedSuffixes":false,"allowSharedSuffixes":true,
+	"feedsAtPublicSuffixes":"apex","feedsAtSharedSuffixes":"ignore"}}}`
+
+func TestDNSSettingsDocument(t *testing.T) {
+	s, err := Read(json.RawMessage(settingsDeclaration))
+	if err != nil || s == nil {
+		t.Fatal("settings that block by themselves need no list", err)
+	}
+	s.DNSSettings.Top1M = true
+	s.DNSLists = []DNSList{{Name: "Own", Response: "nodata", Top1M: true}, {Name: "As_set"}}
+	doc := s.document(func(string) string { return "" }, DNSForward)
+	tlds := func(names ...string) []any { return items("tld", names) }
+	for projection, fields := range map[string]map[string]any{
+		"dns": {"tldWildcard": true, "pslIncludePrivate": false, "pslAllowPrivate": true, "pslFeedPrivatePolicy": "ignore", "pslFeedIcannPolicy": "apex",
+			"idnMode": "on", "idnBlockMalicious": false, "idnEscalateSuspicious": true, "cnameValidation": true, "regexCap": true},
+		"policy/dnsbl": {"enabled": true, "blockResponse": "nxdomain", "tldExclusions": items("domain", []string{"co.example"}), "tldAllow": true,
+			"tldAllowGtld": tlds("arpa", "com", "lan", "org"), "top1m": true, "top1mCount": 50, "top1mInclusions": tlds("net"),
+			"safeSearch": true, "safeSearchYoutube": "Strict", "safeSearchDoh": true, "safeSearchDohList": items("host", []string{"."})},
+		"ingest": {"dnsblParseMode": "lenient"},
+		"extras": {"top1mProvider": "majestic"},
+	} {
+		for name, want := range fields {
+			if got := doc[projection][name]; !reflect.DeepEqual(got, want) {
+				t.Errorf("%s.%s: %v, not %v", projection, name, got, want)
+			}
+		}
+	}
+	for i, want := range []map[string]any{{"blockResponse": "nodata", "top1mFilter": true}, {"blockResponse": "nxdomain", "top1mFilter": false}} {
+		if g := doc["policy/dnsbl"]["groups"].([]any)[i].(map[string]any); g["blockResponse"] != want["blockResponse"] || g["top1mFilter"] != want["top1mFilter"] {
+			t.Errorf("list %d: %v", i, g)
+		}
+	}
+	content, _ := s.File(nil, DNSForward)
+	if f, err := ReadFile([]byte(content)); err != nil || !f.Lists || f.IPLists {
+		t.Errorf("%+v %v", f, err)
+	}
+}
+
+// The Core named by PFB_CORE refuses a long expression of a Custom List only while the settings limit their length.
+func TestRealCoreRegexLength(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	feed := `"pfblockerng":{"dnsFeeds":[{"id":"` + feedID(1) + `","name":"Long","kind":"custom","content":"regex","text":"\n` + strings.Repeat("a", 201) + `"}],`
+	declaration := strings.Replace(settingsDeclaration, `"pfblockerng":{`, feed, 1)
+	for limit, want := range map[string][]Problem{`"shortRegex":true`: {{"/pfblockerng/dnsFeeds/0/text", msg.New(typedRegexLong).With(map[string]any{"line": 2, "max": 200})}}, `"shortRegex":false`: nil} {
+		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"shortRegex":true`, limit, 1)), nil)
+		if err != nil || !reflect.DeepEqual(r.Problems, want) {
+			t.Errorf("%s: %+v %v", limit, r, err)
+		}
+	}
+}
+
+// The Core named by PFB_CORE takes the settings, and with no list on makes what they say: the search sites, and every DNS over
+// HTTPS server that it knows, or the ones named.
+func TestRealCoreDNSSettings(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	for _, c := range []struct {
+		servers string
+		others  bool
+	}{{``, true}, {`"dohServers":["cloudflare-dns.com"],`, false}} {
+		declaration := strings.Replace(settingsDeclaration, `"parsing"`, c.servers+`"parsing"`, 1)
+		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), json.RawMessage(declaration), nil)
+		if err != nil || r == nil || len(r.Problems) != 0 {
+			t.Fatalf("%+v %v", r, err)
+		}
+		s, err := Read(json.RawMessage(declaration))
+		if err != nil {
+			t.Fatal(err)
+		}
+		core := updatedCore(t, program, s, nil)
+		if failures, err := core.Failures(t.Context()); err != nil || len(failures) != 0 {
+			t.Errorf("%+v %v", failures, err)
+		}
+		var made string
+		files, _ := filepath.Glob(filepath.Join(filepath.Dir(core.Socket), "resources", "dnsbl~safesearch*"))
+		for _, file := range files {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			made += string(b)
+		}
+		if !strings.Contains(made, `"www.google.com"`) || !strings.Contains(made, `"cloudflare-dns.com"`) ||
+			strings.Contains(made, `"security.cloudflare-dns.com"`) != c.others || strings.Contains(made, `"dns.google"`) != c.others {
+			t.Errorf("with %q, Core made %d files: %.600s", c.servers, len(files), made)
+		}
 	}
 }

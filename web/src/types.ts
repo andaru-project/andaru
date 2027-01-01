@@ -1449,6 +1449,7 @@ export interface Snapshot {
       ipFeeds?: PfbFeed[];
       ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound' | 'log'>>;
       dnsLists?: Array<{ id: string; name: string; enabled: boolean }>;
+      dnsSettings?: { tldAllow?: boolean; idn?: string; safeSearch?: boolean; youtube?: string; blockDoh?: boolean };
       ipSettings?: { combined?: string[]; place?: PfbPlace; maxmind?: { account: string; licenseKey: SecretView } };
     };
   };
