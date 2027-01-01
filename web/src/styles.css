@@ -323,6 +323,24 @@ body {
   word-break: keep-all;
 }
 
+.weekdays {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(7, 1fr);
+}
+
+/* All seven days fit in one row, and none moves when it is chosen: the fill tells it, without the check mark. */
+.weekdays .mantine-Chip-label {
+  height: 2.75rem;
+  justify-content: center;
+  padding: 0;
+  width: 100%;
+}
+
+.weekdays .mantine-Chip-iconWrapper {
+  display: none;
+}
+
 /* A state is a word or two, and so is what a rule names: they are never cut short to fit a column. */
 .data-table td[data-column="state"] .mantine-Badge-root,
 .data-table td[data-column="kind"] .mantine-Badge-root,

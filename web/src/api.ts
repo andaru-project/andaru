@@ -39,6 +39,8 @@ import type {
   MetricsService,
   MetricsServiceWrite,
   SystemSettings,
+  Clock,
+  Schedule,
   UpnpService,
   LogEntry,
   LogSettings,
@@ -884,6 +886,26 @@ export class ApiClient {
 
   deleteDns(version: string) {
     return this.request('/api/v1/config/dns', { method: 'DELETE', headers: { 'If-Match': `"dns.${version}"` } }, true);
+  }
+
+  schedules() {
+    return this.request<SavedList<Schedule>>('/api/v1/config/schedules');
+  }
+
+  saveSchedule(schedule: Omit<Schedule, 'id'>, saved?: SavedObject<Schedule>) {
+    return this.save('/api/v1/config/schedules', schedule, saved);
+  }
+
+  deleteSchedule(id: string, version: string) {
+    return this.request(`/api/v1/config/schedules/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }, true);
+  }
+
+  clock() {
+    return this.singleton<Clock>('/api/v1/config/clock');
+  }
+
+  saveClock(value: Clock, version: string) {
+    return this.request<SavedObject<Clock>>('/api/v1/config/clock', { method: 'PUT', headers: { 'If-Match': `"clock.${version}"` }, body: JSON.stringify(value) }, true);
   }
 
   upnp() {
