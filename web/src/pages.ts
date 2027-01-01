@@ -25,6 +25,7 @@ export const pageTitles: Record<string, string> = {
   '/pfblockerng/general': t('page.pfblockerng.general'),
   '/pfblockerng/ip': t('page.pfblockerng.ip'),
   '/pfblockerng/dns': t('page.pfblockerng.dns'),
+  '/pfblockerng/policies': t('page.pfblockerng.policies'),
   '/pfblockerng/users': t('page.pfblockerng.users'),
   '/pfblockerng/update': t('page.pfblockerng.update'),
   '/pfblockerng/feeds': t('page.pfblockerng.feeds'),

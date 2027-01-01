@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -50,13 +51,14 @@ type Store struct {
 	catalog         *addon.CatalogSource
 	managementHosts []string
 	coreCheck       CoreCheck
+	dohServers      string // the file of pfblockerng.ReadDoHServers
 }
 
 // CoreCheck has pfBlockerNG's Core judge the settings that a declaration makes of its section, as pfblockerng.Checker does.
 type CoreCheck func(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*pfblockerng.Report, error)
 
 // SetCoreCheck has each save that changes pfBlockerNG's section judged by check. A restore and a sync are not: the
-// preflight judges what they saved. It must be called before the store is shared across goroutines.
+// preflight judges what they saved, but for the DNS over HTTPS servers, which only a save looks up. It must be called before the store is shared across goroutines.
 func (s *Store) SetCoreCheck(check CoreCheck) { s.coreCheck = check }
 
 // SetCatalog attaches the add-on catalog source so add-on writes are checked against their manifests.
@@ -70,8 +72,9 @@ func (s *Store) SetManagementOrigins(origins []string) {
 	s.managementHosts = extractOriginHosts(origins)
 }
 
-// checkPfBlockerNG is what Core refuses of d's section, by its paths in d. A check that cannot be made refuses it too.
-func (s *Store) checkPfBlockerNG(ctx context.Context, d *declaration, secrets secretDocument) []FieldError {
+// checkPfBlockerNG is what Core refuses of d's section, by its paths in d, and the DNS over HTTPS servers beyond old that it does
+// not know. A check that cannot be made refuses it too.
+func (s *Store) checkPfBlockerNG(ctx context.Context, old *pfbSettings, d *declaration, secrets secretDocument) []FieldError {
 	raw, err := json.Marshal(map[string]any{"pfblockerng": d.PfBlockerNG})
 	values := map[string]secret.SecretValue{}
 	for _, h := range d.PfBlockerNG.coreSecrets() {
@@ -88,6 +91,31 @@ func (s *Store) checkPfBlockerNG(ctx context.Context, d *declaration, secrets se
 	if report != nil {
 		for _, p := range report.Problems {
 			out = append(out, fieldError(p.Path, p.Message))
+		}
+	}
+	return append(out, s.unknownDoHServers(ctx, old, &d.PfBlockerNG)...)
+}
+
+// unknownDoHServers are the DNS over HTTPS servers that settings add to those of old and that Core's list lacks: Core would block
+// nothing for them. One of old stays, as Core may have known it before. A list that does not read refuses none.
+func (s *Store) unknownDoHServers(ctx context.Context, old, settings *pfbSettings) (out []FieldError) {
+	saved := slices.Sorted(maps.Values(old.dohServers()))
+	added := settings.dohServers()
+	maps.DeleteFunc(added, func(_, server string) bool {
+		_, found := slices.BinarySearch(saved, server)
+		return found
+	})
+	if len(added) == 0 {
+		return nil
+	}
+	known, err := pfblockerng.ReadDoHServers(cmp.Or(s.dohServers, pfblockerng.DoHServersFile))
+	if err != nil {
+		slog.WarnContext(ctx, "the DNS over HTTPS servers of pfBlockerNG's settings were not checked", "error", err)
+		return nil
+	}
+	for _, path := range slices.Sorted(maps.Keys(added)) {
+		if !slices.Contains(known, added[path]) {
+			out = append(out, fieldError(path, msg.New(pfblockerngDoHServerUnknown).With(map[string]any{"server": added[path]})))
 		}
 	}
 	return out
@@ -586,7 +614,9 @@ func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Change
 		p.update = id
 	}
 	if s.coreCheck != nil {
-		input.checkLists = func(d *declaration, secrets secretDocument) []FieldError { return s.checkPfBlockerNG(ctx, d, secrets) }
+		input.checkLists = func(d *declaration, secrets secretDocument) []FieldError {
+			return s.checkPfBlockerNG(ctx, &current.Config.PfBlockerNG, d, secrets)
+		}
 	}
 	p.prepared, e = prepareChangesWithCatalog(&current, input, next, time.Now().UTC(), p.catalog(), s.managementHosts)
 	if e != nil {
