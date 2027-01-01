@@ -78,7 +78,7 @@ export function DnsLogRow({ entry: { dns, message, identifier, priority }, time,
   return (
     <LogRow time={time} message={message} words={<LogWords badge={actions[action]?.label() ?? action} color={actions[action]?.color ?? 'gray'} parts={[
       client ? t('logs.dns.asked', { client, name: asked }) : asked,
-      answer && answered(answer, type, ask),
+      answer && (action === 'fail' ? answer : answered(answer, type, ask)),
       allowedBy && t('logs.dns.allowedBy', { rule: allowedBy }),
       ...blockedBy(dns, groups, feeds),
       policy && (policyName ? t('logs.dns.policy', { name: policyName }) : t('logs.dns.somePolicy')),
