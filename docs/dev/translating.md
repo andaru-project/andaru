@@ -180,7 +180,7 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Node, repository (settings sync) | Nœud, dépôt | Nó, repositório | |
 | Join (a repository) | Rejoindre, l'adhésion | Ingressar, o ingresso | |
 | Commit, push, pull | Commit, envoi, récupération | Commit, envio, pull | |
-| Allowed signers, deploy key, host key | Signataires autorisés, clé de déploiement, clé d'hôte | Signatários permitidos, chave de implantação, chave do host | |
+| Allowed signers, deploy key, host key | Signataires autorisés, clé de déploiement, clé d'hôte | Signatários permitidos, chave de implantação, chave de host | |
 | Passphrase | Phrase secrète | Frase secreta | |
 | Store (what a backup holds) | Données | Dados | Not the secret store |
 | Head (of the settings repository) | Dernier commit | Commit mais recente | |
@@ -217,6 +217,10 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Feed | Liste | Feed | What pfBlockerNG downloads, in pfBlockerNG's own words |
 | Group | Groupe | Grupo | Feeds and other entries with one action |
 | Custom List | Liste personnalisée | Lista personalizada | Entries that the user types |
+| Entry (of a feed or a list) | Entrée | Entrada | |
+| Wildcard Blocking | Blocage avec sous-domaines | Bloqueio com subdomínios | |
+| TLD Allow | TLD autorisés | TLDs permitidos | Blocks every other TLD |
+| Shared-hosting suffix | Suffixe d'hébergement mutualisé | Sufixo de hospedagem compartilhada | Many owners have names under it, such as github.io |
 | List (the entries that an Update builds) | Table, entrées | Lista | In French "liste" is the feed |
 | List script | Script de liste | Script de feed | |
 | Direction, narrowed | Sens, restreint | Sentido, restrito | Of a group's rule |

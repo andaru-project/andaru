@@ -344,7 +344,7 @@ describe('the DNS settings', () => {
     fireEvent.change(screen.getByLabelText('Allowed TLDs'), { target: { value: 'com\n.Org # ours\nco.uk\ncom\n' } });
     save();
     await waitFor(() => expect(written(mock)).toHaveLength(1));
-    expect(written(mock)[0]).toEqual({ ...dnsDefaults, tldAllow: true, tlds: ['com', 'org', 'co.uk'] });
+    expect(written(mock)[0]).toEqual({ ...dnsDefaults, wildcardExclusions: [], tldAllow: true, tlds: ['com', 'org', 'co.uk'] });
     expect(new Headers(mock.mock.calls.find(([, init]) => init?.method === 'PUT')![1]!.headers).get('If-Match')).toBe('"pfblockerng.dnsSettings.0"');
     expect(await screen.findByText('Saved')).toBeInTheDocument();
   });
@@ -365,6 +365,19 @@ describe('the DNS settings', () => {
     expect(written(mock)[0]).toEqual({ ...dnsDefaults, safeSearch: true, wildcardExclusions: ['a.example'], tlds: ['zip'], top1mTlds: ['com'], dohServers: ['dns.example'], top1mSource: 'cloudflare', cloudflareToken: {} });
   });
 
+  it('takes exclusions with Wildcard Blocking off, as they narrow Adblock rules too', async () => {
+    const mock = routes(stored({ wildcard: false }));
+    await openSettings();
+    const field = screen.getByLabelText('Wildcard Blocking Exclusions');
+    fireEvent.change(field, { target: { value: 'not a name' } });
+    save();
+    expect(await screen.findByText(/^not a name /)).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: 'example.com\ncom' } });
+    save();
+    await waitFor(() => expect(written(mock)).toHaveLength(1));
+    expect(written(mock)[0]).toMatchObject({ wildcard: false, wildcardExclusions: ['example.com', 'com'] });
+  });
+
   it('says why it has no list of servers', async () => {
     routes({ ...stored({ blockDoh: true }), '/api/v1/pfblockerng/doh-servers': () => jsonResponse(503, { error: { code: 'DOH_SERVERS_UNAVAILABLE', message: 'No list.' } }) });
     await openSettings();
@@ -383,13 +396,13 @@ describe('the DNS settings', () => {
   });
 
   it('drops a change that a switch hides again, and says what the engine has against a hidden setting', async () => {
-    const mock = routes({ ...stored({ idn: 'confusable', wildcardExclusions: ['a.example'] }), [`PUT ${path}`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/wildcardExclusions/0', message: 'Bad domain.' }] } }) });
+    const mock = routes({ ...stored({ idn: 'confusable', tlds: ['a.example'] }), [`PUT ${path}`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/tlds/0', message: 'Bad domain.' }] } }) });
     await openSettings();
     fireEvent.click(screen.getByRole('switch', { name: /^Block suspicious names too/ }));
     fireEvent.change(screen.getByLabelText('IDN Blocking'), { target: { value: 'off' } });
     save();
     expect(await screen.findByText(/Bad domain\./)).toBeInTheDocument();
-    expect(written(mock)[0]).toMatchObject({ idn: 'off', idnSuspicious: false, wildcardExclusions: ['a.example'] });
+    expect(written(mock)[0]).toMatchObject({ idn: 'off', idnSuspicious: false, tlds: ['a.example'] });
   });
 
   it.each([['dns.google', ['a.example', 'dns.google']], ['a.example', undefined]])('blocks the DNS over HTTPS servers that are chosen, or all: %s', async (clicked, servers) => {
@@ -409,7 +422,7 @@ describe('the DNS settings', () => {
     expect(screen.queryByRole('textbox', { name: 'Number of domains' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save DNS settings' }));
     await waitFor(() => expect(written(mock)).toHaveLength(1));
-    expect(written(mock)[0]).toEqual({ ...dnsDefaults, top1mSource: 'majestic' });
+    expect(written(mock)[0]).toEqual({ ...dnsDefaults, wildcardExclusions: [], top1mSource: 'majestic' });
   });
 
   it('asks for the token of Cloudflare, also while TOP1M is off', async () => {
