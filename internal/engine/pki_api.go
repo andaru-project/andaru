@@ -727,6 +727,7 @@ func (a *pkiAPI) generateCA(raw []byte) func(context.Context, string) (map[strin
 	if !strictJSON(raw, &req, "name", "commonName", "organization", "keyAlgorithm", "validDays", "parentCaId") {
 		return nil
 	}
+	req.Name, req.CommonName, req.Organization = strings.TrimSpace(req.Name), strings.TrimSpace(req.CommonName), strings.TrimSpace(req.Organization)
 	return func(ctx context.Context, id string) (map[string]any, *renewal, *apiFailure) {
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f
@@ -767,6 +768,10 @@ func (a *pkiAPI) generateCertificate(raw []byte) func(context.Context, string) (
 	}
 	if !strictJSON(raw, &req, "name", "caId", "commonName", "sans", "usage", "keyAlgorithm", "validDays") {
 		return nil
+	}
+	req.Name, req.CommonName = strings.TrimSpace(req.Name), strings.TrimSpace(req.CommonName)
+	for i := range req.SANs {
+		req.SANs[i] = strings.TrimSpace(req.SANs[i])
 	}
 	return func(ctx context.Context, id string) (map[string]any, *renewal, *apiFailure) {
 		if f := validName(req.Name); f != nil {

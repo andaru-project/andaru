@@ -93,6 +93,14 @@ func TestIdentityAPICreationTargetsAndTokenReplay(t *testing.T) {
 	if !strings.Contains(users.Body.String(), `"displayName":"Worker"`) {
 		t.Fatalf("a display name keeps the white space around it: %s", users.Body)
 	}
+	revision, err := identities.Revision(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := identityRequest(handler, http.MethodPatch, "/api/v1/users/"+accountResult.Target, `{"displayName":" Helper ","expectedRevision":`+strconv.FormatInt(revision, 10)+`}`, "account-rename-1")
+	if account, err := identities.GetAccount(context.Background(), accountResult.Target); renamed.Code != http.StatusOK || err != nil || account.DisplayName != "Helper" {
+		t.Fatalf("renamed: %d %s %+v %v", renamed.Code, renamed.Body, account, err)
+	}
 
 	tokenBody := `{"accountId":"` + admin.ID + `","name":" automation ","scope":["status.read"],"noExpiry":true}`
 	issued := identityRequest(handler, http.MethodPost, "/api/v1/tokens", tokenBody, "token-create-1")

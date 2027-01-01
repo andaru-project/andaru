@@ -555,6 +555,7 @@ func (a *openvpnAPI) importProfile(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(pkiRequestInvalidJSON))
 		return
 	}
+	req.Name = strings.TrimSpace(req.Name) // the CAs are named after it
 	actor, ok := actorFromRequest(r)
 	if !ok {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))

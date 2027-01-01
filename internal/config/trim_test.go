@@ -97,6 +97,9 @@ func TestWrittenTextTrimmedBeforeChecks(t *testing.T) {
 	}
 	mustRun(t, &s, `{"operations":[{"op":"create","collection":"aliases.addresses","value":{"name":"host","kind":"host","address":" 192.0.2.7 "}}]}`)
 
+	// The limit of a length counts after it, in the check of the batch's shape too.
+	mustRun(t, &s, create(strings.Repeat(" ", 100)+strings.Repeat("N", 100)))
+
 	mustRun(t, &s, create("OTHER"))
 	j := slices.IndexFunc(s.Config.Zones, func(z zone) bool { return z.Name == "OTHER" })
 	s.Config.Zones[j].Name = "OFFICE "

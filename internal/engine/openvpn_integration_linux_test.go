@@ -463,7 +463,7 @@ func TestOpenVPNImportProfile(t *testing.T) {
 	if w := importProfile(other, `{"name":"user","zone":"`+otherZone+`","username":"branch","profile":`+quote(userProfile)+`}`); w.Code != 422 || !strings.Contains(w.Body.String(), "/password") {
 		t.Fatalf("no password %d %s", w.Code, w.Body)
 	}
-	w = importProfile(other, `{"name":"user","zone":"`+otherZone+`","username":"branch","password":"`+password+`","profile":`+quote(userProfile)+`}`)
+	w = importProfile(other, `{"name":" user ","zone":"`+otherZone+`","username":"branch","password":"`+password+`","profile":`+quote(userProfile)+`}`)
 	if w.Code != 201 || strings.Contains(w.Body.String(), password) || !strings.Contains(w.Body.String(), `"username":"branch"`) || !strings.Contains(w.Body.String(), `"isSet":true`) || counts(other) != "3 0 0 1" {
 		t.Fatalf("password import %d %s %s", w.Code, w.Body, counts(other))
 	}

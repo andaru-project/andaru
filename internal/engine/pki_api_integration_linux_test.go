@@ -87,12 +87,12 @@ func TestPKIRoutes(t *testing.T) {
 		return v.Value["id"].(string), v.Value
 	}
 
-	rootID, root := created(call("POST", "/api/v1/pki/cas/generate", `{"name":"Root","commonName":"Andaru Root","organization":"Lab","keyAlgorithm":"ecdsa-p384","validDays":3650}`, ""))
-	if !strings.HasPrefix(rootID, "ca_") || root["keyRef"].(map[string]any)["isSet"] != true {
+	rootID, root := created(call("POST", "/api/v1/pki/cas/generate", `{"name":" Root","commonName":" Andaru Root ","organization":"Lab ","keyAlgorithm":"ecdsa-p384","validDays":3650}`, ""))
+	if !strings.HasPrefix(rootID, "ca_") || root["keyRef"].(map[string]any)["isSet"] != true || root["subject"] != "CN=Andaru Root,O=Lab" {
 		t.Fatalf("root CA %v", root)
 	}
 	interID, _ := created(call("POST", "/api/v1/pki/cas/generate", `{"name":"Issuing","commonName":"Andaru Issuing","keyAlgorithm":"ecdsa-p256","validDays":365,"parentCaId":"`+rootID+`"}`, ""))
-	crtID, crt := created(call("POST", "/api/v1/pki/certificates/generate", `{"name":"fw","caId":"`+interID+`","commonName":"fw.example.com","sans":["fw.example.com","192.0.2.1"],"usage":"server","keyAlgorithm":"rsa-2048","validDays":90}`, ""))
+	crtID, crt := created(call("POST", "/api/v1/pki/certificates/generate", `{"name":"fw","caId":"`+interID+`","commonName":"fw.example.com ","sans":[" fw.example.com","192.0.2.1 "],"usage":"server","keyAlgorithm":"rsa-2048","validDays":90}`, ""))
 	if crt["caId"] != interID || crt["keyAlgorithm"] != "rsa-2048" || !strings.Contains(crt["chainPem"].(string), "CERTIFICATE") || len(crt["sans"].([]any)) != 2 {
 		t.Fatalf("certificate %v", crt)
 	}
