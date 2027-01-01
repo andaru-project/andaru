@@ -67,6 +67,7 @@ const (
 	failedStopped      msg.Key = "pfblockerng.failed.stopped"
 	failedTooLarge     msg.Key = "pfblockerng.failed.tooLarge"
 	failedTop1M        msg.Key = "pfblockerng.failed.top1m"
+	failedTop1MRefused msg.Key = "pfblockerng.failed.top1mRefused"
 	failedTop1MStatus  msg.Key = "pfblockerng.failed.top1mStatus"
 	failedUnlocks      msg.Key = "pfblockerng.failed.unlocks"
 	failedUnreadable   msg.Key = "pfblockerng.failed.unreadable"
@@ -239,7 +240,10 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 		return msg.New(failedCategories)
 	}
 	if resource == top1mDownload || resource == top1mList {
-		if code == "http_status" && answered {
+		switch {
+		case code == "http_status" && refused: // Cloudflare's answer to a wrong token
+			return msg.New(failedTop1MRefused).With(map[string]any{"status": status})
+		case code == "http_status" && answered:
 			return msg.New(failedTop1MStatus).With(map[string]any{"status": status})
 		}
 		return msg.New(failedTop1M)

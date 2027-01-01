@@ -221,8 +221,8 @@ describe('PfbUpdateScreen', () => {
     renderUpdate();
     expect(await screen.findByText('Brazil and Germany (IPv4)')).toBeInTheDocument();
     expect(screen.getByText('AS64496 (IPv6)')).toBeInTheDocument();
-    expect(screen.getByText('Categories adult and press (DNS)')).toBeInTheDocument();
-    expect(screen.getByText('Category gone (DNS)')).toBeInTheDocument();
+    expect(screen.getByText('Categories Adult and News (DNS)')).toBeInTheDocument();
+    expect(screen.getByText('Category ut1/gone (DNS)')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Brazil|AS64496|adult/ })).toBeNull();
   });
 

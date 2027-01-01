@@ -26,6 +26,7 @@ const (
 	pfbCatalogNotWaiting  msg.Key = "api.pfblockerng.catalogNotWaiting"
 	pfbCatalogUnavailable msg.Key = "api.pfblockerng.catalogUnavailable"
 	pfbCountriesUnread    msg.Key = "api.pfblockerng.countriesUnavailable"
+	pfbDoHServersUnread   msg.Key = "api.pfblockerng.dohServersUnavailable"
 	pfbUnavailable        msg.Key = "api.pfblockerng.unavailable"
 	pfbUpdateInvalid      msg.Key = "api.pfblockerng.updateInvalid"
 )
@@ -37,6 +38,8 @@ const (
 	pfbCatalogPath = "/api/v1/pfblockerng/catalog"
 	// pfbCountriesPath serves the countries that a list can hold (pfblockerng.ReadCountries).
 	pfbCountriesPath = "/api/v1/pfblockerng/countries"
+	// pfbDoHServersPath serves the DNS over HTTPS servers that can be blocked (pfblockerng.ReadDoHServers).
+	pfbDoHServersPath = "/api/v1/pfblockerng/doh-servers"
 )
 
 // pfbStatus is what the API shows of pfBlockerNG. None of it is Core's own text.
@@ -250,9 +253,10 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 // shows, adds and ends temporary unlocks, and says what holds an address.
 type pfbAPI struct {
 	updates *pfbUpdates
-	// bundle is the file of the feeds bundle that came with the image, and countries that of the countries.
-	bundle, countries string
-	audits            *audit.Store
+	// bundle is the file of the feeds bundle that came with the image, countries that of the countries, and dohServers that of the
+	// DNS over HTTPS servers.
+	bundle, countries, dohServers string
+	audits                        *audit.Store
 	// down are the units that do not run.
 	down func(context.Context) ([]string, error)
 }
@@ -321,6 +325,18 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, r, http.StatusOK, map[string]any{"countries": countries})
+	case pfbDoHServersPath:
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			methodNotAllowed(w, r, "GET, HEAD")
+			return
+		}
+		servers, err := pfblockerng.ReadDoHServers(a.dohServers)
+		if err != nil {
+			slog.ErrorContext(r.Context(), "pfBlockerNG's list of DNS over HTTPS servers unavailable", "error", err)
+			writeMessage(w, r, http.StatusServiceUnavailable, "DOH_SERVERS_UNAVAILABLE", msg.New(pfbDoHServersUnread))
+			return
+		}
+		writeJSON(w, r, http.StatusOK, map[string]any{"servers": servers})
 	default:
 		if strings.HasPrefix(r.URL.Path, pfbAddressPath) {
 			a.address(w, r)

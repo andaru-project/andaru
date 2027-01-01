@@ -4,6 +4,7 @@ import { ruleLists } from './dynamicAlias';
 import { engineText, t } from './i18n';
 import { countryName } from './pfbCountries';
 import { familyName, type PfbFamily } from './pfblockerng';
+import { categoryName } from './pfblockerng/categories';
 import { formatTime } from './timezone';
 import { firewallZone, type Applies, type Apply, type SecretView, type Snapshot } from './types';
 
@@ -402,7 +403,8 @@ export function resolveReferences(value: unknown, names: Map<string, string>, co
   if (typeof value === 'string') {
     // The order of a list's entries is that of what they refer to.
     const at = path === 'entries' ? 'entries.ref' : path;
-    return (allowed.has(at) || (collection === 'addons' && at.startsWith('settings.')) ? names.get(value) : undefined) ?? (countryPaths[collection] === at ? countryName(value) : value);
+    return (allowed.has(at) || (collection === 'addons' && at.startsWith('settings.')) ? names.get(value) : undefined) 
+      ?? (countryPaths[collection] === at ? countryName(value) : collection === 'pfblockerng.dnsLists' && at === 'entries.ref' ? categoryName(value) : value);
   }
   if (Array.isArray(value)) {
     return value.map((item) => resolveReferences(item, names, collection, path));

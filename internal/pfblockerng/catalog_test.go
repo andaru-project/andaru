@@ -244,6 +244,25 @@ func TestReadCountries(t *testing.T) {
 	}
 }
 
+// TestShippedDoHServers reads the list of DNS over HTTPS servers beside the bundle that PFBLOCKERNG_BUNDLE names.
+func TestShippedDoHServers(t *testing.T) {
+	bundle := os.Getenv("PFBLOCKERNG_BUNDLE")
+	if bundle == "" {
+		t.Skip("PFBLOCKERNG_BUNDLE names no bundle")
+	}
+	got, err := ReadDoHServers(filepath.Join(filepath.Dir(bundle), filepath.Base(DoHServersFile)))
+	if err != nil || len(got) < 100 || !slices.Contains(got, "dns.google") {
+		t.Fatalf("%d servers: %v", len(got), err)
+	}
+	// The pattern of pfbDomain in the configuration's schema, which takes a chosen one.
+	name := regexp.MustCompile(`^[a-z0-9_-]+(\.[a-z0-9_-]+)*$`)
+	for _, server := range got {
+		if !name.MatchString(server) {
+			t.Errorf("%q cannot be chosen", server)
+		}
+	}
+}
+
 // TestShippedCountries reads the table of countries that the image takes from pfBlockerNG, where the image's build
 // runs it (PFBLOCKERNG_COUNTRIES names the file).
 func TestShippedCountries(t *testing.T) {

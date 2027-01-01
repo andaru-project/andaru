@@ -83,6 +83,7 @@ describe('referenceNames and resolveReferences', () => {
     });
     expect(resolveReferences({ name: 'DE', entries: [{ kind: 'country', ref: 'DE', enabled: true }, { kind: 'asn', ref: 'AS64496', enabled: true }] }, names, 'pfblockerng.ipLists'))
       .toEqual({ name: 'DE', entries: [{ kind: 'country', ref: 'Germany', enabled: true }, { kind: 'asn', ref: 'AS64496', enabled: true }] });
+    expect(resolveReferences({ name: 'ut1/adult', entries: [{ kind: 'category', ref: 'ut1/adult' }, { kind: 'feed', ref: 'gone' }] }, names, 'pfblockerng.dnsLists')).toEqual({ name: 'ut1/adult', entries: [{ kind: 'category', ref: 'Adult' }, { kind: 'feed', ref: 'gone' }] });
     expect(resolveReferences({ reputation: { excludedCountries: ['FR'] } }, names, 'pfblockerng.ipSettings')).toEqual({ reputation: { excludedCountries: ['France'] } });
     // A mapping's group is the provider's text, even when it reads as an ID.
     expect(resolveReferences({ roles: [{ group: 'rol_ops', role: 'rol_ops' }] }, new Map([['rol_ops', 'Operator']]), 'oidc')).toEqual({ roles: [{ group: 'rol_ops', role: 'Operator' }] });

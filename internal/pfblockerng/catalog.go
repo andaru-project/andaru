@@ -434,6 +434,29 @@ func ReadCountries(path string) ([]Country, error) {
 	return out, nil
 }
 
+// DoHServersFile is Core's own list of DNS over HTTPS servers, which it blocks with BlockDoH.
+const DoHServersFile = "/usr/lib/pfblockerng/share/pfb_dnsbl.doh.conf"
+
+var dohServer = regexp.MustCompile(`(?m)^local-zone: "([^"]+)"`)
+
+// ReadDoHServers reads the names of the servers in the list at path. TestShippedDoHServers reads Core's in the image's build.
+func ReadDoHServers(path string) ([]string, error) {
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, line := range dohServer.FindAllSubmatch(text, -1) {
+		name := line[1]
+		out = append(out, string(name))
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s has no server", path)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
 // link is raw when a page may link to it, else "".
 func link(raw string) string {
 	for _, scheme := range []string{"https://", "http://", "mailto:"} {
