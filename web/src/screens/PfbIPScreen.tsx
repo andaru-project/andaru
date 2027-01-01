@@ -17,6 +17,7 @@ import {
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { FirewallCounters, OrderedList, SavedObject, SecretView, Session, Snapshot } from '../types';
 import { usePfbSettingsForm, type FormOnTab, type LoadedSettings } from '../pfbSettingsForm';
+import { HAProxyForm } from '../pfblockerng/HAProxyForm';
 import { usePolledResource, useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 import { EditMark, ErrorDot, Grip } from './Marks';
@@ -30,8 +31,8 @@ import { UnlocksSection } from './PfbUnlocks';
 
 interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
 
-type Tab = 'general' | 'geoip' | 'reputation' | 'crowdsec' | PfbFamily;
-const tabs: Tab[] = ['general', 'geoip', 'reputation', 'crowdsec', 'ipv4', 'ipv6'];
+type Tab = 'general' | 'geoip' | 'reputation' | 'crowdsec' | 'haproxy' | PfbFamily;
+const tabs: Tab[] = ['general', 'geoip', 'reputation', 'crowdsec', 'haproxy', 'ipv4', 'ipv6'];
 
 // failedPart is what failed of a list: a feed or some of its countries or AS numbers, or the list itself.
 function failedPart(f: PfbFailure): string {
@@ -166,7 +167,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   const [refused, setRefused] = useState<Partial<Record<Tab, boolean>>>({});
   const [onRefused] = useState(() => {
     const of = (name: Tab) => (now: boolean) => setRefused((all) => ({ ...all, [name]: now }));
-    return { general: of('general'), geoip: of('geoip'), reputation: of('reputation'), crowdsec: of('crowdsec') };
+    return { general: of('general'), geoip: of('geoip'), reputation: of('reputation'), crowdsec: of('crowdsec'), haproxy: of('haproxy') };
   });
   const readSeq = useRef(0);
   const resource = useResource(useCallback(async () => {
@@ -211,6 +212,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           <Tabs.Tab value="geoip" rightSection={refused.geoip && <ErrorDot />}>{t('pfb.ip.tab.geoip')}</Tabs.Tab>
           <Tabs.Tab value="reputation" rightSection={refused.reputation && <ErrorDot />}>{t('pfb.ip.tab.reputation')}</Tabs.Tab>
           <Tabs.Tab value="crowdsec" rightSection={refused.crowdsec && <ErrorDot />}>{t('pfb.ip.tab.crowdsec')}</Tabs.Tab>
+          <Tabs.Tab value="haproxy" rightSection={refused.haproxy && <ErrorDot />}>{t('pfb.ip.tab.haproxy')}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="general" pt="md" keepMounted={opened.includes('general')}>
           <Loaded resource={resource} what={t('pfb.ip.what')}>
@@ -240,6 +242,12 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           {statusFailed}
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => <CrowdSecForm shown={tab === 'crowdsec'} onRefused={onRefused.crowdsec} api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} status={status.data} timeZone={timeZone} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
+          </Loaded>
+        </Tabs.Panel>
+        <Tabs.Panel value="haproxy" pt="md" keepMounted={opened.includes('haproxy')}>
+          {statusFailed}
+          <Loaded resource={resource} what={t('pfb.ip.what')}>
+            {(data) => <HAProxyForm shown={tab === 'haproxy'} onRefused={onRefused.haproxy} api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} status={status.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
           </Loaded>
         </Tabs.Panel>
         {(['ipv4', 'ipv6'] as const).map((family) => (
