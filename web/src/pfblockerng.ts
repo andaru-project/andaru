@@ -8,9 +8,14 @@ import type { FirewallCounters, RuleCount, SecretView, SecretWrite } from './typ
 // pfBlockerNG's part of the configuration, as the engine serves it.
 
 export type PfbFamily = 'ipv4' | 'ipv6';
+// What the feeds and groups of a kind are about: the addresses of a family, or names. The engine keeps those of names in
+// collections of their own, without a family (pfblockerng/dnsApi).
+export type PfbKind = PfbFamily | 'dns';
 export type PfbAction = 'deny' | 'permit' | 'match' | 'alias' | 'exempt';
 export type PfbClass = 'deny' | 'permit' | 'match' | 'native';
 export type PfbEvery = 'never' | '1h' | '2h' | '3h' | '4h' | '6h' | '8h' | '12h' | 'daily' | 'weekly';
+// What a Custom List of names holds, one on each line.
+export type PfbContent = 'domains' | 'regex' | 'tlds';
 export type PfbFormat = 'auto' | 'regex' | 'rsync';
 export type PfbFeedState = 'enabled' | 'hold';
 export type PfbPlace = 'listsFirst' | 'ownBeforeDeny' | 'ownFirst';
@@ -27,7 +32,7 @@ export interface PfbFeed {
   id: string;
   name: string;
   description?: string;
-  family: PfbFamily;
+  family: PfbKind;
   kind: 'download' | 'custom';
   catalogFeed?: string;
   state?: PfbFeedState;
@@ -45,6 +50,7 @@ export interface PfbFeed {
   // The ID of a script of the administrator's own, or the file name of one that pfBlockerNG ships.
   script?: string;
   text?: string;
+  content?: PfbContent;
 }
 
 // A person or a device, by its IP addresses, networks and MAC addresses.
@@ -52,6 +58,9 @@ export interface PfbUser { id: string; name: string; description?: string; ident
 
 // Whom a policy is for: users and address aliases by their IDs, and networks.
 export interface PfbUserGroup { id: string; name: string; description?: string; users?: string[]; networks?: string[]; aliases?: string[] }
+
+// What groups of addresses and of names have in common.
+export interface PfbGroup { id: string; name: string; description?: string; enabled: boolean; family: PfbKind; entries?: Array<{ kind: string; ref: string; enabled: boolean }> }
 
 // ref is the ID of a feed, the two-letter code of a country, or an AS number such as AS64500.
 export interface PfbEntry { kind: 'feed' | 'country' | 'asn'; ref: string; enabled: boolean }
@@ -177,13 +186,13 @@ export interface PfbFailure {
   reason: EngineMessage | null;
 }
 
-// listFailures are the failures of a list and of what it holds, with those of its countries and AS numbers alone.
-export function listFailures(status: PfbStatus | undefined, list: PfbIPList): PfbFailure[] {
+// listFailures are the failures of a list and of what it holds, with those of its countries, AS numbers and categories alone.
+export function listFailures(status: PfbStatus | undefined, list: PfbGroup): PfbFailure[] {
   const refs = (list.entries ?? []).filter((e) => e.enabled).map((e) => e.ref);
   return (status?.failures ?? []).flatMap((f) => {
     if (f?.kind === 'list') return f.id === list.id ? [f] : [];
     if (f?.kind === 'feed') return refs.includes(f.id) ? [f] : [];
-    if ((f?.kind !== 'country' && f?.kind !== 'asn') || f.family !== list.family) return [];
+    if ((f?.kind !== 'country' && f?.kind !== 'asn' && f?.kind !== 'category') || f.family !== list.family) return [];
     const own = (f.refs ?? []).filter((ref) => refs.includes(ref));
     return own.length > 0 ? [{ ...f, refs: own }] : [];
   });
@@ -193,13 +202,14 @@ export function listFailures(status: PfbStatus | undefined, list: PfbIPList): Pf
 // it no list, and a text of its own.
 export const countryDataFailure = (status: PfbStatus | undefined) => status?.failures?.find((f) => f?.kind === 'shared' && f.reason?.key?.startsWith('pfblockerng.failed.country'));
 
-export const familyName: Record<PfbFamily, string> = { ipv4: 'IPv4', ipv6: 'IPv6' };
+export const familyName: Record<PfbKind, string> = { ipv4: 'IPv4', ipv6: 'IPv6', dns: 'DNS' };
 
 // The values the engine takes, in the order a person reads them.
 export const pfbActions: PfbAction[] = ['deny', 'permit', 'match', 'alias', 'exempt'];
 export const pfbClasses: PfbClass[] = ['deny', 'permit', 'match', 'native'];
 export const pfbEvery: PfbEvery[] = ['never', '1h', '2h', '3h', '4h', '6h', '8h', '12h', 'daily', 'weekly'];
 export const pfbFormats: PfbFormat[] = ['auto', 'regex', 'rsync'];
+export const pfbContents: PfbContent[] = ['domains', 'regex', 'tlds'];
 export const pfbFeedStates: PfbFeedState[] = ['enabled', 'hold'];
 export const pfbPlaces: PfbPlace[] = ['listsFirst', 'ownBeforeDeny', 'ownFirst'];
 
@@ -213,7 +223,7 @@ export const signsIn = (f: { format: PfbFormat; source: string }) => (f.format =
 export const hasCredentials = (d: PfbFeedDraft) => signsIn(d) && d.signIn && d.credential !== '';
 
 // latestCheck is the last time a feed that is on in the list was checked with success, as the status says, or ''.
-export function latestCheck(status: PfbStatus | undefined, list: PfbIPList): string {
+export function latestCheck(status: PfbStatus | undefined, list: PfbGroup): string {
   const refs = (list.entries ?? []).filter((e) => e.enabled).map((e) => e.ref);
   return (status?.feeds ?? []).filter((f) => refs.includes(f?.id)).map((f) => f.checkedAt ?? '').filter(Boolean).sort().at(-1) ?? '';
 }
@@ -337,13 +347,13 @@ function everyOf(feed: PfbFeed | undefined, kind: PfbFeed['kind']): PfbEvery {
 export const weakTlsSettings = ['skipCertificateCheck', 'allowOldTls'] as const;
 
 // feedDraftOf is the form of a feed, or of a new one of family, whose ID is made here so that lists can take it in the same save.
-export function feedDraftOf(feed: PfbFeed | undefined, family: PfbFamily, kind: PfbFeed['kind'] = 'download'): PfbFeedDraft {
+export function feedDraftOf(feed: PfbFeed | undefined, family: PfbKind, kind: PfbFeed['kind'] = 'download'): PfbFeedDraft {
   return {
     id: feed?.id ?? crypto.randomUUID(), name: feed?.name ?? '', description: feed?.description ?? '', family: feed?.family ?? family, kind: feed?.kind ?? kind, catalogFeed: feed?.catalogFeed ?? '',
     state: feed?.state ?? 'enabled', skipCertificateCheck: Boolean(feed?.skipCertificateCheck), allowOldTls: Boolean(feed?.allowOldTls), every: everyOf(feed, kind), ownTime: Boolean(feed?.update?.at), at: feed?.update?.at ?? { weekday: 1, hour: 0, minute: 0 },
     downloadFrom: feed?.downloadFrom ?? '', source: feed?.source ?? '', format: feed?.format ?? 'auto', signIn: Boolean(feed?.credential), credential: feed?.credential ?? '',
     userField: feed?.userField ?? '', passwordField: feed?.passwordField ?? '', headers: (feed?.headers ?? []).map((h) => ({ key: nextKey(), name: h.name, value: h.value })),
-    script: feed?.script ?? '', shipped: false, text: feed?.text ?? '',
+    script: feed?.script ?? '', shipped: false, text: feed?.text ?? '', content: feed?.content ?? 'domains',
   };
 }
 
@@ -403,6 +413,9 @@ export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
 // range or AS number. Core judges the text.
 export const holdsNames = (text: string) => text.split('\n').map((line) => line.split('#')[0].trim()).some((v) => /\p{L}/u.test(v) && !v.includes(':') && !/^AS\d+$/i.test(v));
 
+// looksUp says whether a feed's names are looked up: those of a Custom List in a group of addresses.
+export const looksUp = (f: Pick<PfbFeed, 'family' | 'kind' | 'text'>) => f.family !== 'dns' && f.kind === 'custom' && holdsNames(f.text ?? '');
+
 // isSentHeader says whether a header row is saved: one with a name or a value. The engine's refusals count those only.
 export const isSentHeader = (h: { name: string; value: string }) => Boolean(h.name.trim() || h.value);
 
@@ -411,7 +424,7 @@ export function feedPayload(d: PfbFeedDraft): PfbFeed {
   const base = { id: d.id, name: d.name.trim(), ...(d.description.trim() ? { description: d.description } : {}), family: d.family, kind: d.kind };
   const update = { every: d.every, ...(d.ownTime && d.every !== 'never' ? { at: d.at } : {}) };
   const script = d.script ? { script: d.script } : {};
-  if (d.kind === 'custom') return { ...base, ...(holdsNames(d.text) ? { update } : {}), ...script, text: d.text };
+  if (d.kind === 'custom') return { ...base, ...(looksUp(d) ? { update } : {}), ...script, ...(d.family === 'dns' ? { content: d.content } : {}), text: d.text };
   const signs = hasCredentials(d);
   const headers = d.headers.filter(isSentHeader);
   return {
@@ -426,9 +439,12 @@ export function feedPayload(d: PfbFeedDraft): PfbFeed {
   };
 }
 
-// placeFeed is a list's entries with the feed id in them: in the place of the feed it takes over from, else at the end.
-export const placeFeed = (entries: PfbEntry[], id: string, from = ''): PfbEntry[] => (entries.some((e) => e.ref === from)
-  ? entries.map((e) => (e.ref === from ? { ...e, ref: id } : e)) : entries.some((e) => e.ref === id) ? entries : [...entries, { kind: 'feed', ref: id, enabled: true }]);
+// placeFeed is a list's entries with the feed id in them: in the place of the feed it takes over from, else at the end, as added.
+export const placeFeed = <E extends { ref: string }>(entries: E[], id: string, from: string, added: E): E[] => (entries.some((e) => e.ref === from)
+  ? entries.map((e) => (e.ref === from ? { ...e, ref: id } : e)) : entries.some((e) => e.ref === id) ? entries : [...entries, added]);
+
+// feedEntry is a feed as a new entry of a group of addresses.
+export const feedEntry = (ref: string): PfbEntry => ({ kind: 'feed', ref, enabled: true });
 
 // asNumber is an AS number as typed, with or without AS, in the form a list holds, or '' for none.
 export function asNumber(typed: string): string {
@@ -438,6 +454,7 @@ export function asNumber(typed: string): string {
 
 const listName = /^[A-Za-z0-9_]{1,24}$/;
 const feedName = /^[A-Za-z0-9_]{1,128}$/;
+const dnsFeedName = /^(?!0$)[A-Za-z0-9_]{1,117}$/;
 
 // checkList catches what the browser can before the engine and Core judge the rest.
 export function checkList(d: PfbListDraft): Map<string, string> {
@@ -451,8 +468,8 @@ export function checkList(d: PfbListDraft): Map<string, string> {
 // checkFeed does the same for a feed.
 export function checkFeed(d: PfbFeedDraft): Map<string, string> {
   const found = new Map<string, string>();
-  if (!feedName.test(d.name.trim())) found.set('name', t('pfb.feed.check.name'));
-  if (d.kind === 'custom' && !d.text.trim()) found.set('text', t('pfb.feed.check.text'));
+  if (!(d.family === 'dns' ? dnsFeedName : feedName).test(d.name.trim())) found.set('name', t('pfb.feed.check.name'));
+  if (d.kind === 'custom' && !d.text.trim()) found.set('text', t(d.family === 'dns' ? 'pfb.dns.feed.check.text' : 'pfb.feed.check.text'));
   if (d.kind === 'download' && !d.source.trim()) found.set('source', t('pfb.feed.check.source'));
   if (d.kind === 'download' && signsIn(d) && d.signIn && !d.credential) found.set('credential', t('pfb.feed.check.credential'));
   if (d.shipped && !d.script) found.set('script', t('pfb.feed.check.script'));
@@ -489,17 +506,21 @@ export function pfbErrors(error: unknown, collection: string, index: number, fie
 // listErrors are the refusals of a list, saved by itself or after the feeds added with it, whose refusals are those of their
 // entries.
 export function listErrors(error: unknown, index: number, entries: PfbEntry[], added: PfbFeed[]) {
-  if (added.length === 0) return pfbErrors(error, 'ipLists', index, listField);
+  return added.length === 0 ? pfbErrors(error, 'ipLists', index, listField) : addedErrors(error, listField, entries, added);
+}
+
+// addedErrors are the refusals of a group that is the last operation of its save, after the feeds added with it.
+export function addedErrors(error: unknown, field: RegExp, entries: Array<{ ref: string }>, added: PfbFeed[]) {
   return fieldErrors(error, (path) => {
     const [, op, rest] = /^\/operations\/(\d+)\/value\/?(.*)$/.exec(path) ?? [];
     if (op === undefined) return '';
-    if (Number(op) === added.length) return listField.exec(rest)?.[1] ?? '';
+    if (Number(op) === added.length) return field.exec(rest)?.[1] ?? '';
     const at = entries.findIndex((e) => e.ref === added[Number(op)]?.id);
     return at < 0 ? '' : `entries/${at}`;
   });
 }
 
-const feedField = /^(name|description|state|skipCertificateCheck|allowOldTls|update\/at|update|downloadFrom|source|format|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers|script|text)(?:\/|$)/;
+const feedField = /^(name|description|state|skipCertificateCheck|allowOldTls|update\/at|update|downloadFrom|source|format|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers|script|text|content)(?:\/|$)/;
 
 // feedErrors are the refusals of a feed, which is the first operation of its save; the lists that change with it follow. One of
 // a field that is not shown is the form's.

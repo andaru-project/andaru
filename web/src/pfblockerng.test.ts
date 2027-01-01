@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
 import {
-  asNumber, countryDataFailure, directions, missingCountryAccess, pfbDefaultSettings, checkFeed, checkList, combinedEntries, dropRowErrors, feedCheck, feedDraftOf, feedErrors, feedPayload, holdsNames, latestCheck, listFailures, listFigures, listDraftOf, listErrors, listPayload, placeFeed, secretPayload, settingsErrors, settingsPayload, slotLabel,
-  type PfbEntry, type PfbFailure, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbStatus,
+  asNumber, countryDataFailure, directions, pfbDefaultSettings, checkFeed, checkList, combinedEntries, dropRowErrors, feedCheck, feedDraftOf, feedErrors, feedPayload, holdsNames, latestCheck, listFailures, listFigures,
+  listDraftOf, listErrors, listPayload, feedEntry, placeFeed, secretPayload, settingsErrors, settingsPayload, slotLabel, type PfbEntry, type PfbFailure, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbStatus,
+  missingCountryAccess,
 } from './pfblockerng';
 
 const stored = { secret: 'pfb_proxy_0a1b', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '3' };
@@ -108,9 +109,9 @@ describe('pfblockerng', () => {
   it('puts a feed at the end of a list once, or in the place of the one it takes over from', () => {
     const a: PfbEntry = { kind: 'feed', ref: 'a', enabled: false };
     const b: PfbEntry = { kind: 'feed', ref: 'b', enabled: true };
-    expect(placeFeed([a], 'b')).toEqual([a, b]);
-    expect(placeFeed([a, b], 'b')).toEqual([a, b]);
-    expect(placeFeed([a, b], 'c', 'a')).toEqual([{ ...a, ref: 'c' }, b]);
+    expect(placeFeed([a], 'b', '', feedEntry('b'))).toEqual([a, b]);
+    expect(placeFeed([a, b], 'b', '', feedEntry('b'))).toEqual([a, b]);
+    expect(placeFeed([a, b], 'c', 'a', feedEntry('c'))).toEqual([{ ...a, ref: 'c' }, b]);
   });
 
   it('signs in only where the feed does: not from a local file, and not once sign-in is off', () => {

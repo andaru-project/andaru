@@ -326,7 +326,7 @@ export class ApiClient {
     return { response, carried, callerSignal, signal, cleanup };
   }
 
-  private async request<T>(path: string, init: RequestInit = {}, csrf = false): Promise<T> {
+  async request<T>(path: string, init: RequestInit = {}, csrf = false): Promise<T> {
     const { response, carried, callerSignal, signal, cleanup } = await this.send(path, init, csrf);
     let body: unknown;
     try {
@@ -596,13 +596,13 @@ export class ApiClient {
   }
 
   // An unset singleton answers a null value at version 0, the version its first save names.
-  private async singleton<T>(path: string): Promise<SavedObject<T> | null> {
+  async singleton<T>(path: string): Promise<SavedObject<T> | null> {
     const saved = await this.request<SavedObject<T | null>>(path);
     return saved.value == null ? null : saved as SavedObject<T>;
   }
 
   // An object is saved whole: created without a saved one, and otherwise replaced against its version.
-  private save<T extends { id: string }, W = Omit<T, 'id'>>(path: string, value: W, saved?: SavedObject<T>) {
+  save<T extends { id: string }, W = Omit<T, 'id'>>(path: string, value: W, saved?: SavedObject<T>) {
     if (!saved) return this.request<SavedObject<T>>(path, { method: 'POST', body: JSON.stringify(value) }, true);
     return this.request<SavedObject<T>>(`${path}/${encodeURIComponent(saved.value.id)}`, {
       method: 'PUT', headers: { 'If-Match': `"${saved.value.id}.${saved.version}"` }, body: JSON.stringify(value),

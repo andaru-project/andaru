@@ -33,6 +33,7 @@ import { NatScreen } from './screens/NatScreen';
 import { OpenVPNScreen } from './screens/OpenVPNScreen';
 import { PfbFeedsScreen } from './screens/PfbFeedsScreen';
 import { PfbGeneralScreen } from './screens/PfbGeneralScreen';
+import { DnsScreen as PfbDnsScreen } from './pfblockerng/DnsScreen';
 import { PfbIPScreen } from './screens/PfbIPScreen';
 import { PfbUsersScreen } from './pfblockerng/UsersScreen';
 import { PfbUpdateScreen } from './screens/PfbUpdateScreen';
@@ -233,6 +234,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
       items: [
         { to: '/pfblockerng/general', label: t('nav.pfblockerng.general'), visible: canReadChanges },
         { to: '/pfblockerng/ip', label: t('nav.pfblockerng.ip'), visible: canReadChanges },
+        { to: '/pfblockerng/dns', label: t('nav.pfblockerng.dns'), visible: canReadChanges },
         { to: '/pfblockerng/users', label: t('nav.pfblockerng.users'), visible: canReadChanges },
         { to: '/pfblockerng/update', label: t('nav.pfblockerng.update'), visible: canReadChanges || canReadStatus },
         { to: '/pfblockerng/feeds', label: t('nav.pfblockerng.feeds'), visible: canReadChanges },
@@ -327,6 +329,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     '/firewall/zones': <ZonesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/pfblockerng/general': <PfbGeneralScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/pfblockerng/ip': <PfbIPScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/pfblockerng/dns': <PfbDnsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/pfblockerng/users': <PfbUsersScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/pfblockerng/update': <PfbUpdateScreen api={api} session={session} changes={changes.data} onSessionLost={onSessionLost} />,
     '/pfblockerng/feeds': <PfbFeedsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,

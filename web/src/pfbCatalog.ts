@@ -1,4 +1,4 @@
-import { listDraftOf, placeFeed, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbListDraft, pfbEvery } from './pfblockerng';
+import { feedEntry, listDraftOf, placeFeed, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbKind, type PfbListDraft, pfbEvery } from './pfblockerng';
 import type { SavedObject } from './types';
 
 // pfBlockerNG's catalog of known feeds, as GET /api/v1/pfblockerng/catalog serves it, with its texts in the page's
@@ -46,14 +46,17 @@ export interface PfbCatalog {
   credentials: Record<string, PfbCatalogCredentials>;
 }
 
+// catalogFeeds are the feeds of a kind.
+export const catalogFeeds = (catalog: PfbCatalog | undefined, family: PfbKind): PfbCatalogFeed[] => catalog?.[family === 'dns' ? 'dnsbl' : family] ?? [];
+
 // catalogFeed is the feed with an ID.
-export const catalogFeed = (catalog: PfbCatalog | undefined, family: PfbFamily, id: string | undefined) => catalog?.[family].find((f) => f.id === id);
+export const catalogFeed = (catalog: PfbCatalog | undefined, family: PfbKind, id: string | undefined) => catalogFeeds(catalog, family).find((f) => f.id === id);
 
 // feedTitle is what the user calls a feed: a predefined one by the catalog's long name, unless another feed has that too or
 // the user named it, and any other by its own name.
 export function feedTitle(catalog: PfbCatalog | undefined, { id, name, family }: PfbFeed) {
   const known = catalogFeed(catalog, family, id);
-  return known?.shortName === name && catalog?.[family].every((f) => f.name !== known.name || f.id === id) ? known.name : name;
+  return known?.shortName === name && catalogFeeds(catalog, family).every((f) => f.name !== known.name || f.id === id) ? known.name : name;
 }
 
 // knownAs is the feed of the catalog that a saved feed is, also as a version of the user's own with the same address and
@@ -104,10 +107,10 @@ function numbered(name: string, taken: string[], max: number) {
 }
 
 // freeName is name, or a numbered one that no feed of the family has.
-export const freeName = (name: string, family: PfbFamily, feeds: PfbFeed[]) => numbered(name, feeds.filter((f) => f.family === family).map((f) => f.name), 128);
+export const freeName = (name: string, family: PfbKind, feeds: PfbFeed[]) => numbered(name, feeds.filter((f) => f.family === family).map((f) => f.name), family === 'dns' ? 117 : 128);
 
 // feedOfCatalog is the feed made of one of the catalog, updated as often as the catalog says.
-export function feedOfCatalog(known: PfbCatalogFeed, family: PfbFamily, feeds: PfbFeed[], credentials: Array<SavedObject<PfbCredentials>>): PfbFeed {
+export function feedOfCatalog(known: PfbCatalogFeed, family: PfbKind, feeds: PfbFeed[], credentials: Array<SavedObject<PfbCredentials>>): PfbFeed {
   const every = pfbEvery.includes(known.every as PfbEvery) ? known.every as PfbEvery : 'daily';
   return followCatalog({ id: known.id, name: freeName(known.shortName, family, feeds), family, kind: 'download', state: 'enabled', update: { every }, format: 'auto' }, known, credentials);
 }
@@ -129,7 +132,7 @@ export interface PfbAddition { draft: PfbListDraft; added: PfbFeed[] }
 // addToList is a list with a feed of the catalog, unsaved.
 export function addToList(draft: PfbListDraft, known: PfbCatalogFeed, feeds: PfbFeed[], credentials: Array<SavedObject<PfbCredentials>>): PfbAddition {
   return {
-    draft: { ...draft, entries: placeFeed(draft.entries, known.id) },
+    draft: { ...draft, entries: placeFeed(draft.entries, known.id, '', feedEntry(known.id)) },
     added: feeds.some((f) => f.id === known.id) ? [] : [feedOfCatalog(known, draft.family, feeds, credentials)],
   };
 }
