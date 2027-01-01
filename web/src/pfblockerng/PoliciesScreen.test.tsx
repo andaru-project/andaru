@@ -180,6 +180,10 @@ it('says which DNS groups of a policy are off or deleted', async () => {
   const panel = await edit(user, 'School nights');
   expect(within(panel).getAllByText('deleted DNS group')[0]).toBeInTheDocument();
   expect(within(panel).getAllByText('Old (off)')[0]).toBeInTheDocument();
+  // Once it is taken out, it is no choice any more.
+  await user.type(within(panel).getByRole('combobox', { name: 'DNS groups' }), '{Backspace}{Backspace}');
+  expect(await screen.findByRole('option', { name: 'Old (off)' })).toBeInTheDocument();
+  expect(screen.queryByText('deleted DNS group')).not.toBeInTheDocument();
 });
 
 it('asks for the TLDs of the most visited domains, and no more once the policy blocks nothing', async () => {
@@ -201,7 +205,10 @@ it('takes a new number of domains, and leaves wildcard blocking to the DNS setti
   const count = within(panel).getByRole('textbox', { name: 'Number of domains' });
   await user.clear(count);
   expect(count).toHaveValue('');
-  await user.type(count, '250');
+  await user.type(count, '1000');
+  // Without its first digit for a moment, as 1000 becomes 2000.
+  await user.type(count, '{Backspace}2', { initialSelectionStart: 1, initialSelectionEnd: 1 });
+  expect(count).toHaveValue('2000');
   // No later policy decides on the DNS groups of this one.
   await user.click(within(panel).getByRole('combobox', { name: 'Wildcard blocking' }));
   expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['As in the DNS settings', 'On', 'Off']);
@@ -210,7 +217,7 @@ it('takes a new number of domains, and leaves wildcard blocking to the DNS setti
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   const { id: _id, wildcard, wildcardExclusions, ...rest } = stored;
   void [_id, wildcard, wildcardExclusions];
-  expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ ...rest, top1mCount: 250 }]);
+  expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ ...rest, top1mCount: 2000 }]);
 });
 
 it('saves a policy with every setting as it was', async () => {

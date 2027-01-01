@@ -3,7 +3,7 @@ import { ActionIcon, Alert, Anchor, Badge, Button, Checkbox, Group, List, Modal,
 import { useCallback, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError, saveFailure, type ApiClient } from '../api';
-import { locale, t } from '../i18n';
+import { t } from '../i18n';
 import { usePanelSave, type PanelProps } from '../panelSave';
 import type { PfbPolicy, PfbResponse } from '../pfblockerng';
 import { scheduleActive, useMinute } from '../schedules';
@@ -76,7 +76,8 @@ export function PfbPoliciesScreen({ api, session, onSaved, onSessionLost }: PfbP
     setNotice(message);
     setFailure('');
     onSaved();
-    void resource.reload();
+    setBusy(true);
+    void resource.reload().finally(() => setBusy(false));
   }
 
   // A change in the list itself. The list waits for it, so that each one goes by what the last one saved.
@@ -235,6 +236,8 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
   const { api, onClose } = panel;
   const [policy, setPolicy] = useState<Omit<PfbPolicy, 'id'>>(saved ? withoutID(saved.value) : { name: '', enabled: true, userGroups: [] });
   const { form, errors, alert, busy, save, refuse, setErrors } = usePanelSave(field, t('pfb.policies.noun'), panel);
+  // As typed: a number without its first digit, such as 000, is still text.
+  const [count, setCount] = useState<string | number>(policy.top1mCount ?? '');
   const [more, setMore] = useState(() => moreSettings.some((key) => policy[key] !== undefined));
   const set = (change: Partial<PfbPolicy>) => { setPolicy((now) => ({ ...now, ...change })); setErrors(without(errors, ...Object.keys(change))); };
 
@@ -246,7 +249,7 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
     if (!policy.bypass && policy.tldAllow && !policy.tlds?.length) missing.set('tlds', t('pfb.policies.tldsRequired'));
     if (!policy.bypass && policy.top1m && !policy.top1mTlds?.length) missing.set('top1mTlds', t('pfb.policies.tldsRequired'));
     if (missing.size > 0) return refuse(missing);
-    const value = written(policy);
+    const value = written({ ...policy, top1mCount: Number(count) || undefined });
     void save(() => api.savePfbPolicy(value, saved), t('pfb.policies.saved', { name: value.name }));
   }
 
@@ -264,7 +267,7 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
   // One that is off says so: the engine refuses it in a policy that is on.
   const groupOptions = [
     ...dnsGroups.map(({ id, name, enabled }) => ({ value: id, label: enabled ? name : t('pfb.policies.dnsLists.off', { name }) })),
-    ...(saved?.value.dnsLists ?? []).filter((id) => !dnsGroups.some((group) => group.id === id)).map((id) => ({ value: id, label: groupIn(dnsGroups)(id) })),
+    ...(policy.dnsLists ?? []).filter((id) => !dnsGroups.some((group) => group.id === id)).map((id) => ({ value: id, label: groupIn(dnsGroups)(id) })),
   ];
 
   return (
@@ -302,7 +305,7 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
               {feature('wildcard', names('wildcardExclusions'))}
               {feature('top1m', (
                 <>
-                  <NumberInput label={t('pfb.policies.top1mCount')} min={1} max={1_000_000} allowDecimal={false} allowNegative={false} thousandSeparator="," placeholder={(1000).toLocaleString(locale)} value={policy.top1mCount ?? ''} error={errors.get('top1mCount')} onChange={(value) => set({ top1mCount: typeof value === 'number' ? value : undefined })} />
+                  <NumberInput label={t('pfb.policies.top1mCount')} min={1} max={1_000_000} allowDecimal={false} allowNegative={false} placeholder="1000" value={count} error={errors.get('top1mCount')} onChange={(value) => { setCount(value); setErrors(without(errors, 'top1mCount')); }} />
                   {names('top1mTlds', true)}
                 </>
               ))}

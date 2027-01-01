@@ -3086,7 +3086,7 @@
   "engine.config.pfblockerng.networkTwice": "The user group has this network more than once. Keep only one.",
   "engine.config.pfblockerng.placeholderNotTaken": "pfBlockerNG signs in to this feed with a user and password only. Remove the field {field} from its address.",
   "engine.config.pfblockerng.policyBypassAlone": "A policy that bypasses all blocking has no other settings. Remove them, or turn off the bypass.",
-  "engine.config.pfblockerng.policyEmpty": "The policy does nothing by itself. Add a DNS group, change a setting other than wildcard blocking, CNAME validation and the answer to a blocked name, or have it bypass all blocking.",
+  "engine.config.pfblockerng.policyEmpty": "The policy does nothing by itself. Add a DNS group, change another setting, or have it bypass all blocking. Wildcard blocking, the answer to a blocked name, and turning on CNAME validation are not enough alone.",
   "engine.config.pfblockerng.policyGroupEmpty": "The user group {group} needs at least one member, because the policy {policy} is on and uses it.",
   "engine.config.pfblockerng.policyListOff": "The DNS group {list} is off, and the policy {policy} is on and uses it. Turn on the DNS group, or remove it from the policy.",
   "engine.config.pfblockerng.policyListUnknown": "Expected an existing DNS group.",
