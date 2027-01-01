@@ -155,6 +155,44 @@ it('says that somebody else changed the policies, and shows what is saved', asyn
   await waitFor(() => expect(screen.queryByText('School nights')).not.toBeInTheDocument());
 });
 
+it('takes one change of the list at a time, and the next goes by what the last saved', async () => {
+  const user = userEvent.setup();
+  let version = '9';
+  let answer: () => void = () => undefined;
+  const { fetch } = show({
+    [policies]: () => jsonResponse(200, { ...list(school, guests), version }),
+    [`PUT ${policies}/order`]: () => new Promise<Response>((resolve) => { answer = () => { version = '10'; resolve(ok()); }; }),
+  });
+  await user.click(await screen.findByRole('button', { name: 'Move the policy Guests up' }));
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'The policy Guests is on' })).toBeDisabled());
+  expect(screen.getByRole('button', { name: 'Move the policy Guests up' })).toBeDisabled();
+  answer();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Move the policy Guests up' })).toBeEnabled());
+  await user.click(screen.getByRole('button', { name: 'Move the policy Guests up' }));
+  await waitFor(() => expect(sent(fetch, 'PUT').map(({ match }) => match)).toEqual(['"order.9"', '"order.10"']));
+});
+
+it('says which DNS groups of a policy are off or deleted', async () => {
+  const user = userEvent.setup();
+  show({ [policies]: list({ ...school, enabled: false, dnsLists: ['dnl_gone', 'dnl_old'] }) });
+  const [first] = await rows();
+  expect(first).toHaveTextContent('DNS groups: deleted DNS group and Old');
+  const panel = await edit(user, 'School nights');
+  expect(within(panel).getAllByText('deleted DNS group')[0]).toBeInTheDocument();
+  expect(within(panel).getAllByText('Old (off)')[0]).toBeInTheDocument();
+});
+
+it('asks for the TLDs of the most visited domains, and no more once the policy blocks nothing', async () => {
+  const user = userEvent.setup();
+  const { onSaved } = show({ [policies]: list({ ...school, top1m: true, tldAllow: true }), [`PUT ${policies}/pol_school`]: ok });
+  const panel = await edit(user, 'School nights');
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  expect(within(panel).getAllByText('Enter at least one TLD.')).toHaveLength(2);
+  await user.click(within(panel).getByRole('radio', { name: 'Block nothing' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+});
+
 it('takes a new number of domains, and leaves wildcard blocking to the DNS settings', async () => {
   const user = userEvent.setup();
   const stored = { ...school, top1m: true, top1mCount: 500, top1mTlds: ['com'], wildcard: true, wildcardExclusions: ['example.org'], cnameValidation: true };

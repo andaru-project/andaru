@@ -4557,6 +4557,7 @@ export interface CatalogArgs {
   "pfb.policies.deleted": { name: string | number };
   "pfb.policies.dnsGroups": { names: string | number };
   "pfb.policies.dnsLists": Record<never, never>;
+  "pfb.policies.dnsLists.deleted": Record<never, never>;
   "pfb.policies.dnsLists.help": Record<never, never>;
   "pfb.policies.dnsLists.none": Record<never, never>;
   "pfb.policies.dnsLists.noneFound": Record<never, never>;

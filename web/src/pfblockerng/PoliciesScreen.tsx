@@ -26,6 +26,8 @@ function withoutID(policy: PfbPolicy) {
   return rest;
 }
 const nameIn = (items: Named[]) => (id: string) => items.find((item) => item.id === id)?.name ?? id;
+// A policy that is off does not keep its DNS groups from being deleted.
+const groupIn = (groups: DnsGroup[]) => (id: string) => groups.find((group) => group.id === id)?.name ?? t('pfb.policies.dnsLists.deleted');
 const options = (items: Named[]) => items.map(({ id, name }) => ({ value: id, label: name }));
 
 // forEveryone is what the DNS settings block or change by themselves, without what is off.
@@ -140,7 +142,7 @@ export function PfbPoliciesScreen({ api, session, onSaved, onSessionLost }: PfbP
                           <Table.Td className="labelled" data-label={t('pfb.policies.when')}>
                             {schedule ? <Group gap="xs"><Text size="sm">{schedule.name}</Text>{policy.enabled && <ActiveBadge active={scheduleActive(schedule.ranges, zone, now)} />}</Group> : <Text size="sm">{t('pfb.policies.always')}</Text>}
                           </Table.Td>
-                          <Table.Td className="labelled" data-label={t('pfb.policies.does')}>{policy.bypass ? <Text size="sm">{t('pfb.policies.blocksNothing')}</Text> : <Does groups={policy.dnsLists?.map(nameIn(dnsGroups)) ?? []} settings={whatItDoes(policy)} />}</Table.Td>
+                          <Table.Td className="labelled" data-label={t('pfb.policies.does')}>{policy.bypass ? <Text size="sm">{t('pfb.policies.blocksNothing')}</Text> : <Does groups={policy.dnsLists?.map(groupIn(dnsGroups)) ?? []} settings={whatItDoes(policy)} />}</Table.Td>
                           <Table.Td className="labelled" style={{ alignItems: 'center' }} data-label={t('pfb.policies.on')}>
                             {canWrite
                               ? <Switch checked={policy.enabled} disabled={busy} aria-label={t('pfb.policies.row.on', { name })} onChange={() => toggle(item)} />
@@ -260,7 +262,10 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
       onChange={(entries) => set({ [key]: [...new Set(entries.flatMap((entry) => entry.toLowerCase().split(/[\s,]+/)).map((entry) => entry.replace(/^\./, '')).filter(Boolean))] })} />
   );
   // One that is off says so: the engine refuses it in a policy that is on.
-  const groupOptions = dnsGroups.map(({ id, name, enabled }) => ({ value: id, label: enabled ? name : t('pfb.policies.dnsLists.off', { name }) }));
+  const groupOptions = [
+    ...dnsGroups.map(({ id, name, enabled }) => ({ value: id, label: enabled ? name : t('pfb.policies.dnsLists.off', { name }) })),
+    ...(saved?.value.dnsLists ?? []).filter((id) => !dnsGroups.some((group) => group.id === id)).map((id) => ({ value: id, label: groupIn(dnsGroups)(id) })),
+  ];
 
   return (
     <EditorDrawer title={saved ? t('common.editNamed', { name: saved.value.name }) : t('pfb.policies.add')} submitLabel={t('pfb.policies.save')} {...{ form, alert, busy, onClose, submit }}>

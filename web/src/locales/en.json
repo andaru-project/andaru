@@ -6620,6 +6620,7 @@
   "pfb.policies.deleted": "The policy {name} is deleted.",
   "pfb.policies.dnsGroups": "DNS groups: {names}",
   "pfb.policies.dnsLists": "DNS groups",
+  "pfb.policies.dnsLists.deleted": "deleted DNS group",
   "pfb.policies.dnsLists.help": "These DNS groups block for the user groups, beside those that block for everyone.",
   "pfb.policies.dnsLists.none": "No DNS groups yet",
   "pfb.policies.dnsLists.noneFound": "No such DNS group",
