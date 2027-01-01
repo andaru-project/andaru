@@ -1447,6 +1447,7 @@ export interface Snapshot {
       portForwards?: PortForward[];
       oneToOne?: OneToOneNat[];
     };
+    logs?: LogSettings;
     pfblockerng?: {
       ipFeeds?: PfbFeed[];
       ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound' | 'log'>>;

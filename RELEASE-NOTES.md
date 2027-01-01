@@ -40,6 +40,8 @@ The firewall log can be filtered by action, address, port and the rule that deci
 
 The rules of pfBlockerNG's groups now log what they match, as on pfSense. The firewall log shows such a packet with the group, and with the feed, country or AS number that had the address. These entries count towards the size and age limits of the firewall log, and are forwarded to a syslog server together with it. To stop them for a group, turn off "Log what this group matches" in its settings under pfBlockerNG > IP.
 
+Select an address under Diagnostics > Connections or in the firewall log to see which of pfBlockerNG's groups have it now, and the feed, country or AS number behind each. Under Firewall > Rules and Firewall > NAT, each rule, pfBlockerNG group and port forward that logs links to the packets that it logged, and so does the default policy, for an account that may read the logs.
+
 The dashboard now opens with what needs attention, above the widgets. This takes the place of the Notifications widget, also for an account that had hidden it. A new widget shows how pfBlockerNG's last Update ended and which addresses are unlocked.
 
 The review before an apply now names each object and shows what changed in words, now and after. The JSON stays behind Details, and a secret shows only that it changed.

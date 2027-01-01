@@ -4,12 +4,13 @@ import { useCallback, useState } from 'react';
 import type { ApiClient } from '../api';
 import { bytes } from '../format';
 import { locale, t } from '../i18n';
-import { usePolledResource } from '../useResource';
+import { useAddressBox } from '../pfblockerng/useAddressBox';
+import { usePolledResource, useResource } from '../useResource';
 import { Loaded } from './Loaded';
 
 const number = new Intl.NumberFormat(locale);
 
-interface ConnectionsScreenProps { api: ApiClient; onSessionLost(): void }
+interface ConnectionsScreenProps { api: ApiClient; canReadConfig: boolean; onSessionLost(): void }
 
 // endpoint is the form the engine's filter matches: [2001:db8::1]:443.
 const endpoint = (address: string, port?: number) =>
@@ -18,12 +19,15 @@ const endpoint = (address: string, port?: number) =>
 const protocolLabel = (protocol: unknown) => (typeof protocol !== 'string' || !protocol ? '—' : protocol.toLowerCase() === 'icmpv6' ? 'ICMPv6' : protocol.toUpperCase());
 const byteCount = (value: number | null) => (typeof value === 'number' && Number.isFinite(value) ? bytes(value) : '—');
 
-export function ConnectionsScreen({ api, onSessionLost }: ConnectionsScreenProps) {
+export function ConnectionsScreen({ api, canReadConfig, onSessionLost }: ConnectionsScreenProps) {
   const [filter, setFilter] = useState('');
   const [applied] = useDebouncedValue(filter.trim(), 300);
   // The answer keeps the filter it was read with: until the next one comes, the screen still shows that one's.
   const load = useCallback(() => api.connections(applied).then((list) => ({ filter: applied, list })), [api, applied]);
   const connections = usePolledResource(load, onSessionLost, 5_000);
+  // An address can be asked about while an IP group is on.
+  const groups = useResource(useCallback(async () => canReadConfig && (await api.pfbStatus()).lists.length > 0, [api, canReadConfig]), onSessionLost).data;
+  const { ask, box } = useAddressBox(api, Boolean(groups), onSessionLost);
   const column = {
     protocol: t('connections.column.protocol'),
     source: t('connections.column.source'),
@@ -57,8 +61,8 @@ export function ConnectionsScreen({ api, onSessionLost }: ConnectionsScreenProps
                     // A connection has no key of its own (two pings to one host look alike); the rows hold no state.
                     <Table.Tr key={index}>
                       <Table.Td data-label={column.protocol}>{protocolLabel(c.protocol)}</Table.Td>
-                      <Table.Td data-label={column.source} ff="monospace">{endpoint(c.source, c.sourcePort)}</Table.Td>
-                      <Table.Td data-label={column.destination} ff="monospace">{endpoint(c.destination, c.destinationPort)}</Table.Td>
+                      <Table.Td data-label={column.source} ff="monospace">{ask(c.source, endpoint(c.source, c.sourcePort))}</Table.Td>
+                      <Table.Td data-label={column.destination} ff="monospace">{ask(c.destination, endpoint(c.destination, c.destinationPort))}</Table.Td>
                       <Table.Td data-label={column.state}>{c.state || '—'}</Table.Td>
                       <Table.Td data-label={column.sent} className="tabular">{byteCount(c.sentBytes)}</Table.Td>
                       <Table.Td data-label={column.received} className="tabular">{byteCount(c.receivedBytes)}</Table.Td>
@@ -70,6 +74,7 @@ export function ConnectionsScreen({ api, onSessionLost }: ConnectionsScreenProps
           </>
         )}
       </Loaded>
+      {box}
     </Stack>
   );
 }

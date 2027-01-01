@@ -12,6 +12,7 @@ import { zoneColorMap } from '../zones';
 import { useResource } from '../useResource';
 import { Address } from './Address';
 import { Loaded } from './Loaded';
+import { LoggedPackets } from './LoggedPackets';
 import { EditMark, Grip } from './Marks';
 import { OneToOneEditor, PortForwardEditor } from './NatEditors';
 import { ZoneBadge } from './ZoneBadge';
@@ -72,7 +73,7 @@ function NatOrderToolbar({
 }
 
 function PortForwardRow({
-  item, position, zones, zoneColors, addresses, canWrite, unlocked, busy, onToggle, onEdit, onDelete,
+  item, position, zones, zoneColors, addresses, canWrite, canReadLogs, unlocked, busy, onToggle, onEdit, onDelete,
 }: {
   item: SavedObject<PortForward>;
   position: number;
@@ -80,6 +81,7 @@ function PortForwardRow({
   zoneColors: Map<string, string>;
   addresses: Map<string, string>;
   canWrite: boolean;
+  canReadLogs: boolean;
   unlocked: boolean;
   busy: boolean;
   onToggle(): void;
@@ -153,6 +155,7 @@ function PortForwardRow({
       <Table.Td data-label={t('nat.column.name')} data-column="name">
         <Text size="sm" fw={600}>{pf.name}</Text>
         {pf.description && <Text size="sm" c="dimmed">{pf.description}</Text>}
+        {canReadLogs && pf.log && !pf.noRedirect && <LoggedPackets id={pf.id} name={title} />}
       </Table.Td>
       {canWrite && (
         <Table.Td className="rule-actions">
@@ -531,6 +534,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
                                       zoneColors={zoneColors}
                                       addresses={addresses}
                                       canWrite={canWrite}
+                                      canReadLogs={session.capabilities.includes('logs.read')}
                                       unlocked={unlocked}
                                       busy={busy}
                                       onToggle={() => {

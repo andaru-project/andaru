@@ -45,7 +45,8 @@ Important details:
 - **Inbound Permit groups apply to forwarded traffic only:** To avoid accidentally exposing services running on the firewall itself, inbound Permit groups are placed in the `forward` chain only. To open a firewall-hosted service to a group, use an **Alias** group and reference it in your own firewall rule.
 - **Match groups** only count and log packets, and always evaluate ahead of Permit/Deny rules.
 - **Logging:** A group logs what its rules match, unless you turn off **Log what this group matches** in its settings. **System › Logs**, source **Firewall**, shows such a packet with the group, and the feed, country or AS number that had the address, and forwarding to a syslog server includes them.
-- **Firewall › Rules** displays the rules of active pfBlockerNG groups read-only in their actual evaluation position with live hit counters.
+- **Which group has an address:** Select an address under **Diagnostics › Connections** or in the firewall log. A box says which groups have it now, and the feed, country or AS number behind each, whether an unlock or an Exempt group lets it through, and where the address is, as far as GeoIP knows. Of several Deny groups that list an address and act in the same directions, usually only the first one keeps it, so the box may not name the others. It needs the right to read the configuration, and at least one IP group that is on.
+- **Firewall › Rules** displays the rules of active pfBlockerNG groups read-only in their actual evaluation position with live hit counters. **Logged packets**, in the row of each group and rule that logs, opens the firewall log with its packets.
 
 ## Feeds, Custom Lists, scripts, and hooks
 

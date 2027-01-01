@@ -1,8 +1,8 @@
 import { Badge, Button, Table, Text } from '@mantine/core';
 import { Fragment, type ReactNode, useId, useState } from 'react';
-import { groupOfSet, packetActions, withoutFamily } from '../firewallLog';
+import { groupOfSet, packetActions } from '../firewallLog';
 import { t } from '../i18n';
-import { countryName } from '../pfbCountries';
+import { holderText } from '../pfblockerng/feedNames';
 import type { FirewallLogEntry, LogEntry } from '../types';
 import { Linked } from './PfbSettingsForm';
 
@@ -30,25 +30,21 @@ function decided({ rule, ruleName, list }: FirewallLogEntry, canReadConfig: bool
   return ruleName ? <Linked text={text} to={portForward ? '/firewall/nat' : '/firewall/rules'} place={ruleName} /> : text(rule);
 }
 
-// What of the group held the address: a feed, or a country or an AS number, which the engine names country_NL and asn_AS64496
-// for Core, with _ after it where a feed has that name.
-function holder(name: string, feeds: Map<string, string>) {
-  const own = withoutFamily(name);
-  const [, kind, ref] = (!feeds.has(name) && /^(country|asn)_([A-Z0-9]+)_*$/.exec(own)) || [];
-  if (kind) return kind === 'asn' ? ref : t('logs.packet.country', { country: countryName(ref) });
-  return t('logs.packet.feed', { feed: feeds.get(name) ?? own });
+// The two addresses of a packet, each what ask makes of it, in the order the language has them.
+function addresses(source: string, destination: string, ask: (address: string) => ReactNode) {
+  return t('logs.packet.addresses', { source: '\u0000s\u0000', destination: '\u0000d\u0000' }).split('\u0000')
+    .map((part, index) => <Fragment key={index}>{part === 's' ? ask(source) : part === 'd' ? ask(destination) : part}</Fragment>);
 }
 
-function Packet({ packet, interfaces, feeds, canReadConfig }: { packet: FirewallLogEntry; interfaces: Map<string, string>; feeds: Map<string, string>; canReadConfig: boolean }) {
+function Packet({ packet, interfaces, feeds, canReadConfig, ask }: { packet: FirewallLogEntry; interfaces: Map<string, string>; feeds: Map<string, string>; canReadConfig: boolean; ask(address: string): ReactNode }) {
   const { action = '', source, destination, protocol, destinationPort, feed, entry, client } = packet;
-  const held = feed && holder(feed, feeds);
   const known = packetActions[action];
   const parts = [
-    source && destination && t('logs.packet.addresses', { source, destination }),
+    source && destination && addresses(source, destination, ask),
     protocol && [/^\d/.test(protocol) ? t('logs.packet.protocol', { number: protocol }) : protocol, destinationPort].filter((part) => part !== undefined).join(' '),
     place(packet, interfaces),
     decided(packet, canReadConfig),
-    held && (entry ? t('logs.packet.entry', { held, entry }) : held),
+    feed && holderText(feed, entry, feeds),
     client && t('logs.packet.device', { name: client }),
   ].filter(Boolean);
   return (
@@ -60,8 +56,8 @@ function Packet({ packet, interfaces, feeds, canReadConfig }: { packet: Firewall
 }
 
 // An entry of the firewall log: what happened in words, with the raw line behind a button.
-// interfaces and feeds are their names now, by the kernel's and Core's.
-export function FirewallLogRow({ entry, time, interfaces, feeds, canReadConfig }: { entry: LogEntry; time: string; interfaces: Map<string, string>; feeds: Map<string, string>; canReadConfig: boolean }) {
+// interfaces and feeds are their names now, by the kernel's and Core's. ask makes an address one that can be asked about.
+export function FirewallLogRow({ entry, time, interfaces, feeds, canReadConfig, ask }: { entry: LogEntry; time: string; interfaces: Map<string, string>; feeds: Map<string, string>; canReadConfig: boolean; ask(address: string): ReactNode }) {
   const [open, setOpen] = useState(false);
   const rawId = useId();
   const raw = <Text size="sm" ff="monospace" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{entry.message}</Text>;
@@ -72,7 +68,7 @@ export function FirewallLogRow({ entry, time, interfaces, feeds, canReadConfig }
       <Table.Td data-label={t('logs.column.happened')}>
         {!firewall ? raw : firewall.lost ? (
           <Text size="sm" component="div"><Badge size="sm" className="plain-badge" variant="light" color="yellow" mr="xs">{t('logs.priority.warning')}</Badge>{t('logs.packet.lost', { count: firewall.lost })}</Text>
-        ) : <Packet packet={firewall} interfaces={interfaces} feeds={feeds} canReadConfig={canReadConfig} />}
+        ) : <Packet packet={firewall} interfaces={interfaces} feeds={feeds} canReadConfig={canReadConfig} ask={ask} />}
         {open && <div id={rawId}>{raw}</div>}
       </Table.Td>
       <Table.Td className="row-actions">

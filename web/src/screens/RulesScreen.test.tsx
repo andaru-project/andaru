@@ -31,8 +31,8 @@ const list = (items = saved) => ({ state: 'saved', savedVersion: '9', version: '
 function show(routes: Parameters<typeof fetchRoutes>[0] = {}, capabilities = ['configuration.read', 'configuration.write']) {
   const onSaved = vi.fn();
   const fetch = fetchRoutes({ '/api/v1/config/rules': list(), '/api/v1/config': config(), ...routes });
-  render(<MemoryRouter><RulesScreen api={new ApiClient('csrf')} session={session(capabilities)} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
-  return { fetch, onSaved };
+  const { unmount } = render(<MemoryRouter><RulesScreen api={new ApiClient('csrf')} session={session(capabilities)} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
+  return { fetch, onSaved, unmount };
 }
 const rows = () => screen.getAllByRole('row').slice(1);
 const sent = (fetch: ReturnType<typeof fetchRoutes>, method: string) => fetch.mock.calls.filter(([, init]) => init?.method === method);
@@ -614,7 +614,7 @@ it('shows CrowdSec\'s block rules ahead of the Deny groups, with what both its s
       rules: { 'list:crowdsec': { packets: 9, bytes: 900 } }, policies: {}, totals: {},
       sets: { crowdsec_v4: { list: 'crowdsec', entries: 1000, packets: 5, bytes: 500 }, crowdsec_v6: { list: 'crowdsec', entries: 200, packets: 4, bytes: 400 } },
     },
-  }, ['configuration.read', 'status.read']);
+  }, ['configuration.read', 'status.read', 'logs.read']);
   const before = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
   expect(listNames(before)).toEqual(['Watch', 'DNS', 'CrowdSec', 'Alpha', 'Alpha', 'Zeta']);
   expect(within(before).getByRole('link', { name: 'CrowdSec, IPv4 and IPv6' })).toHaveAttribute('href', '/pfblockerng/ip?tab=crowdsec');
@@ -623,6 +623,8 @@ it('shows CrowdSec\'s block rules ahead of the Deny groups, with what both its s
   expect(row).toHaveTextContent(/Inbound by\s*any uplink/);
   expect(row).toHaveTextContent(/Outbound by\s*any uplink/);
   expect(row).toHaveTextContent(/Packets\s*9/);
+  // Its rules log nothing.
+  expect(within(row).queryByRole('link', { name: /Logged packets/ })).not.toBeInTheDocument();
 });
 
 it.each([true, false])('shows CrowdSec\'s rules without a group, where the Deny groups would stand, and none while it is off (on: %s)', async (on) => {
@@ -632,6 +634,33 @@ it.each([true, false])('shows CrowdSec\'s rules without a group, where the Deny 
   expect(screen.queryByRole('region', { name: 'pfBlockerNG groups, before your rules' })).toBeNull();
   const after = screen.queryByRole('region', { name: 'pfBlockerNG groups, after your rules' });
   expect(after ? listNames(after) : []).toEqual(on ? ['CrowdSec'] : []);
+});
+
+it('leads from a group that logs to its packets in the firewall log', async () => {
+  show({ '/api/v1/config': placed() }, ['configuration.read', 'logs.read']);
+  const before = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
+  expect(within(before).getByRole('link', { name: 'Logged packets of Alpha, IPv6' })).toHaveAttribute('href', '/system/logs?source=firewall&rule=ipl_6&period=all');
+  expect(within(before).queryByRole('link', { name: /Logged packets of Watch/ })).not.toBeInTheDocument();
+});
+
+it('leads from a rule and a default policy that log to their packets in the firewall log', async () => {
+  const counters = { '/api/v1/status/rule-counters': { rules: {}, policies: {}, totals: {} } };
+  const links = async (value: Record<string, unknown>, capabilities: string[]) => {
+    const { unmount } = show({ ...counters, '/api/v1/config': config(value) }, ['configuration.read', 'status.read', ...capabilities]);
+    await screen.findByRole('region', { name: 'Dropped by the default policy' });
+    const found = screen.queryAllByRole('link', { name: /^Logged packets/ }).map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')]);
+    unmount();
+    return found;
+  };
+  const logs = { firewall: { defaultPolicy: true } };
+  const own = ['Logged packets of rule 2, DNS to the firewall', '/system/logs?source=firewall&rule=rul_b&period=all'];
+  expect(await links({ logs }, ['logs.read'])).toEqual([
+    own,
+    ['Logged packets of Default policy, to this firewall', '/system/logs?source=firewall&rule=policy%3Ainput&period=all'],
+    ['Logged packets of Default policy, between networks', '/system/logs?source=firewall&rule=policy%3Aforward&period=all'],
+  ]);
+  expect(await links({}, ['logs.read'])).toEqual([own]);
+  expect(await links({ logs }, [])).toEqual([]);
 });
 
 it('colors the action of a rule and not that of a list', async () => {

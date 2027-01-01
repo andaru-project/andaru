@@ -44,14 +44,31 @@ type ListedSet struct {
 	Reason  SetReason
 	Entry   string
 	Pending bool
+	// Expires is when the unlock ends, in Unix seconds.
+	Expires int64
 	Feeds   []ListedFeed
+	// Reputation is set when the set has the address by a whole network that Reputation blocks.
+	Reputation Reputed
 }
+
+// Reputed is a network that Reputation blocks as a whole, and the feed that lists the address itself with its entry, or
+// ReputationFeed and the network when none does.
+type Reputed struct {
+	Network string `json:"network"`
+	Feed    string `json:"feed"`
+	Entry   string `json:"entry"`
+}
+
+// ReputationFeed is what Core names in place of a feed for an address that Reputation alone blocks.
+const ReputationFeed = "Reputation"
 
 // ListedAddress is what Core's applied IP sets say of one address.
 type ListedAddress struct {
-	Address     netip.Addr
-	Sets        []ListedSet
-	Country     string
+	Address netip.Addr
+	Sets    []ListedSet
+	Country string
+	// ASN is the number of its network, such as AS64496, and ASName that network's name.
+	ASN, ASName string
 	SetsUnknown bool
 }
 
@@ -280,18 +297,21 @@ type rawListedFeed struct {
 }
 
 type rawListedSet struct {
-	Table   string          `json:"table"`
-	State   string          `json:"state"`
-	Why     string          `json:"reason"`
-	Entry   string          `json:"entry"`
-	Pending bool            `json:"pending"`
-	Feeds   []rawListedFeed `json:"feeds"`
+	Table      string          `json:"table"`
+	State      string          `json:"state"`
+	Why        string          `json:"reason"`
+	Entry      string          `json:"entry"`
+	Pending    bool            `json:"pending"`
+	Expires    int64           `json:"expires"`
+	Feeds      []rawListedFeed `json:"feeds"`
+	Reputation Reputed         `json:"reputation"`
 }
 
 type rawListedAddress struct {
 	Address string         `json:"address"`
 	Sets    []rawListedSet `json:"sets"`
 	Country string         `json:"country"`
+	ASN     string         `json:"asn"`
 	Unknown []string       `json:"unknown"`
 }
 
@@ -333,6 +353,15 @@ func mapListedAddress(raw rawListedAddress) (ListedAddress, error) {
 		Country:     raw.Country,
 		SetsUnknown: slices.Contains(raw.Unknown, "sets"),
 	}
+	// Core writes the number as pfSense shows it: " ASN:  AS64496 | domain:  example.com | name:  Example |".
+	for part := range strings.SplitSeq(raw.ASN, "|") {
+		switch label, value, _ := strings.Cut(strings.TrimSpace(part), ":"); label {
+		case "ASN":
+			out.ASN = strings.TrimSpace(value)
+		case "name":
+			out.ASName = strings.TrimSpace(value)
+		}
+	}
 	for _, rs := range raw.Sets {
 		state := mapSetState(rs.State)
 		reason := mapSetReason(rs.Why)
@@ -340,11 +369,13 @@ func mapListedAddress(raw rawListedAddress) (ListedAddress, error) {
 			reason = SetReasonUnknown
 		}
 		ls := ListedSet{
-			Table:   rs.Table,
-			State:   state,
-			Reason:  reason,
-			Entry:   rs.Entry,
-			Pending: rs.Pending,
+			Table:      rs.Table,
+			State:      state,
+			Reason:     reason,
+			Entry:      rs.Entry,
+			Pending:    rs.Pending,
+			Expires:    rs.Expires,
+			Reputation: rs.Reputation,
 		}
 		for _, rf := range rs.Feeds {
 			ls.Feeds = append(ls.Feeds, ListedFeed{Feed: rf.Feed, Entry: rf.Entry})

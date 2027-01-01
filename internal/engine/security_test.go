@@ -50,6 +50,7 @@ func TestSavedAndLiveRoleRoutesUseDifferentCapabilities(t *testing.T) {
 		{http.MethodPut, "/api/v1/config/roles/rol_00000000-0000-4000-8000-000000000001", authz.ConfigurationWrite},
 		{http.MethodGet, "/api/v1/roles", authz.UsersRead},
 		{http.MethodGet, pfbUnlocksPath, authz.ConfigurationRead},
+		{http.MethodGet, pfbAddressPath + "192.0.2.1", authz.ConfigurationRead},
 		{http.MethodPost, pfbUnlocksPath, authz.ConfigurationApply},
 		{http.MethodDelete, pfbUnlockPath + "192.0.2.1", authz.ConfigurationApply},
 	} {

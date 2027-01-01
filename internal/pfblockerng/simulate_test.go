@@ -59,17 +59,20 @@ func TestLookupListed(t *testing.T) {
 			{
 				"address": "198.51.100.10",
 				"country": "US",
+				"asn": "   ASN:  AS64496 | domain:  example.com | name:  Example Net |",
 				"unknown": [],
 				"sets": [
 					{
 						"table": "pfB_Block_v4",
 						"state": "held",
 						"entry": "198.51.100.0/24",
-						"feeds": [{"feed": "BadFeed", "entry": "198.51.100.0/24"}]
+						"feeds": [{"feed": "BadFeed", "entry": "198.51.100.0/24"}],
+						"reputation": {"network": "198.51.100.0/24", "feed": "Reputation", "entry": "198.51.100.0/24"}
 					},
 					{
 						"table": "pfB_Open_v4",
 						"state": "unlocked",
+						"expires": 1797761400,
 						"entry": "198.51.100.10"
 					},
 					{
@@ -120,16 +123,16 @@ func TestLookupListed(t *testing.T) {
 		t.Fatalf("len = %d, want 2", len(got))
 	}
 	first := got[0]
-	if first.Address != netip.MustParseAddr("198.51.100.10") || first.Country != "US" || first.SetsUnknown {
+	if first.Address != netip.MustParseAddr("198.51.100.10") || first.Country != "US" || first.ASN != "AS64496" || first.ASName != "Example Net" || first.SetsUnknown {
 		t.Fatalf("unexpected first: %+v", first)
 	}
 	if len(first.Sets) != 5 {
 		t.Fatalf("sets len = %d, want 5", len(first.Sets))
 	}
-	if first.Sets[0].State != pfblockerng.SetHeld || len(first.Sets[0].Feeds) != 1 || first.Sets[0].Feeds[0].Feed != "BadFeed" {
+	if first.Sets[0].State != pfblockerng.SetHeld || len(first.Sets[0].Feeds) != 1 || first.Sets[0].Feeds[0].Feed != "BadFeed" || first.Sets[0].Reputation != (pfblockerng.Reputed{Network: "198.51.100.0/24", Feed: "Reputation", Entry: "198.51.100.0/24"}) {
 		t.Fatalf("held set mismatch: %+v", first.Sets[0])
 	}
-	if first.Sets[1].State != pfblockerng.SetUnlocked {
+	if first.Sets[1].State != pfblockerng.SetUnlocked || first.Sets[1].Expires != 1797761400 || first.Sets[1].Reputation.Network != "" {
 		t.Fatalf("unlocked set mismatch: %+v", first.Sets[1])
 	}
 	if first.Sets[2].State != pfblockerng.SetExempt {

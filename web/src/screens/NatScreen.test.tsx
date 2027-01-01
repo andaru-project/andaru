@@ -134,6 +134,27 @@ describe('NatScreen', () => {
     });
   });
 
+  it('leads from a port forward that logs to its packets in the firewall log', async () => {
+    const values = [sampleForward, { ...sampleForward, id: 'pfw_2', name: 'Logs', log: true }, { ...sampleForward, id: 'pfw_3', name: 'Exception', log: true, noRedirect: true }];
+    fetchRoutes({
+      '/api/v1/config': sampleSnapshot,
+      '/api/v1/config/nat/port-forwards': { state: 'saved', savedVersion: '5', version: '2', items: values.map((value) => ({ value, version: '3' })) },
+      '/api/v1/config/nat/one-to-one': { state: 'saved', savedVersion: '5', version: '1', items: [] },
+      '/api/v1/config/nat/outbound': { state: 'saved', savedVersion: '5', version: '1', value: { mode: 'automatic' } },
+    });
+    const { unmount } = renderNat([...roCaps, 'logs.read']);
+    expect(await screen.findByText('Exception')).toBeInTheDocument();
+    // The engine logs no packet of a forward that redirects nothing.
+    const links = screen.getAllByRole('link', { name: /^Logged packets/ });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAccessibleName('Logged packets of port forward 2, Logs');
+    expect(links[0]).toHaveAttribute('href', '/system/logs?source=firewall&rule=pfw_2&period=all');
+    unmount();
+    renderNat(roCaps);
+    expect(await screen.findByText('Exception')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Logged packets/ })).not.toBeInTheDocument();
+  });
+
   it('keeps the filter when the tab that is open is chosen again', async () => {
     fetchRoutes({
       '/api/v1/config': sampleSnapshot,
