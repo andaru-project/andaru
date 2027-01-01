@@ -319,3 +319,24 @@ func TestPfbCatalog(t *testing.T) {
 		t.Fatalf("post: %d", w.Code)
 	}
 }
+
+func TestPfbDoHServers(t *testing.T) {
+	a := &pfbAPI{dohServers: filepath.Join(t.TempDir(), "doh.conf")}
+	call := func(method string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, withActor(httptest.NewRequest(method, pfbDoHServersPath, nil), authz.ConfigurationRead))
+		return w
+	}
+	if w := call(http.MethodGet); w.Code != 503 || !strings.Contains(w.Body.String(), `"api.pfblockerng.dohServersUnavailable"`) {
+		t.Fatalf("missing: %d %s", w.Code, w.Body)
+	}
+	if err := os.WriteFile(a.dohServers, []byte("local-zone: \"dns.google\" always_nxdomain\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(http.MethodGet); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"servers":["dns.google"]}` {
+		t.Fatalf("servers: %d %s", w.Code, w.Body)
+	}
+	if w := call(http.MethodPost); w.Code != 405 {
+		t.Fatalf("post: %d", w.Code)
+	}
+}

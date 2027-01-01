@@ -879,6 +879,34 @@ func TestCheckCountries(t *testing.T) {
 	}
 }
 
+// A DNS over HTTPS server that Core's list lacks is refused at its place, as Core would block nothing for it, also in a policy
+// that is off.
+func TestCheckDoHServers(t *testing.T) {
+	list := filepath.Join(t.TempDir(), "doh.conf")
+	if err := os.WriteFile(list, []byte("local-zone: \"dns.google\" always_nxdomain\nlocal-zone: \"dns.quad9.net\" always_nxdomain\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := json.RawMessage(`{"pfblockerng":{"dnsSettings":{"idn":"off","youtube":"off","dohServers":["quad9.net","dns.google"]},"policies":[{"id":"pol_1","name":"A"},{"id":"pol_2","name":"B","dohServers":["dns.google","doh.example.net"]}]}}`)
+	c, _ := fake(t, "echo '{}'")
+	c.DoHServers = list
+	r, err := c.Check(t.Context(), d, nil)
+	if err != nil || r == nil {
+		t.Fatal(r, err)
+	}
+	got := ""
+	for _, p := range r.Problems {
+		got += fmt.Sprintln(p.Path, p.Message.Key, p.Message.Params["server"])
+	}
+	if want := "/pfblockerng/dnsSettings/dohServers/0 pfblockerng.dohServerUnknown quad9.net\n/pfblockerng/policies/1/dohServers/1 pfblockerng.dohServerUnknown doh.example.net\n"; got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+	// Without a list that reads, no server is refused.
+	c.DoHServers = "/nowhere/doh.conf"
+	if r, err := c.Check(t.Context(), d, nil); r != nil || err != nil {
+		t.Fatalf("without the list: %+v %v", r, err)
+	}
+}
+
 // A list whose name is that of a combined list's set gets none, and Core does not say so.
 func TestCheckNameReserved(t *testing.T) {
 	c, _ := fake(t, `echo '{"sets":[{"name":"pfB_Abuse_v6","family":"ipv6","resource":"ip-set/Abuse/ipv6"},{"name":"pfB_Deny_Aggregated_v4","family":"ipv4","resource":"ip-aggregate/deny/ipv4"}]}'`)

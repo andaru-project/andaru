@@ -378,14 +378,16 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. 
 | `idn`, `idnMalicious`, `idnSuspicious` | Blocks names with letters of other alphabets: all, or those that can be confused |
 | `cnameValidation` | Checks the names that an answer leads to as well |
 | `safeSearch`, `youtube` | Search sites and YouTube give restricted results |
-| `blockDoh`, `dohServers` | Blocks the DNS over HTTPS servers that pfBlockerNG knows: all, or only those of them that are named. Another name does nothing |
+| `blockDoh`, `dohServers` | Blocks the DNS over HTTPS servers that pfBlockerNG knows: all, or only those of them that are named |
 | `parsing`, `shortRegex`, `sharedSuffixes`, `allowSharedSuffixes`, `feedsAtPublicSuffixes`, `feedsAtSharedSuffixes` | How the lines of feeds are read, and what counts as a public suffix. With `shortRegex`, a longer expression in a Custom List is refused |
 
 - **TLD Allow, IDN Blocking, SafeSearch, YouTube and DNS over HTTPS block by themselves:** with one of them on, Core runs without
   any list, and the warning about the DNS service holds as for a list. pfSense has a switch for all of DNSBL instead.
 - **TLD Allow always lets `arpa` and the last part of the local domain through,** as on pfSense: an unknown name of the box's own
   network would be answered as a blocked one. TLD Allow and TOP1M need at least one TLD, without which Core does nothing.
-- **No `dohServers` means all of Core's list,** also a server that a later version adds. On pfSense each is chosen.
+- **No `dohServers` means all of Core's list,** also a server that a later version adds. On pfSense each is chosen. The engine
+  serves the list (`GET /api/v1/pfblockerng/dohServers`) from the image, and a save refuses another name, for which Core would
+  block nothing; while the list does not read, none is refused.
 - **Left out:** the Global Application Mode, as a list without an answer of its own follows the settings; the group order
   Primary, as the lists have an order; Cloudflare as a source of TOP1M, which needs a token and comes later; the size of the
   decision cache; DNSBL Control, which is a command line of pfSense's; and DNSBL IPs, which need a set and a rule.

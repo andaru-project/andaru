@@ -26,7 +26,7 @@ const snapshot = (pfblockerng: object = {}, rest: object = {}) => ({ state: 'sav
 } });
 
 function show(routes: Parameters<typeof fetchRoutes>[0] = {}, session = admin) {
-  const fetch = fetchRoutes({ [policies]: list(school, guests), '/api/v1/config': snapshot(), ...routes });
+  const fetch = fetchRoutes({ [policies]: list(school, guests), '/api/v1/config': snapshot(), '/api/v1/pfblockerng/dohServers': { servers: ['dns.google', 'dns.quad9.net'] }, ...routes });
   const onSaved = vi.fn();
   render(<MemoryRouter><PfbPoliciesScreen api={new ApiClient()} session={session} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
   return { fetch, onSaved };
@@ -134,7 +134,7 @@ it('adds a policy with a setting of each kind', async () => {
   expect(within(panel).getByText('Enter at least one TLD.')).toBeInTheDocument();
   expect(sent(fetch, 'POST')).toEqual([]);
   await user.type(within(panel).getByRole('combobox', { name: /Allowed TLDs/ }), '.COM, org ');
-  await choose(user, panel, 'IDN blocking', 'Names that can be confused');
+  await choose(user, panel, 'IDN blocking', 'Confusable names only');
   await user.click(within(panel).getByRole('checkbox', { name: 'Block suspicious names too' }));
   await choose(user, panel, 'Hide IPv6 addresses', 'Off');
   await choose(user, panel, 'Answer to a blocked name', 'No such name (NXDOMAIN)');
@@ -265,6 +265,30 @@ it('shows a refusal beside its field', async () => {
   await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
   await waitFor(() => expect(within(panel).getByRole('combobox', { name: 'DNS groups' })).toHaveAccessibleDescription(/The DNS group Games is off\./));
   expect(within(panel).getByRole('combobox', { name: 'Servers to block' })).toHaveAccessibleDescription(/x_y: Not a name\./);
+});
+
+it('offers the DNS over HTTPS servers that pfBlockerNG knows, and keeps one it does not know any more until it is taken out', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ [policies]: list({ ...school, blockDoh: true, dohServers: ['old.example.net'] }), [`PUT ${policies}/pol_school`]: ok });
+  const panel = await edit(user, 'School nights');
+  const servers = within(panel).getByRole('combobox', { name: 'Servers to block' });
+  await user.click(servers);
+  await user.click(await screen.findByRole('option', { name: 'dns.quad9.net' }));
+  await user.type(servers, 'doh.example.net');
+  expect(await screen.findByText('pfBlockerNG knows no such server')).toBeInTheDocument();
+  await user.clear(servers);
+  await user.click(screen.getByRole('option', { name: 'old.example.net' }));
+  await waitFor(() => expect(screen.queryByText('old.example.net')).not.toBeInTheDocument());
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(sent(fetch, 'PUT').map(({ body }) => body.dohServers)).toEqual([['dns.quad9.net']]);
+});
+
+it('says why no DNS over HTTPS server is offered', async () => {
+  const user = userEvent.setup();
+  show({ [policies]: list({ ...school, blockDoh: true }), '/api/v1/pfblockerng/dohServers': () => jsonResponse(503, { error: { code: 'DOH_SERVERS_UNAVAILABLE', message: 'The list cannot be read.' } }) });
+  const panel = await edit(user, 'School nights');
+  await waitFor(() => expect(within(panel).getByRole('combobox', { name: 'Servers to block' })).toHaveAccessibleDescription(/The list cannot be read\./));
 });
 
 it('deletes a policy', async () => {

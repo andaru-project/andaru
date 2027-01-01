@@ -4567,6 +4567,7 @@ export interface CatalogArgs {
   "pfb.policies.does": Record<never, never>;
   "pfb.policies.dohServers": Record<never, never>;
   "pfb.policies.dohServers.help": Record<never, never>;
+  "pfb.policies.dohServers.noneFound": Record<never, never>;
   "pfb.policies.empty": Record<never, never>;
   "pfb.policies.empty.add": Record<never, never>;
   "pfb.policies.enabled": Record<never, never>;

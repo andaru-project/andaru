@@ -413,3 +413,37 @@ func TestShippedCountries(t *testing.T) {
 		t.Fatalf("%d countries: %v", len(got), err)
 	}
 }
+
+// Core's list of DNS over HTTPS servers has one in each line.
+func TestReadDoHServers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "doh.conf")
+	if _, err := ReadDoHServers(path); err == nil {
+		t.Error("a list that is not there read")
+	}
+	for text, want := range map[string][]string{
+		"local-zone: \"dns.google\" always_nxdomain\nlocal-zone: \"1dot1dot1dot1.cloudflare-dns.com\" always_nxdomain\n": {"1dot1dot1dot1.cloudflare-dns.com", "dns.google"},
+		"": nil,
+		"local-zone: \"dns.google\" always_nxdomain\ndns.quad9.net\n": nil,
+		"local-data: \"dns.google A 192.0.2.1\"\n":                    nil,
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := ReadDoHServers(path); !slices.Equal(got, want) || (err == nil) != (want != nil) {
+			t.Errorf("%q: %v %v", text, got, err)
+		}
+	}
+}
+
+// TestShippedDoHServers reads the list that the image takes from pfBlockerNG, where the image's build runs it
+// (PFBLOCKERNG_DOH names the file).
+func TestShippedDoHServers(t *testing.T) {
+	path := os.Getenv("PFBLOCKERNG_DOH")
+	if path == "" {
+		t.Skip("PFBLOCKERNG_DOH names no list")
+	}
+	got, err := ReadDoHServers(path)
+	if err != nil || len(got) < 100 || !slices.Contains(got, "dns.google") {
+		t.Fatalf("%d servers: %v", len(got), err)
+	}
+}

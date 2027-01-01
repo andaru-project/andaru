@@ -260,7 +260,7 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
       {policy[key] && belongs}
     </>
   );
-  const names = (key: 'tlds' | 'top1mTlds' | 'wildcardExclusions' | 'dohServers', required = false) => (
+  const names = (key: 'tlds' | 'top1mTlds' | 'wildcardExclusions', required = false) => (
     <TagsInput required={required} clearable splitChars={[',', ' ', '\t', '\n', '\r']} label={t(`pfb.policies.${key}`)} description={t(`pfb.policies.${key}.help`)} value={policy[key] ?? []} error={listErrors(errors, key, policy[key] ?? [])}
       onChange={(entries) => set({ [key]: [...new Set(entries.flatMap((entry) => entry.toLowerCase().split(/[\s,]+/)).map((entry) => entry.replace(/^\./, '')).filter(Boolean))] })} />
   );
@@ -289,7 +289,7 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
           <div><Title order={3} size="h5">{t('pfb.policies.features')}</Title><Text size="sm" c="dimmed">{t('pfb.policies.features.help')}</Text></div>
           {feature('safeSearch')}
           <Feature label={t('pfb.policies.youtube')} description={t('pfb.policies.youtube.help')} choices={(['moderate', 'strict', 'off'] as const).map((value) => ({ value, label: t(`pfb.policies.youtube.${value}`) }))} value={policy.youtube} onChange={(value) => set({ youtube: value as PfbPolicy['youtube'] })} />
-          {feature('blockDoh', names('dohServers'))}
+          {feature('blockDoh', <DohServers api={api} value={policy.dohServers ?? []} error={listErrors(errors, 'dohServers', policy.dohServers ?? [])} onChange={(dohServers) => set({ dohServers })} onSessionLost={panel.onSessionLost} />)}
           {!more && <Button variant="subtle" size="compact-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setMore(true)}>{t('pfb.policies.more')}</Button>}
           {more && (
             <>
@@ -317,6 +317,12 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
       )}
     </EditorDrawer>
   );
+}
+
+// DohServers offers the servers that pfBlockerNG knows, as it can block no others. One that it does not know any more can only be taken out.
+function DohServers({ api, value, error, onChange, onSessionLost }: { api: ApiClient; value: string[]; error: string; onChange(servers: string[]): void; onSessionLost(): void }) {
+  const known = useResource(useCallback(() => api.pfbDohServers(), [api]), onSessionLost);
+  return <MultiSelect searchable clearable label={t('pfb.policies.dohServers')} description={t('pfb.policies.dohServers.help')} data={[...new Set([...(known.data ?? []), ...value])]} nothingFoundMessage={known.data && t('pfb.policies.dohServers.noneFound')} value={value} error={error || known.error} onChange={onChange} />;
 }
 
 function DeletePolicy({ saved, ...panel }: PanelProps & { saved: SavedPolicy }) {

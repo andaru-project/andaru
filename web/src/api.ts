@@ -827,6 +827,11 @@ export class ApiClient {
     return addonTexts(await this.request<PfbCatalog>(`/api/v1/pfblockerng/catalog?locale=${locale}`));
   }
 
+  // pfbDohServers are the DNS over HTTPS servers that pfBlockerNG knows, by their names.
+  async pfbDohServers() {
+    return (await this.request<{ servers: string[] }>('/api/v1/pfblockerng/dohServers')).servers;
+  }
+
   // pfbCountries are the countries a list can hold.
   async pfbCountries() {
     return (await this.request<{ countries: PfbCountry[] }>('/api/v1/pfblockerng/countries')).countries ?? [];

@@ -26,13 +26,14 @@ import (
 )
 
 const (
-	checkFailed    msg.Key = "pfblockerng.checkFailed"
-	checkTimedOut  msg.Key = "pfblockerng.checkTimedOut"
-	countryUnknown msg.Key = "pfblockerng.countryUnknown"
-	nameReserved   msg.Key = "pfblockerng.nameReserved"
-	refused        msg.Key = "pfblockerng.refused"
-	scriptFails    msg.Key = "pfblockerng.scriptFails"
-	scriptMissing  msg.Key = "pfblockerng.scriptMissing"
+	checkFailed      msg.Key = "pfblockerng.checkFailed"
+	checkTimedOut    msg.Key = "pfblockerng.checkTimedOut"
+	countryUnknown   msg.Key = "pfblockerng.countryUnknown"
+	dohServerUnknown msg.Key = "pfblockerng.dohServerUnknown"
+	nameReserved     msg.Key = "pfblockerng.nameReserved"
+	refused          msg.Key = "pfblockerng.refused"
+	scriptFails      msg.Key = "pfblockerng.scriptFails"
+	scriptMissing    msg.Key = "pfblockerng.scriptMissing"
 
 	basicAndAuthorization msg.Key = "pfblockerng.check.basicAndAuthorization"
 	characters            msg.Key = "pfblockerng.check.characters"
@@ -103,7 +104,9 @@ type Checker struct {
 	File    string // the settings in force, as they were placed
 	// Countries is the table of countries (ReadCountries).
 	Countries string
-	limit     time.Duration
+	// DoHServers is the list of DNS over HTTPS servers (ReadDoHServers).
+	DoHServers string
+	limit      time.Duration
 }
 
 // Report is what Core says of a declaration's document: its sets, or why it refuses it.
@@ -126,16 +129,16 @@ type Problem struct {
 	Message *msg.Error
 }
 
-// Check has Core judge a declaration's document and the administrator's scripts, and looks the codes of countries up; nil
+// Check has Core judge a declaration's document and the administrator's scripts, and looks the codes of countries and the DNS over HTTPS servers up; nil
 // when the declaration has no list, no DNS setting or policy that blocks by itself, and nothing is wrong with what it has. An error is a check that could not be made, as a *msg.Error.
 func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*Report, error) {
 	s, err := section(declaration)
 	if err != nil {
 		return nil, err
 	}
-	countries := c.unknownCountries(ctx, s)
+	unknown := append(c.unknownCountries(ctx, s), c.unknownDoHServers(ctx, s)...)
 	judged := len(s.feeds())+len(s.IPLists)+len(s.DNSLists) > 0 || s.BlocksByItself() // by Core, which has nothing to say of the other settings alone
-	if !judged && len(s.Scripts)+len(s.Hooks)+len(countries) == 0 {
+	if !judged && len(s.Scripts)+len(s.Hooks)+len(unknown) == 0 {
 		return nil, nil
 	}
 	if c.Program == "" {
@@ -177,7 +180,7 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	if err != nil {
 		return failed(err)
 	}
-	r.Problems = append(append(r.Problems, problems...), countries...)
+	r.Problems = append(append(r.Problems, problems...), unknown...)
 	if !judged {
 		if len(r.Problems) == 0 {
 			return nil, nil
@@ -333,6 +336,32 @@ func (c Checker) unknownCountries(ctx context.Context, s *Settings) (out []Probl
 		if !slices.ContainsFunc(table, func(known Country) bool { return known.Code == codes[path] }) {
 			out = append(out, Problem{path, msg.New(countryUnknown).With(map[string]any{"code": codes[path]})})
 		}
+	}
+	return out
+}
+
+// unknownDoHServers are the names that Core's list of DNS over HTTPS servers lacks: Core blocks only those of the list. A list that
+// does not read refuses none.
+func (c Checker) unknownDoHServers(ctx context.Context, s *Settings) (out []Problem) {
+	var known []string
+	check := func(path string, servers []string) {
+		for i, server := range servers {
+			if !slices.Contains(known, server) {
+				out = append(out, Problem{fmt.Sprintf("%s/dohServers/%d", path, i), msg.New(dohServerUnknown).With(map[string]any{"server": server})})
+			}
+		}
+	}
+	if len(s.DNSSettings.DoHServers) == 0 && !slices.ContainsFunc(s.Policies, func(p Policy) bool { return len(p.DoHServers) > 0 }) {
+		return nil
+	}
+	known, err := ReadDoHServers(cmp.Or(c.DoHServers, DoHServersFile))
+	if err != nil {
+		slog.WarnContext(ctx, "the DNS over HTTPS servers of pfBlockerNG's settings were not checked", "error", err)
+		return nil
+	}
+	check("/pfblockerng/dnsSettings", s.DNSSettings.DoHServers)
+	for i, p := range s.Policies {
+		check(fmt.Sprintf("/pfblockerng/policies/%d", i), p.DoHServers)
 	}
 	return out
 }
