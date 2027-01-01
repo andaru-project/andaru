@@ -205,6 +205,10 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/config/pfblockerng/dnsFeeds": {"get", "head", "post"}, "/api/v1/config/pfblockerng/dnsFeeds/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/dnsLists": {"get", "head", "post"}, "/api/v1/config/pfblockerng/dnsLists/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/dnsLists/order": {"put"},
+		"/api/v1/config/pfblockerng/users":          {"get", "head", "post"}, "/api/v1/config/pfblockerng/users/{id}": {"get", "head", "put", "delete"},
+		"/api/v1/config/pfblockerng/userGroups": {"get", "head", "post"}, "/api/v1/config/pfblockerng/userGroups/{id}": {"get", "head", "put", "delete"},
+		"/api/v1/config/pfblockerng/policies": {"get", "head", "post"}, "/api/v1/config/pfblockerng/policies/{id}": {"get", "head", "put", "delete"},
+		"/api/v1/config/pfblockerng/policies/order": {"put"},
 		"/api/v1/config/pfblockerng/scripts":        {"get", "head", "post"}, "/api/v1/config/pfblockerng/scripts/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/hooks": {"get", "head", "post"}, "/api/v1/config/pfblockerng/hooks/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/hooks/order": {"put"},
@@ -667,12 +671,14 @@ func TestFilterRoutesMatchTheContract(t *testing.T) {
 	}
 	for path, body := range map[string]string{
 		"/api/v1/config/rules": rule, "/api/v1/config/aliases/addresses": `{"name":"nas","kind":"host","address":"192.0.2.10"}`,
-		"/api/v1/config/aliases/ports":        `{"name":"dns","protocol":"udp","ports":["53"]}`,
-		"/api/v1/config/pfblockerng/hooks":    `{"name":"hook_pre_a.star","content":"def hook(ctx):\n    pass\n","timeout":60,"enabled":true}`,
-		"/api/v1/config/pfblockerng/dnsFeeds": `{"name":"Typed","kind":"custom","content":"domains","text":"ads.example\n"}`,
-		"/api/v1/config/pfblockerng/dnsLists": `{"name":"Ads","enabled":false}`,
-		"/api/v1/config/pfblockerng/scripts":  `{"name":"ip_pre_a.star","content":"def transform(text):\n    return text\n"}`,
-		"/api/v1/config/schedules":            `{"name":"Night","ranges":[{"weekdays":[1],"start":"22:00","end":"06:00"}]}`,
+		"/api/v1/config/aliases/ports":          `{"name":"dns","protocol":"udp","ports":["53"]}`,
+		"/api/v1/config/pfblockerng/hooks":      `{"name":"hook_pre_a.star","content":"def hook(ctx):\n    pass\n","timeout":60,"enabled":true}`,
+		"/api/v1/config/pfblockerng/dnsFeeds":   `{"name":"Typed","kind":"custom","content":"domains","text":"ads.example\n"}`,
+		"/api/v1/config/pfblockerng/dnsLists":   `{"name":"Ads","enabled":false}`,
+		"/api/v1/config/pfblockerng/users":      `{"name":"Ana","identifiers":["192.0.2.10"]}`,
+		"/api/v1/config/pfblockerng/userGroups": `{"name":"Children","networks":["192.0.2.0/24"]}`,
+		"/api/v1/config/pfblockerng/scripts":    `{"name":"ip_pre_a.star","content":"def transform(text):\n    return text\n"}`,
+		"/api/v1/config/schedules":              `{"name":"Night","ranges":[{"weekdays":[1],"start":"22:00","end":"06:00"}]}`,
 	} {
 		w := configCall(h, "POST", path, body, "")
 		if w.Code != 201 {

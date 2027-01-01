@@ -385,6 +385,15 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 		if len(p.DNSLists) > 0 {
 			section["dnsLists"] = p.DNSLists
 		}
+		if len(p.Users) > 0 {
+			section["users"] = p.Users
+		}
+		if len(p.UserGroups) > 0 {
+			section["userGroups"] = p.UserGroups
+		}
+		if len(p.Policies) > 0 {
+			section["policies"] = p.Policies
+		}
 		if len(p.Scripts) > 0 {
 			section["scripts"] = p.Scripts
 		}

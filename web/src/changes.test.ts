@@ -123,7 +123,8 @@ it('names pfBlockerNG lists and credentials, and what a list refers to', () => {
   const before = { zones: [{ id: 'zon_wan', name: 'WAN' }], aliases: { addresses: [{ id: 'adr_web', name: 'Web' }], ports: [{ id: 'svc_web', name: 'HTTPS' }] }, pfblockerng: {
     ipLists: [{ id: 'ipl_4', name: 'Abuse', family: 'ipv4' }, { id: 'ipl_6', name: 'Abuse', family: 'ipv6' }], ipFeeds: [{ id: 'id-a', name: 'drop', family: 'ipv4' }, { id: 'id-6', name: 'drop', family: 'ipv6' }], credentials: [{ id: 'fcr_a', name: 'account' }] } };
   const after = { ...before, pfblockerng: { ipLists: [{ id: 'ipl_4', name: 'Abuse', family: 'ipv4' }], credentials: [{ id: 'fcr_a', name: 'renamed' }], scripts: [{ id: 'lsc_a', name: 'ip_pre_a.star' }], hooks: [{ id: 'hok_a', name: 'hook_pre_a.star' }, { id: 'hok_b', name: 'hook_post_b.star' }],
-    dnsLists: [{ id: 'dnl_a', name: 'Ads' }, { id: 'dnl_b', name: 'Phones' }], dnsFeeds: [{ id: 'id-n', name: 'names' }] } };
+    dnsLists: [{ id: 'dnl_a', name: 'Ads' }, { id: 'dnl_b', name: 'Phones' }], dnsFeeds: [{ id: 'id-n', name: 'names' }],
+    users: [{ id: 'pus_a', name: 'Ana' }], userGroups: [{ id: 'pug_a', name: 'Children' }], policies: [{ id: 'pol_a', name: 'School' }, { id: 'pol_b', name: 'Guests' }] }, schedules: [{ id: 'sch_a', name: 'Night' }] };
   expect(differences(before, after, [{ collection: 'pfblockerng.ipLists', id: 'ipl_6' }, { collection: 'pfblockerng.credentials', id: 'fcr_a' }]).map(({ label, kind }) => [label, kind])).toEqual([['Abuse', 'deleted'], ['renamed', 'changed']]);
   const names = referenceNames(before, after);
   const shown = (value: unknown, collection: string, path = '') => resolveReferences(value, names, collection, path);
@@ -134,6 +135,9 @@ it('names pfBlockerNG lists and credentials, and what a list refers to', () => {
   expect(shown({ name: 'dnl_a', entries: [{ kind: 'feed', ref: 'id-n', action: 'deny' }] }, 'pfblockerng.dnsLists')).toEqual({ name: 'dnl_a', entries: [{ kind: 'feed', ref: 'names', action: 'deny' }] });
   expect(shown({ script: 'lsc_a', credential: 'fcr_a' }, 'pfblockerng.dnsFeeds')).toEqual({ script: 'ip_pre_a.star', credential: 'renamed' });
   expect(shown(['dnl_b', 'dnl_a'], 'pfblockerng.dnsLists')).toEqual(['Phones', 'Ads']);
+  expect(shown({ users: ['pus_a'], aliases: ['adr_web'] }, 'pfblockerng.userGroups')).toEqual({ users: ['Ana'], aliases: ['Web'] });
+  expect(shown({ userGroups: ['pug_a'], dnsLists: ['dnl_a'], schedule: 'sch_a' }, 'pfblockerng.policies')).toEqual({ userGroups: ['Children'], dnsLists: ['Ads'], schedule: 'Night' });
+  expect(shown(['pol_b', 'pol_a'], 'pfblockerng.policies')).toEqual(['Guests', 'School']);
   expect(shown(['ipl_4', 'ipl_6'], 'pfblockerng.ipLists')).toEqual(['Abuse (pfBlockerNG IPv4 group)', 'Abuse (pfBlockerNG IPv6 group)']);
   expect(shown(['ipl_6', 'combined:deny'], 'rules', 'from.addresses')).toEqual(['Abuse (pfBlockerNG IPv6 group)', 'All Deny groups of pfBlockerNG']);
 });

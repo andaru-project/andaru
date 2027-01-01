@@ -15,6 +15,7 @@ require (
 	github.com/pfBlockerNG/pfBlockerNG/go v0.0.0-20261231233046-7dd6532c92cb
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	go.starlark.net v0.0.0-20261221180255-43101ead1d42
+	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
@@ -30,6 +31,5 @@ require (
 	github.com/gaissmai/bart v0.32.2 // indirect
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.9.35500 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
-	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb // indirect
 	golang.org/x/mod v0.44.0 // indirect
 )

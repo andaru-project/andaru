@@ -573,9 +573,8 @@ func realized(value json.RawMessage) []byte {
 		return value
 	}
 	delete(d, "notifications")
-	delete(d, "ddns") // the engine runs the entries as saved
-	delete(d, "oidc") // the engine reads it as saved
-	realizeSchedules(d)
+	delete(d, "ddns")     // the engine runs the entries as saved
+	delete(d, "oidc")     // the engine reads it as saved
 	delete(d, "netplane") // the engine polls the devices as saved
 	delete(d, "pki")      // its certificates are served where they are named, by cert-sync
 	// Of the ACME orders, only an enabled HTTP-01 order's segments are realized: the packet filter redirects port 80
@@ -721,6 +720,9 @@ func realized(value json.RawMessage) []byte {
 			IPLists     []map[string]any `json:"ipLists,omitempty"`
 			DNSFeeds    []map[string]any `json:"dnsFeeds,omitempty"`
 			DNSLists    []map[string]any `json:"dnsLists,omitempty"`
+			Users       []map[string]any `json:"users,omitempty"`
+			UserGroups  []map[string]any `json:"userGroups,omitempty"`
+			Policies    []pfbPolicy      `json:"policies,omitempty"`
 			Scripts     []map[string]any `json:"scripts,omitempty"`
 			Hooks       []map[string]any `json:"hooks,omitempty"`
 			Credentials []map[string]any `json:"credentials,omitempty"`
@@ -732,9 +734,13 @@ func realized(value json.RawMessage) []byte {
 		}
 		delete(d, "pfblockerng")
 		// With no list on and no setting that blocks by itself, pfBlockerNG has no settings file and does not run.
-		if p.DNSSettings.blocks() || slices.ContainsFunc(slices.Concat(p.IPLists, p.DNSLists), func(l map[string]any) bool { return l["enabled"] == true }) {
-			for _, o := range slices.Concat(p.IPFeeds, p.IPLists, p.DNSFeeds, p.DNSLists, p.Scripts, p.Hooks, p.Credentials) {
+		if p.DNSSettings.blocks() || slices.ContainsFunc(p.Policies, func(x pfbPolicy) bool { return x.blocks() }) ||
+			slices.ContainsFunc(slices.Concat(p.IPLists, p.DNSLists), func(l map[string]any) bool { return l["enabled"] == true }) {
+			for _, o := range slices.Concat(p.IPFeeds, p.IPLists, p.DNSFeeds, p.DNSLists, p.Users, p.UserGroups, p.Scripts, p.Hooks, p.Credentials) {
 				delete(o, "description")
+			}
+			for i := range p.Policies {
+				p.Policies[i].Description = ""
 			}
 			references := []any{p.IPSettings["ipinfoToken"]}
 			if maxmind, ok := p.IPSettings["maxmind"].(map[string]any); ok {
@@ -760,6 +766,7 @@ func realized(value json.RawMessage) []byte {
 			d["pfblockerng"] = b
 		}
 	}
+	realizeSchedules(d)
 	// A secret view says when its secret last changed; the secret itself is compared in SameRealization, so a
 	// secret changed and changed back realizes as before.
 	var links []map[string]json.RawMessage
@@ -929,6 +936,10 @@ func orderedIDs(d *declaration, collection Collection) []string {
 	case CollectionPfBlockerNGDNSLists:
 		for _, l := range d.PfBlockerNG.DNSLists {
 			ids = append(ids, l.ID)
+		}
+	case CollectionPfBlockerNGPolicies:
+		for _, x := range d.PfBlockerNG.Policies {
+			ids = append(ids, x.ID)
 		}
 	case CollectionPfBlockerNGHooks:
 		for _, h := range d.PfBlockerNG.Hooks {

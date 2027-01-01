@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -36,7 +37,7 @@ func (b *bench) platform() string {
 // wantPlatform fails unless the platform document on the box is that of address with names.
 func (b *bench) wantPlatform(what, address string, names ...pfblockerng.Name) {
 	b.t.Helper()
-	want, err := pfblockerng.WithLeases(platformDocument(address), nil, names)
+	want, err := pfblockerng.Placed(platformDocument(address), nil, names, nil)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -293,8 +294,8 @@ func TestStaticNameSurvivesADeadDHCPv6(t *testing.T) {
 	if !strings.Contains(b.leaseNames(), "\t"+record+"\n") {
 		t.Fatalf("the record changed:\n%s", b.leaseNames())
 	}
-	want, err := pfblockerng.WithLeases(platformDocument("192.168.40.1"),
-		[]pfblockerng.Name{{Hostname: "nas", Domain: "home.arpa", Address: "fd00:1::1002"}}, []pfblockerng.Name{laptop})
+	want, err := pfblockerng.Placed(platformDocument("192.168.40.1"),
+		[]pfblockerng.Name{{Hostname: "nas", Domain: "home.arpa", Address: "fd00:1::1002"}}, []pfblockerng.Name{laptop}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,5 +315,65 @@ func TestAddressSyncWithoutPlatformDocument(t *testing.T) {
 	}
 	if got := f.took(); got != "" {
 		t.Fatalf("Core was asked %q", got)
+	}
+}
+
+// The policies for DNS clients follow the members of the aliases that a source fills, and the sources of both are in use.
+func TestPlatformDocumentFollowsAliases(t *testing.T) {
+	b := newBench(t)
+	b.aliasState("adr_0001-aa", liveFeed, "198.51.100.0/24")
+	files := withPlatform("192.168.40.1")
+	files[pfblockerng.PlatformFile] = string(pfblockerng.Platform{Aliases: map[string]pfblockerng.Alias{"adr_0001-aa": {Feed: liveFeed}, "adr_0009-never": {Feed: liveFeed}}}.Document())
+	b.live(files)
+	placed := func(want ...string) {
+		t.Helper()
+		if err := b.r.FillAliases(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		var d struct {
+			Aliases struct{ Aliases map[string][]string }
+		}
+		if err := json.Unmarshal([]byte(b.platform()), &d); err != nil {
+			t.Fatal(err)
+		}
+		if never, ok := d.Aliases.Aliases["adr_0009-never"]; !slices.Equal(d.Aliases.Aliases["adr_0001-aa"], want) || !ok || len(never) != 0 {
+			t.Fatalf("%v, not %v", d.Aliases.Aliases, want)
+		}
+	}
+	placed("198.51.100.0/24")
+	b.aliasState("adr_0001-aa", liveFeed, "192.0.2.7")
+	placed("192.0.2.7/32")
+	feeds, err := LiveFeeds(b.r.StateDir)
+	if err != nil || !slices.Equal(feeds["adr_0001-aa"], []string{liveFeed}) {
+		t.Fatalf("%v %v", feeds, err)
+	}
+}
+
+// Core gets the time zone itself where a generation has its name, and nothing for one that does not read.
+func TestZoneFile(t *testing.T) {
+	b := newBench(t)
+	zone, err := os.ReadFile("/usr/share/zoneinfo/Europe/Paris")
+	if err != nil {
+		t.Skip("no time zones here")
+	}
+	writeFile(t, b.net.root+"/usr/share/zoneinfo/Europe/Paris", string(zone))
+	writeFile(t, b.net.root+"/usr/share/zoneinfo/Broken", "no zone")
+	writeFile(t, b.net.root+"/etc/group", "root:x:0:\npfb-core:x:195:\n")
+	activate := func(name string) {
+		t.Helper()
+		id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, filterEntry: script("aa"), pfblockerng.ZoneFile: name + "\n"})
+		if err := errors.Join(b.r.Activate(t.Context(), id), b.r.Confirm(t.Context(), id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	activate("Europe/Paris")
+	if got, err := os.ReadFile(b.net.root + pfblockerng.ZoneFile); err != nil || string(got) != string(zone) {
+		t.Fatalf("%q %v", got, err)
+	}
+	for _, name := range []string{"Broken", "Gone"} {
+		activate(name)
+		if _, err := os.Stat(b.net.root + pfblockerng.ZoneFile); !os.IsNotExist(err) {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 }

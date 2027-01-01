@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/aliasfeed"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // dynamicSet is a set the filter declares without elements for an address alias fed from a URL or from host names,
@@ -40,7 +41,7 @@ func feedSets(stateDir string, script []byte) []feedSet {
 }
 
 // LiveFeeds returns the hashes of the sources the live generation's filter fills its alias sets from, by alias, for
-// those with a state file: none without a live generation, or one without a filter.
+// those with a state file, and of those that its policies for DNS clients use: none without a live generation.
 func LiveFeeds(stateDir string) (map[string][]string, error) {
 	dir := Dir(stateDir)
 	p, err := readPointers(dir)
@@ -53,12 +54,20 @@ func LiveFeeds(stateDir string) (map[string][]string, error) {
 	}
 	out := map[string][]string{}
 	for _, f := range g.Files {
-		if f.Path != filterEntry {
+		if f.Path != filterEntry && f.Path != pfblockerng.PlatformFile {
 			continue
 		}
 		data, err := g.content(dir, f)
 		if err != nil {
 			return nil, err
+		}
+		if f.Path == pfblockerng.PlatformFile {
+			for id, hash := range pfblockerng.Feeds(data) {
+				if !slices.Contains(out[id], hash) {
+					out[id] = append(out[id], hash)
+				}
+			}
+			continue
 		}
 		for _, s := range feedSets(stateDir, data) {
 			if s.id != "" && !slices.Contains(out[s.id], s.hash) {
@@ -121,9 +130,9 @@ func readMembers(stateDir, id, hash string) (v4, v6 []string) {
 
 // FillAliases loads the last good members of each address alias fed from a URL or from host names into the live
 // filter's sets, in one transaction. Unless the live generation's filter is the one loaded (not a deny-all or factory
-// filter standing in for it), there is nothing to fill.
+// filter standing in for it), there is nothing to fill there. The policies for DNS clients follow the same lists.
 func (r Realizer) FillAliases(ctx context.Context) error {
-	return r.fillLive(ctx, func(script []byte) []byte { return aliasFill(r.StateDir, script) })
+	return errors.Join(r.fillLive(ctx, func(script []byte) []byte { return aliasFill(r.StateDir, script) }), r.followPlatform(ctx))
 }
 
 // fillLive loads what fill returns for the live generation's filter, if that filter is the one loaded.

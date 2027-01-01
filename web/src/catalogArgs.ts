@@ -1194,7 +1194,10 @@ export interface CatalogArgs {
   "changes.object.pfblockerng.ipFeeds": { family: string | number };
   "changes.object.pfblockerng.ipLists": { family: string | number };
   "changes.object.pfblockerng.ipSettings": Record<never, never>;
+  "changes.object.pfblockerng.policies": Record<never, never>;
   "changes.object.pfblockerng.scripts": Record<never, never>;
+  "changes.object.pfblockerng.userGroups": Record<never, never>;
+  "changes.object.pfblockerng.users": Record<never, never>;
   "changes.object.pki.cas": Record<never, never>;
   "changes.object.pki.certificates": Record<never, never>;
   "changes.object.pki.tlsCryptKeys": Record<never, never>;
@@ -1215,6 +1218,7 @@ export interface CatalogArgs {
   "changes.order.pfblockerng.dnsLists": Record<never, never>;
   "changes.order.pfblockerng.hooks": Record<never, never>;
   "changes.order.pfblockerng.ipLists": Record<never, never>;
+  "changes.order.pfblockerng.policies": Record<never, never>;
   "changes.order.rules": Record<never, never>;
   "changes.preview.clean": { version: string | number };
   "changes.preview.errors": Record<never, never>;

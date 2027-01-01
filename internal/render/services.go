@@ -337,6 +337,7 @@ func (r *renderer) services() {
 	} else {
 		r.recursion(names)
 	}
+	r.policyRefs(&platform)
 	r.result.Files = append(r.result.Files, File{Path: pfblockerng.PlatformFile, Mode: "0640", Owner: "root:pfb-core",
 		Content: string(platform.Document()), Sources: []string{"/dhcp", "/dhcp6", "/dns"}})
 

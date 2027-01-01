@@ -108,7 +108,7 @@ requests with `http` and cannot start programs. No other kind is accepted. Andar
 only place that says when, as it is in Core's own check. The hooks are a list with an order, as the IP lists are, and
 those of a point in time run one after another in it.
 
-- **They run only while a list, or a DNS setting that blocks by itself, is on.** Without one the settings file, if there is one for DNS, names no hook and has no Update.
+- **They run only while a list, or a DNS setting or policy that blocks by itself, is on.** Without one the settings file, if there is one for DNS, names no hook and has no Update.
   `pre` hooks run only when an Update builds something, `post` hooks only after an apply that succeeded: a `post` hook is
   no alarm for a failed Update, and an Update can still fail after it.
 - **A save and the preflight load each hook** with Core's own interpreter, as they load list scripts, and look for its
@@ -158,8 +158,8 @@ file has to be one that everybody may read.
 
 ### The configuration of the IP lists
 
-The section `pfblockerng` of the saved configuration holds seven collections and one object. Those of the DNS lists are
-[below](#the-configuration-of-the-dns-lists), the others here. Each has the API, the rights,
+The section `pfblockerng` of the saved configuration holds ten collections and two objects. Those of the DNS lists are
+[below](#the-configuration-of-the-dns-lists), and so are those of the [DNS policies](#the-configuration-of-the-dns-policies), the others here. Each has the API, the rights,
 the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLists`, `…/ipFeeds`, `…/scripts`,
 `…/hooks`, `…/credentials` and `…/ipSettings`.
 
@@ -389,6 +389,45 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. 
 - **Left out:** the Global Application Mode, as a list without an answer of its own follows the settings; the group order
   Primary, as the lists have an order; Cloudflare as a source of TOP1M, which needs a token and comes later; the size of the
   decision cache; DNSBL Control, which is a command line of pfSense's; and DNSBL IPs, which need a set and a rule.
+
+### The configuration of the DNS policies
+
+What pfB-DNS does otherwise for some clients is in three collections, `/api/v1/config/pfblockerng/users`, `…/userGroups` and
+`…/policies`. Core has them in its projection `policy/clients`. They have no page yet.
+
+**A user** (`pfblockerng.users`, IDs `pus_…`) is a person or a device, by its `identifiers`: IP addresses, networks and MAC
+addresses, each of one user only. **A user group** (`pfblockerng.userGroups`, IDs `pug_…`) has `users`, `networks` and address
+`aliases` as members. **A policy** (`pfblockerng.policies`, IDs `pol_…`) is for the members of its `userGroups`:
+
+| Field | What it does |
+| --- | --- |
+| `enabled`, `schedule` | It applies always, or while one of Andaru's Schedules is active |
+| `bypass` | No list and no setting blocks anything for these clients, nor does a later policy. It then says nothing else |
+| `dnsLists` | The DNS lists that block for these clients beside those that do so for everyone. Each keeps its own answer to a blocked name |
+| `response` | The answer to a name that the policy's own settings block, such as TLD Allow, left out for that of the DNS settings |
+| `tldAllow`, `top1m`, `idn`, `cnameValidation`, `safeSearch`, `youtube`, `blockDoh`, and what belongs to each | As in the DNS settings, for these clients |
+| `wildcard`, `wildcardExclusions` | As in the DNS settings, for the DNS lists of this policy |
+| `noAaaa` | `false`: the lists that hide IPv6 addresses do not do so for these clients |
+
+- **The policies have an order, and what one leaves out falls through** to the next that applies to the client, and at last to
+  the DNS settings. `false` and `off` do not fall through: the setting is off for these clients. So each setting has three
+  states, as in pfBlockerNG.
+- **`policyOnly` of a DNS list** has it block for the clients of the policies that name it, and for nobody else. Core has these lists in
+  `policyOnlyGroups`.
+- **What an enabled policy uses stays:** its user groups keep a member, and its DNS lists stay on. A policy that is off keeps only
+  what it names from being deleted, but for its DNS lists.
+- **Core gets the policies that are on,** with their user groups and users, and no descriptions. It checks them in an apply as it
+  checks the lists, and follows a change in the next Update.
+- **TLD Allow, IDN Blocking, SafeSearch, YouTube and DNS over HTTPS in a policy block by themselves,** as in the DNS settings: with one
+  on, Core runs without any list.
+- **An alias and a Schedule go to Core by their IDs, in the platform document,** and only those that a policy in use refers to.
+  The members of an alias that is fetched or resolved are known to no generation. The document of a generation holds the hash of
+  their source, and `andaru realize` puts the members in when it places the file, and again when they change.
+- **The time zone** of the Schedules is a file for Core too, `/run/pfblockerng/zoneinfo`, whose place in a generation holds the
+  zone's name. Core reads the times of its Updates in it as well. Where the zone does not read, Core goes by UTC.
+- **A MAC address** is found through the Outpost, which asks the kernel's table of neighbours. It identifies a device only on
+  a network that the box itself is in.
+- **Left out:** the log switch of a policy, as no block is logged; Zero Trust, which Andaru does not use yet.
 
 ### Countries
 
@@ -817,7 +856,7 @@ pfBlockerNG is getting Users, User Groups and DNS policies per client, which can
   depend on Core.
 - **Both work out the times with the same code,** the Go package that #1621 adds, which has to be one that Andaru can
   import, with the two functions exported that say whether a Schedule is active and when that can next change. Both use
-  the same time zone. The box has no setting for one yet and needs it.
+  the same time zone, `clock` in the configuration.
 - **The kernel is not left to judge the time.** `nft` turns the hours of a rule into UTC when it loads (tried with
   1.1.3), so after a change between summer and winter time the rule is off by that change until the next load. The engine
   switches the rules at each boundary and when it starts, and the boot's load judges the time too.
@@ -881,7 +920,6 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | [pfBlockerNG#5093](https://github.com/pfBlockerNG/pfBlockerNG/issues/5093): Core opens no SPOA listener when it reaches its Outpost over a socket, as here; only pfSense's Outpost binds one | HAProxy cannot ask Core. Core gets a flag for a Unix socket that it opens itself, with a group that may connect | Slice 12 |
 | [pfBlockerNG#4830](https://github.com/pfBlockerNG/pfBlockerNG/issues/4830): counts of deleted DNS groups stay | Old rows in the statistics | Slice 9 |
 | [pfBlockerNG#4299](https://github.com/pfBlockerNG/pfBlockerNG/issues/4299), [pfBlockerNG#4300](https://github.com/pfBlockerNG/pfBlockerNG/issues/4300): no trace yet | No answer to "why is this blocked?" | Slice 11 |
-| With `dns_platform.json` Core learns no MAC addresses, and notices show an ID where the administrator typed a name | A User known by a MAC address only matches no client; notices are hard to read | Slice 13 |
 
 ## Slices
 

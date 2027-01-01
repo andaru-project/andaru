@@ -32,7 +32,7 @@ ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
     --asn-table /var/lib/andaru/pfblockerng/core/geoip/pfblockerng_asn.txt \
     --dns-host --dns-journal /run/systemd/journal.dns/socket --dns-platform-file /run/pfblockerng/dns_platform.json \
     --firewall-events --firewall-journal /run/systemd/journal.firewall/socket \
-    --rsync-bin /usr/bin/rsync --update-cmd outpost:apply --update-loop --hook-dir /run/pfblockerng/hooks
+    --zoneinfo /run/pfblockerng/zoneinfo --rsync-bin /usr/bin/rsync --update-cmd outpost:apply --update-loop --hook-dir /run/pfblockerng/hooks
 # Core makes the socket in it, and opens it to the socket's group itself.
 RuntimeDirectory=pfblockerng-core
 RuntimeDirectoryMode=0700

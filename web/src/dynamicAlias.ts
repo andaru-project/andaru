@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { t } from './i18n';
 import { pfbClasses } from './pfblockerng';
-import { isDynamicAddressAlias, type AliasSearchItem, type Snapshot } from './types';
+import { isDynamicAddressAlias, type AliasSearchItem, type PfbBlocks, type Snapshot } from './types';
 
 export const minAliasRefreshSeconds = 60;
 export const maxAliasRefreshSeconds = 86400;
@@ -134,10 +134,10 @@ export const listLabel = (name: string, family: 'ipv4' | 'ipv6' | undefined) => 
 export const ruleLists = (snapshot: Pick<Snapshot, 'value'>) => {
   const pfb = snapshot.value.pfblockerng;
   // A combined list is made while it is chosen and pfBlockerNG runs, which it does with a list on, or a DNS
-  // setting that blocks by itself.
-  const dns = pfb?.dnsSettings;
+  // setting or policy that blocks by itself.
+  const blocks = (x?: PfbBlocks) => Boolean(x && (x.tldAllow || (x.idn ?? 'off') !== 'off' || x.safeSearch || (x.youtube ?? 'off') !== 'off' || x.blockDoh));
   const runs = [...(pfb?.ipLists ?? []), ...(pfb?.dnsLists ?? [])].some((l) => l.enabled)
-    || Boolean(dns && (dns.tldAllow || (dns.idn ?? 'off') !== 'off' || dns.safeSearch || (dns.youtube ?? 'off') !== 'off' || dns.blockDoh));
+    || blocks(pfb?.dnsSettings) || Boolean(pfb?.policies?.some((p) => p.enabled && blocks(p)));
   return [
     ...(pfb?.ipLists ?? []).map(({ id, name, family, enabled, action }) => ({ id, name: listLabel(name, family), kind: 'list' as const, offered: enabled && action === 'alias' })),
     ...pfbClasses.map((list) => ({ id: `combined:${list}`, name: t(`aliases.list.combined.${list}`), kind: 'list' as const, offered: runs && Boolean(pfb?.ipSettings?.combined?.includes(list)) })),

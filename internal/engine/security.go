@@ -164,7 +164,7 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.ConfigurationWrite, "/api/v1/config/oidc", http.MethodPut, http.MethodDelete)
 	add(authz.ConfigurationRead, "/api/v1/config/clock", read...)
 	add(authz.ConfigurationWrite, "/api/v1/config/clock", http.MethodPut, http.MethodDelete)
-	for _, kind := range []string{"ipFeeds", "ipLists", "dnsFeeds", "dnsLists", "scripts", "hooks", "credentials"} {
+	for _, kind := range []string{"ipFeeds", "ipLists", "dnsFeeds", "dnsLists", "users", "userGroups", "policies", "scripts", "hooks", "credentials"} {
 		add(authz.ConfigurationRead, "/api/v1/config/pfblockerng/"+kind, read...)
 		add(authz.ConfigurationWrite, "/api/v1/config/pfblockerng/"+kind, http.MethodPost)
 		add(authz.ConfigurationRead, "/api/v1/config/pfblockerng/"+kind+"/{id}", read...)
@@ -172,6 +172,7 @@ func buildEngineRoutes() []routeCapability {
 	}
 	add(authz.ConfigurationWrite, "/api/v1/config/pfblockerng/ipLists/order", http.MethodPut)
 	add(authz.ConfigurationWrite, "/api/v1/config/pfblockerng/dnsLists/order", http.MethodPut)
+	add(authz.ConfigurationWrite, "/api/v1/config/pfblockerng/policies/order", http.MethodPut)
 	add(authz.ConfigurationWrite, "/api/v1/config/pfblockerng/hooks/order", http.MethodPut)
 	for _, settings := range []string{"ipSettings", "dnsSettings"} {
 		add(authz.ConfigurationRead, "/api/v1/config/pfblockerng/"+settings, read...)

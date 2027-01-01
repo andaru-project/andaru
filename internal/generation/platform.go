@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	zoneDir        = "/usr/share/zoneinfo"
 	leaseNamesFile = leasesDir + "/leases.conf"
 	// platformLimit is how long Core has to take that the platform changed.
 	platformLimit = 2 * time.Second
@@ -49,8 +50,8 @@ func leaseNames(conf string) (static, leases []pfblockerng.Name) {
 	return static, leases
 }
 
-// withLeaseNames is set with the names that no generation holds in its platform document, those of the lease sync's file: of the
-// DHCP clients, and of static leases in a delegated prefix.
+// withLeaseNames is set with what no generation holds of its platform document: the names of the lease sync's file, of the DHCP
+// clients and of static leases in a delegated prefix, and the members of the aliases that a source fills.
 func (r Realizer) withLeaseNames(set []placed) ([]placed, error) {
 	i := slices.IndexFunc(set, func(f placed) bool { return f.path == pfblockerng.PlatformFile })
 	if i < 0 {
@@ -63,8 +64,32 @@ func (r Realizer) withLeaseNames(set []placed) ([]placed, error) {
 	set = slices.Clone(set)
 	set[i].sha256 = ""
 	static, leases := leaseNames(string(conf))
-	set[i].data, err = pfblockerng.WithLeases(set[i].data, static, leases)
+	set[i].data, err = pfblockerng.Placed(set[i].data, static, leases, func(alias, source string) []string {
+		v4, v6 := readMembers(r.StateDir, alias, source)
+		return slices.Concat(v4, v6)
+	})
 	return set, err
+}
+
+// withZone is set with the time zone that its ZoneFile names in place of the name. Without one that reads the file is left out,
+// and Core goes by UTC.
+func (r Realizer) withZone(set []placed) []placed {
+	i := slices.IndexFunc(set, func(f placed) bool { return f.path == pfblockerng.ZoneFile })
+	if i < 0 {
+		return set
+	}
+	name := strings.TrimSpace(string(set[i].data))
+	set = slices.Clone(set)
+	data, err := os.ReadFile(r.Root + zoneDir + "/" + name)
+	if err == nil {
+		_, err = time.LoadLocationFromTZData(name, data)
+	}
+	if err != nil {
+		slog.Warn("pfBlockerNG goes by UTC: the time zone does not read", "zone", name, "error", err)
+		return slices.Delete(set, i, i+1)
+	}
+	set[i].sha256, set[i].data = "", data
+	return set
 }
 
 // placePlatform brings the platform document of set, a generation's files, up to date with the names of withLeaseNames, and

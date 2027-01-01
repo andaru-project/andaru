@@ -756,10 +756,26 @@ func (f *filter) set(name, typ, flags string, elements []string, comment string)
 
 // addresses renders each address object as one interval set per family it holds.
 func (f *filter) addresses() {
-	byID := map[string]address{}
 	for _, a := range f.R.d.Aliases.Addresses {
-		byID[a.ID] = a
+		elements := f.R.aliasElements(a)
+		comment := ""
+		if a.Kind == "url" || a.Kind == "hostnames" {
+			// Filled after each load from the last list fetched from this source; one never fetched matches nothing.
+			elements[4], elements[6] = []string{}, []string{}
+			comment = "feed:" + aliasfeed.Hash(a.Kind, a.URL, a.Names)
+		}
+		f.families[a.ID] = elements
+		for _, fam := range []family{4, 6} {
+			if f.has(a.ID, fam) {
+				f.set(setName(a.ID)+fmt.Sprintf("_%d", fam), map[family]string{4: "ipv4_addr", 6: "ipv6_addr"}[fam], "interval", elements[fam], comment)
+			}
+		}
 	}
+}
+
+// aliasElements are the members of an address alias by family, each an address, a network or a range; none of one whose
+// members are fetched or resolved.
+func (r *renderer) aliasElements(a address) map[family][]string {
 	single := func(a address) (family, string) {
 		switch a.Kind {
 		case "host":
@@ -774,34 +790,23 @@ func (f *filter) addresses() {
 		}
 		return 0, ""
 	}
-	for _, a := range f.R.d.Aliases.Addresses {
-		elements := map[family][]string{}
-		if a.Kind == "group" {
-			for _, m := range a.Members {
-				if member, ok := byID[m]; ok {
-					if fam, e := single(member); fam != 0 {
-						elements[fam] = append(elements[fam], e)
-					}
-				} else if fam, e := parseAddrLiteral(m); fam != 0 {
-					elements[fam] = append(elements[fam], e)
-				}
-			}
-		} else if fam, e := single(a); fam != 0 {
+	elements := map[family][]string{}
+	if a.Kind != "group" {
+		if fam, e := single(a); fam != 0 {
 			elements[fam] = append(elements[fam], e)
 		}
-		comment := ""
-		if a.Kind == "url" || a.Kind == "hostnames" {
-			// Filled after each load from the last list fetched from this source; one never fetched matches nothing.
-			elements[4], elements[6] = []string{}, []string{}
-			comment = "feed:" + aliasfeed.Hash(a.Kind, a.URL, a.Names)
-		}
-		f.families[a.ID] = elements
-		for _, fam := range []family{4, 6} {
-			if f.has(a.ID, fam) {
-				f.set(setName(a.ID)+fmt.Sprintf("_%d", fam), map[family]string{4: "ipv4_addr", 6: "ipv6_addr"}[fam], "interval", elements[fam], comment)
+		return elements
+	}
+	for _, m := range a.Members {
+		if i := slices.IndexFunc(r.d.Aliases.Addresses, func(a address) bool { return a.ID == m }); i >= 0 {
+			if fam, e := single(r.d.Aliases.Addresses[i]); fam != 0 {
+				elements[fam] = append(elements[fam], e)
 			}
+		} else if fam, e := parseAddrLiteral(m); fam != 0 {
+			elements[fam] = append(elements[fam], e)
 		}
 	}
+	return elements
 }
 
 // has reports that an address object renders a set of this family.

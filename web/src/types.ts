@@ -1430,10 +1430,20 @@ export interface Snapshot {
       ipFeeds?: PfbFeed[];
       ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound'>>;
       dnsLists?: Array<{ id: string; name: string; enabled: boolean }>;
-      dnsSettings?: { tldAllow?: boolean; idn?: string; safeSearch?: boolean; youtube?: string; blockDoh?: boolean };
+      dnsSettings?: PfbBlocks;
+      policies?: Array<PfbBlocks & { enabled: boolean }>;
       ipSettings?: { combined?: string[]; place?: PfbPlace; maxmind?: { account: string; licenseKey: SecretView } };
     };
   };
+}
+
+// What pfB-DNS blocks or changes with no DNS group on, for everyone or by a policy.
+export interface PfbBlocks {
+  tldAllow?: boolean;
+  idn?: string;
+  safeSearch?: boolean;
+  youtube?: string;
+  blockDoh?: boolean;
 }
 
 // An address alias: one host, network or range, or a group of other address aliases.

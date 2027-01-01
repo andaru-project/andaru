@@ -28,6 +28,9 @@ type Settings struct {
 	DNSLists    []DNSList     `json:"dnsLists"`
 	Scripts     []Script      `json:"scripts"`
 	Hooks       []Hook        `json:"hooks"`
+	Users       []User        `json:"users"`
+	UserGroups  []UserGroup   `json:"userGroups"`
+	Policies    []Policy      `json:"policies"`
 	Credentials []Credentials `json:"credentials"`
 	IPSettings  *IPSettings   `json:"ipSettings"`
 	DNSSettings *DNSSettings  `json:"dnsSettings"`
@@ -64,6 +67,8 @@ type DNSList struct {
 	// Response is its own answer to a blocked name; "" is the settings'. Top1M leaves the settings' TOP1M out of it.
 	Response string `json:"response"`
 	Top1M    bool   `json:"top1m"`
+	// PolicyOnly has the list block only for the clients of the policies that name it.
+	PolicyOnly bool `json:"policyOnly"`
 }
 
 // DNSEntry is a feed of a DNS list, by its ID, and what is done with the names in it.
@@ -253,6 +258,30 @@ var (
 	youtubeModes = map[string]string{"off": "Disable", "moderate": "Moderate", "strict": "Strict"}
 )
 
+// passedTLDs is tlds and those that always pass TLD Allow, as on pfSense: of the box's own network, and of the reverse names of
+// addresses.
+func (s *Settings) passedTLDs(tlds []string) []string {
+	out := slices.Concat(tlds, []string{"arpa"})
+	if local := s.localDomain[strings.LastIndexByte(s.localDomain, '.')+1:]; local != "" {
+		out = append(out, local)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// dohLines are texts of which each line that Core is to block of its own list of DoH servers has one: a dot is in each, and a
+// name with its quotes is that server alone. No servers are all of them.
+func dohLines(servers []string) []string {
+	if len(servers) == 0 {
+		return []string{"."}
+	}
+	var out []string
+	for _, server := range servers {
+		out = append(out, `"`+server+`"`)
+	}
+	return out
+}
+
 // Blocks says whether s blocks or changes a name with no list on.
 func (s *DNSSettings) Blocks() bool {
 	return s.TLDAllow || s.IDN != "off" || s.SafeSearch || s.YouTube != "off" || s.BlockDoH
@@ -291,9 +320,9 @@ func (s *Settings) on() bool {
 	return slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) || s.blocksNames()
 }
 
-// blocksNames says that a DNS list is on, or a setting that blocks by itself. Both work only while pfB-DNS answers DNS.
+// blocksNames says that a DNS list is on, or a setting or policy that blocks by itself. All work only while pfB-DNS answers DNS.
 func (s *Settings) blocksNames() bool {
-	return s.DNSSettings.Blocks() || slices.ContainsFunc(s.DNSLists, func(l DNSList) bool { return l.Enabled })
+	return s.BlocksByItself() || slices.ContainsFunc(s.DNSLists, func(l DNSList) bool { return l.Enabled })
 }
 
 // feeds are the feeds of all lists.
@@ -618,24 +647,9 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	for i, h := range s.Hooks {
 		hooks = append(hooks, map[string]any{"id": strconv.Itoa(i), "when": h.when(), "script": h.Name, "timeout": h.Timeout, "enabled": h.Enabled, "credentialSets": []any{}})
 	}
-	// Names of the box's own network, and the reverse names of addresses, pass TLD Allow as on pfSense.
 	tlds := names.TLDs
 	if names.TLDAllow {
-		tlds = slices.Concat(tlds, []string{"arpa"})
-		if local := s.localDomain[strings.LastIndexByte(s.localDomain, '.')+1:]; local != "" {
-			tlds = append(tlds, local)
-		}
-		slices.Sort(tlds)
-		tlds = slices.Compact(tlds)
-	}
-	// Core blocks the servers of its own list whose line has one of these texts: a dot is in each, and a name with its
-	// quotes is that server alone.
-	doh := []string{"."}
-	if len(names.DoHServers) > 0 {
-		doh = nil
-		for _, server := range names.DoHServers {
-			doh = append(doh, `"`+server+`"`)
-		}
+		tlds = s.passedTLDs(tlds)
 	}
 	return map[string]map[string]any{
 		"feeds/ipv4":  {"feeds": feeds["ipv4"], "groups": groups["ipv4"]},
@@ -674,7 +688,8 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		"policy/dnsbl": {"enabled": s.blocksNames(), "blockResponse": names.Response, "logBlocks": false, "groups": answers,
 			"tldExclusions": items("domain", names.WildcardExclusions), "tldAllow": names.TLDAllow, "tldAllowGtld": items("tld", tlds),
 			"top1m": names.Top1M, "top1mCount": names.Top1MCount, "top1mInclusions": items("tld", names.Top1MTLDs),
-			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", doh)},
+			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", dohLines(names.DoHServers))},
+		"policy/clients": s.clients(),
 		// The parts of Core that Andaru does not use yet.
 		"crowdsec": {"enabled": false},
 		"spoa":     {"enabled": false},
