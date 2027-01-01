@@ -448,7 +448,7 @@
         "safeSearchDoh": false,
         "safeSearchDohList": [
           {
-            "host": "."
+            "host": "*"
           }
         ],
         "safeSearchYoutube": "Disable",
@@ -507,5 +507,5 @@
       }
     }
   },
-  "revision": 60887192643302
+  "revision": 4076686398292022
 }

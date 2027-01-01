@@ -317,15 +317,15 @@ func (s *Settings) passedTLDs(tlds []string) []string {
 	return slices.Compact(out)
 }
 
-// dohLines are texts of which each line that Core is to block of its own list of DoH servers has one: a dot is in each, and a
-// name with its quotes is that server alone. No servers are all of them.
-func dohLines(servers []string) []string {
+// dohSelection is what Core is to block of its own DoH servers: a name after = is that server alone, and * is every one, which
+// no servers stand for.
+func dohSelection(servers []string) []string {
 	if len(servers) == 0 {
-		return []string{"."}
+		return []string{"*"}
 	}
 	var out []string
 	for _, server := range servers {
-		out = append(out, `"`+server+`"`)
+		out = append(out, "="+server)
 	}
 	return out
 }
@@ -817,7 +817,7 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		"policy/dnsbl": {"enabled": s.blocksNames(), "blockResponse": names.Response, "logBlocks": !s.Unlogged, "groups": answers,
 			"tldExclusions": items("domain", names.WildcardExclusions), "tldAllow": names.TLDAllow, "tldAllowGtld": items("tld", tlds),
 			"top1m": names.Top1M, "top1mCount": names.Top1MCount, "top1mInclusions": items("tld", names.Top1MTLDs),
-			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", dohLines(names.DoHServers))},
+			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", dohSelection(names.DoHServers))},
 		"policy/clients": s.clients(),
 		"crowdsec":       crowdsec,
 		// Core answers HAProxy from every Deny list that it finds, so only while an IP list is on: the lists that the last

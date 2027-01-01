@@ -359,7 +359,7 @@ func TestDNSSettingsThatBlock(t *testing.T) {
 	s.DNSSettings.IDN, s.DNSSettings.YouTube, s.DNSSettings.DoHServers = "confusable", "moderate", []string{"dns.google"}
 	doc := s.document(func(string) string { return "" }, DNSForward)
 	if doc["dns"]["idnMode"] != "confusable" || doc["policy/dnsbl"]["safeSearchYoutube"] != "Moderate" ||
-		!reflect.DeepEqual(doc["policy/dnsbl"]["safeSearchDohList"], items("host", []string{`"dns.google"`})) {
+		!reflect.DeepEqual(doc["policy/dnsbl"]["safeSearchDohList"], items("host", []string{"=dns.google"})) {
 		t.Errorf("%v %v", doc["dns"]["idnMode"], doc["policy/dnsbl"])
 	}
 }
@@ -399,7 +399,7 @@ func TestDNSSettingsDocument(t *testing.T) {
 			"idnMode": "on", "idnBlockMalicious": false, "idnEscalateSuspicious": true, "cnameValidation": true, "regexCap": true},
 		"policy/dnsbl": {"enabled": true, "blockResponse": "nxdomain", "tldExclusions": items("domain", []string{"co.example"}), "tldAllow": true,
 			"tldAllowGtld": tlds("arpa", "com", "lan", "org"), "top1m": true, "top1mCount": 50, "top1mInclusions": tlds("net"),
-			"safeSearch": true, "safeSearchYoutube": "Strict", "safeSearchDoh": true, "safeSearchDohList": items("host", []string{"."})},
+			"safeSearch": true, "safeSearchYoutube": "Strict", "safeSearchDoh": true, "safeSearchDohList": items("host", []string{"*"})},
 		"ingest": {"dnsblParseMode": "lenient"},
 		"extras": {"top1mProvider": "majestic"},
 	} {

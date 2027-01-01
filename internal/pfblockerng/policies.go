@@ -145,7 +145,7 @@ func (s *Settings) clients() map[string]any {
 			"idnMode": cmp.Or(idnModes[p.IDN], fallThrough), "idnBlockMalicious": p.IDNMalicious == nil || *p.IDNMalicious, "idnEscalateSuspicious": isOn(p.IDNSuspicious),
 			"cnameValidation": feature(p.CNAMEValidation), "noAaaa": feature(p.NoAAAA),
 			"safeSearch": feature(p.SafeSearch), "safeSearchYoutube": cmp.Or(youtubeModes[p.YouTube], fallThrough),
-			"safeSearchDoh": feature(p.BlockDoH), "safeSearchDohList": items("host", dohLines(p.DoHServers)),
+			"safeSearchDoh": feature(p.BlockDoH), "safeSearchDohList": items("host", dohSelection(p.DoHServers)),
 			"ztaMode": fallThrough, "ztaExempt": ""})
 	}
 	return map[string]any{"users": users, "userGroups": userGroups, "policies": out, "policyOnlyGroups": items("group", policyOnly)}
