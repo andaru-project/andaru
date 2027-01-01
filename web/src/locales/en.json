@@ -7126,7 +7126,7 @@
   "pfb.policies.when": "When",
   "pfb.policies.when.help": "The policy applies only while the schedule is active. Schedules are in Firewall › Schedules.",
   "pfb.policies.wildcard.help": "Also blocks all subdomains when a feed or category lists a registrable domain such as example.com. Applies only to the DNS groups of this policy.",
-  "pfb.policies.wildcardExclusions.help": "Domains and TLDs that Wildcard Blocking leaves alone.",
+  "pfb.policies.wildcardExclusions.help": "Wildcard Blocking leaves these domains and TLDs alone. A domain here also keeps an Adblock rule such as ||example.com^ from blocking its subdomains, even while Wildcard Blocking is off.",
   "pfb.policies.youtube.does.moderate": "YouTube moderate",
   "pfb.policies.youtube.does.off": "YouTube Restrictions off",
   "pfb.policies.youtube.does.strict": "YouTube strict",

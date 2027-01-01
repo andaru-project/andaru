@@ -230,6 +230,22 @@ it('takes a new number of domains, and leaves wildcard blocking to the DNS setti
   expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ ...rest, top1mCount: 2000 }]);
 });
 
+it('takes exclusions while Wildcard Blocking is off too, as they count for Adblock rules then', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ [policies]: list(school), [`PUT ${policies}/pol_school`]: ok });
+  const panel = await edit(user, 'School nights');
+  await user.click(within(panel).getByRole('button', { name: 'More settings' }));
+  // Core takes those of the DNS settings then.
+  expect(within(panel).queryByRole('combobox', { name: 'Wildcard Blocking Exclusions' })).not.toBeInTheDocument();
+  await choose(user, panel, 'Wildcard Blocking', 'Off');
+  const exclusions = within(panel).getByRole('combobox', { name: 'Wildcard Blocking Exclusions' });
+  expect(exclusions).toHaveAccessibleDescription(/an Adblock rule such as \|\|example\.com\^ .* even while Wildcard Blocking is off\./);
+  await user.type(exclusions, 'example.org{Enter}');
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(sent(fetch, 'PUT').map(({ body }) => body)).toMatchObject([{ wildcard: false, wildcardExclusions: ['example.org'] }]);
+});
+
 it('saves a policy with every setting as it was', async () => {
   const user = userEvent.setup();
   const stored = { ...school, response: 'nodata', wildcard: true, wildcardExclusions: ['example.org'], tldAllow: true, tlds: ['com'], top1m: true, top1mCount: 500, top1mTlds: ['org'], idn: 'confusable', idnMalicious: false, idnSuspicious: true, cnameValidation: false, blockDoh: true, dohServers: ['dns.google'], noAaaa: false };

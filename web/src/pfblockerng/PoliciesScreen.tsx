@@ -236,7 +236,7 @@ const moreSettings = ['tldAllow', 'idn', 'cnameValidation', 'wildcard', 'top1m',
 function written(p: Omit<PfbPolicy, 'id'>, saved?: PfbPolicy): Omit<PfbPolicy, 'id'> {
   const head = { name: p.name.trim(), description: p.description?.trim() || undefined, enabled: p.enabled, userGroups: p.userGroups, schedule: p.schedule };
   if (p.bypass) return { ...head, bypass: true };
-  const [wildcard, tlds, top1m, idn, doh] = [p.wildcard, p.tldAllow, p.top1m, p.idn === 'confusable', p.blockDoh].map((on) => (on ? p : saved));
+  const [wildcard, tlds, top1m, idn, doh] = [p.wildcard !== undefined, p.tldAllow, p.top1m, p.idn === 'confusable', p.blockDoh].map((on) => (on ? p : saved));
   // JSON leaves out what is undefined.
   return {
     ...p, ...head, bypass: undefined,
@@ -270,7 +270,8 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
   const feature = (key: Switchable, belongs?: ReactNode) => (
     <>
       <Feature label={labels[key]} description={helps[key]} unset={key === 'wildcard' ? t('pfb.dns.group.response.settings') : undefined} choices={onOff} value={policy[key] === undefined ? undefined : policy[key] ? 'on' : 'off'} onChange={(value) => set({ [key]: value === undefined ? undefined : value === 'on' })} />
-      {policy[key] && belongs}
+      {/* Core uses the exclusions of a policy while its Wildcard Blocking is off too, for Adblock rules. */}
+      {(policy[key] || (key === 'wildcard' && policy.wildcard === false)) && belongs}
     </>
   );
   const tags = (key: 'tlds' | 'top1mTlds' | 'wildcardExclusions', required = false) => (
