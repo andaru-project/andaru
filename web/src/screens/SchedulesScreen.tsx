@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Chip, Drawer, Fieldset, Group, Modal, Paper, ScrollArea, Select, Stack, Switch, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Chip, Drawer, Fieldset, Group, Modal, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
@@ -88,7 +88,7 @@ export function SchedulesScreen({ api, session, onSaved, onSessionLost }: Schedu
                   </Table>
                 </ScrollArea>
               )}
-              {editing && <ScheduleEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} onSaved={(name) => saved(t('schedules.saved', { name }))} onSessionLost={onSessionLost} />}
+              {editing && <ScheduleEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} zone={zone} saved={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} onSaved={(name) => saved(t('schedules.saved', { name }))} onSessionLost={onSessionLost} />}
               {zoneOpen && <ZoneEditor api={api} clock={clock} onClose={() => setZoneOpen(false)} onSaved={(next) => saved(t('schedules.zone.saved', { zone: next }))} onSessionLost={onSessionLost} />}
               {deleting && <DeleteSchedule api={api} schedule={deleting} rules={rules.filter((rule) => rule.schedule === deleting.value.id)} onClose={() => setDeleting(undefined)} onDeleted={() => saved(t('schedules.deleted', { name: deleting.value.name }))} onSessionLost={onSessionLost} />}
             </Stack>
@@ -105,7 +105,7 @@ function ActiveBadge({ active }: { active: boolean }) {
 
 function UsedBy({ rules }: { rules: Rule[] }) {
   if (rules.length === 0) return <Text size="sm" c="dimmed">{t('schedules.unused')}</Text>;
-  return <Text size="sm"><Anchor component={Link} to="/firewall/rules" inherit>{t('schedules.usedBy', { count: rules.length, names: new Intl.ListFormat(locale).format(rules.map((rule) => rule.name)) })}</Anchor></Text>;
+  return <Anchor component={Link} to="/firewall/rules" size="sm">{t('schedules.usedBy', { count: rules.length, names: new Intl.ListFormat(locale).format(rules.map((rule) => rule.name)) })}</Anchor>;
 }
 
 // useSave runs a save: its refusal goes beside the fields it names, the rest above the form.
@@ -137,13 +137,15 @@ function useSave(field: RegExp, noun: string, onSessionLost: () => void) {
 
 const field = /^\/(name|description|ranges(?:\/\d+\/(?:weekdays|start|end))?)(?:\/|$)/;
 
-function ScheduleEditor({ api, saved, onClose, onSaved, onSessionLost }: { api: ApiClient; saved?: SavedObject<Schedule>; onClose(): void; onSaved(name: string): void; onSessionLost(): void }) {
+function ScheduleEditor({ api, zone, saved, onClose, onSaved, onSessionLost }: { api: ApiClient; zone: string; saved?: SavedObject<Schedule>; onClose(): void; onSaved(name: string): void; onSessionLost(): void }) {
   const [name, setName] = useState(saved?.value.name ?? '');
   const [description, setDescription] = useState(saved?.value.description ?? '');
   const [ranges, setRanges] = useState<Array<ScheduleRange & { key: number }>>((saved?.value.ranges ?? [{ weekdays: [], start: '', end: '' }]).map((range, key) => ({ ...range, key })));
   const nextKey = useRef(ranges.length);
   const id = useId();
+  const form = useRef<HTMLFormElement>(null);
   const { errors, alert, busy, save, refuse } = useSave(field, t('schedules.noun'), onSessionLost);
+  useEffect(() => { if (errors.size > 0) form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid] input')?.focus(); }, [errors]);
   const change = (key: number, next: Partial<ScheduleRange>) => setRanges((all) => all.map((range) => (range.key === key ? { ...range, ...next } : range)));
 
   function submit(event: FormEvent) {
@@ -162,13 +164,14 @@ function ScheduleEditor({ api, saved, onClose, onSaved, onSessionLost }: { api: 
 
   return (
     <Drawer opened onClose={onClose} position="right" size="md" title={saved ? t('schedules.editor.edit', { name: saved.value.name }) : t('schedules.add')} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
-      <form onSubmit={submit} noValidate>
+      <form ref={form} onSubmit={submit} noValidate>
         <Stack>
           {alert}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <TextInput data-autofocus label={t('schedules.column.name')} placeholder={t('schedules.editor.namePlaceholder')} maxLength={128} required value={name} error={errors.get('name')} onChange={(event) => setName(event.currentTarget.value)} />
               <Textarea autosize label={t('common.description')} maxLength={4096} minRows={1} maxRows={4} value={description} error={errors.get('description')} onChange={(event) => setDescription(event.currentTarget.value)} />
+              <Text size="sm">{t('schedules.editor.zone', { zone })}</Text>
               {errors.get('ranges') && <Text size="xs" className="error-text">{errors.get('ranges')}</Text>}
               {ranges.map((range, index) => {
                 const daysError = errors.get(`ranges/${index}/weekdays`);
@@ -176,22 +179,22 @@ function ScheduleEditor({ api, saved, onClose, onSaved, onSessionLost }: { api: 
                 return (
                   <Fieldset key={range.key} legend={ranges.length > 1 ? t('schedules.editor.timesNumber', { number: index + 1 }) : t('schedules.column.times')}>
                     <Stack gap="xs">
-                      <div role="group" aria-labelledby={`${id}-${range.key}`}>
+                      <div role="group" aria-labelledby={`${id}-${range.key}`} aria-describedby={daysError && `${id}-${range.key}-error`} data-invalid={daysError ? true : undefined}>
                         <Text id={`${id}-${range.key}`} size="sm" fw={500} mb={4}>{t('schedules.editor.days')}</Text>
                         <Chip.Group multiple value={range.weekdays.map(String)} onChange={(next) => change(range.key, { weekdays: next.map(Number) })}>
                           <div className="weekdays">{weekdays.map((day) => <Chip key={day} size="xs" radius="sm" value={String(day)} aria-label={weekdayName(day, 'long')}>{weekdayName(day)}</Chip>)}</div>
                         </Chip.Group>
-                        {daysError && <Text size="xs" mt={4} className="error-text">{daysError}</Text>}
+                        {daysError && <Text id={`${id}-${range.key}-error`} size="xs" mt={4} className="error-text">{daysError}</Text>}
                       </div>
                       <Group justify="space-between">
                         <Switch styles={{ body: { alignItems: 'center' } }} label={t('schedules.editor.allDay')} checked={allDay(range)} onChange={(event) => change(range.key, event.currentTarget.checked ? { start: '00:00', end: '00:00' } : { start: '', end: '' })} />
                         {ranges.length > 1 && <Button size="compact-xs" variant="subtle" color="red" aria-label={t('schedules.editor.removeNumber', { number: index + 1 })} onClick={() => setRanges((all) => all.filter((other) => other.key !== range.key))}>{t('common.remove')}</Button>}
                       </Group>
                       {!allDay(range) && (
-                        <Group grow align="flex-start">
+                        <SimpleGrid minColWidth="8.5rem">
                           <TextInput type="time" label={t('schedules.editor.start')} required value={range.start} error={errors.get(`ranges/${index}/start`)} onChange={(event) => change(range.key, { start: event.currentTarget.value })} />
                           <TextInput type="time" label={t('schedules.editor.end')} required value={range.end} error={errors.get(`ranges/${index}/end`)} onChange={(event) => change(range.key, { end: event.currentTarget.value })} />
-                        </Group>
+                        </SimpleGrid>
                       )}
                       <Text size="sm" c="dimmed" aria-live="polite">{complete ? rangeText(range) : t('schedules.editor.nightHint')}</Text>
                     </Stack>
@@ -223,8 +226,8 @@ function ZoneEditor({ api, clock, onClose, onSaved, onSessionLost }: { api: ApiC
       <form noValidate onSubmit={(event) => { event.preventDefault(); void save(() => api.saveClock({ timeZone: zone }, clock?.version ?? '0'), () => onSaved(zone)); }}>
         <Stack>
           {alert}
-          <Select data-autofocus label={t('schedules.zone.title')} description={t('schedules.zone.help')} searchable allowDeselect={false} disabled={busy} data={zones} value={zone} error={errors.get('timeZone')} nothingFoundMessage={t('schedules.zone.none')} onChange={(next) => next && setZone(next)} />
           {zone !== here && zones.some(({ value }) => value === here) && <Group><Button size="xs" variant="default" disabled={busy} onClick={() => setZone(here)}>{t('schedules.zone.useBrowser', { zone: here })}</Button></Group>}
+          <Select label={t('schedules.zone.title')} description={t('schedules.zone.help')} searchable allowDeselect={false} disabled={busy} data={zones} value={zone} error={errors.get('timeZone')} nothingFoundMessage={t('schedules.zone.none')} onChange={(next) => next && setZone(next)} />
           <Group justify="flex-end" className="drawer-actions">
             <Button variant="default" onClick={onClose}>{t('common.cancel')}</Button>
             <Button loading={busy} type="submit">{t('schedules.zone.save')}</Button>

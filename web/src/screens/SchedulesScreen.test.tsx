@@ -60,8 +60,15 @@ it('adds a Schedule past midnight, after it asked for what is missing', async ()
   expect(within(panel).getByText('Choose at least one day.')).toBeInTheDocument();
   expect(within(panel).getAllByText('Enter a time.')).toHaveLength(2);
   expect(sent(fetch, 'POST')).toEqual([]);
+  expect(within(panel).getByText('The times are in the time zone Europe/Amsterdam.')).toBeInTheDocument();
+  // The first field to correct takes the focus, which also scrolls to it.
+  expect(within(panel).getByRole('textbox', { name: /Name/ })).toHaveFocus();
+  await user.type(within(panel).getByRole('textbox', { name: /Name/ }), 'N');
+  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  expect(within(panel).getByRole('checkbox', { name: 'Monday' })).toHaveFocus();
+  expect(within(panel).getByRole('group', { name: 'Days on which it starts' })).toHaveAccessibleDescription('Choose at least one day.');
 
-  await user.type(within(panel).getByRole('textbox', { name: /Name/ }), 'Nights');
+  await user.type(within(panel).getByRole('textbox', { name: /Name/ }), 'ights');
   await user.click(within(panel).getByRole('checkbox', { name: 'Sunday' }));
   await user.click(within(panel).getByRole('checkbox', { name: 'Monday' }));
   await user.type(within(panel).getByLabelText(/Start/), '21:00');
