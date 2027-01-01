@@ -21,11 +21,12 @@ export function LogRow({ time, message, words, offerRaw = Boolean(words) }: { ti
   );
 }
 
-// What happened, and what more is known of it. A part that is not known is left out.
+// What happened, and what more is known of it. A part that is not known is left out. A gray badge has a border, as its gray
+// is almost that of every second row.
 export function LogWords({ badge, color, parts }: { badge: ReactNode; color: string; parts: ReactNode[] }) {
   return (
     <Text size="sm" component="div" style={{ overflowWrap: 'anywhere' }}>
-      {badge && <Badge size="sm" className="plain-badge" variant="light" color={color} mr="xs">{badge}</Badge>}
+      {badge && <Badge size="sm" className="plain-badge" variant="light" color={color} mr="xs" style={color === 'gray' ? { borderColor: 'currentColor' } : undefined}>{badge}</Badge>}
       {parts.filter(Boolean).map((part, index) => <Fragment key={index}>{index > 0 && ' · '}{part}</Fragment>)}
     </Text>
   );
