@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/netip"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
@@ -145,6 +146,8 @@ type Input struct {
 	LivePrefixes     *generation.PrefixView
 	// Core is nil when pfBlockerNG Core is not wired or unreachable.
 	Core CoreClient
+	// Now is the time by which a rule's Schedule is active or not.
+	Now time.Time
 }
 
 // ObjectRef identifies the configuration object or system component that decided a step.
@@ -244,8 +247,19 @@ type declaration struct {
 		Addresses []addressAlias `json:"addresses"`
 		Ports     []portAlias    `json:"ports"`
 	} `json:"aliases"`
-	Rules []firewallRule `json:"rules"`
-	NAT   struct {
+	Rules     []firewallRule `json:"rules"`
+	Schedules []struct {
+		ID     string `json:"id"`
+		Ranges []struct {
+			Weekdays []int  `json:"weekdays"`
+			Start    string `json:"start"`
+			End      string `json:"end"`
+		} `json:"ranges"`
+	} `json:"schedules"`
+	Clock struct {
+		TimeZone string `json:"timeZone"`
+	} `json:"clock"`
+	NAT struct {
 		Outbound struct {
 			Mode string `json:"mode"`
 		} `json:"outbound"`
@@ -344,6 +358,8 @@ type firewallRule struct {
 	To      ruleSide `json:"to"`
 	Ports   []string `json:"ports"`
 	Log     bool     `json:"log"`
+	// Schedule is the ID of the Schedule that the rule follows.
+	Schedule string `json:"schedule"`
 }
 
 type natPoint struct {

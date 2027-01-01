@@ -1,11 +1,15 @@
 package traffic
 
 import (
+	"cmp"
 	"net/netip"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/pfBlockerNG/pfBlockerNG/go/fwsim"
 
+	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
 )
@@ -478,10 +482,31 @@ func (sc *simContext) buildPfbRules(fam uint8, inbound, outbound, allowPermit bo
 	}
 }
 
+// scheduleActive says whether a rule with this Schedule, "" for none, applies now.
+func (sc *simContext) scheduleActive(id string) bool {
+	for _, s := range sc.d.Schedules {
+		if s.ID != id {
+			continue
+		}
+		var ranges []string
+		for _, r := range s.Ranges {
+			days := ""
+			for _, day := range r.Weekdays {
+				days += strconv.Itoa(day)
+			}
+			ranges = append(ranges, days+"@"+r.Start+"-"+r.End)
+		}
+		// Without a time zone that reads, the filter does not apply the rule either.
+		active, _ := generation.ScheduleActive(strings.Join(ranges, " "), cmp.Or(sc.d.Clock.TimeZone, "UTC"), sc.in.Now)
+		return active
+	}
+	return id == ""
+}
+
 func (sc *simContext) buildUserRules(fam uint8, isInput bool) []fwsim.Rule {
 	var out []fwsim.Rule
 	for i, r := range sc.d.Rules {
-		if !r.Enabled {
+		if !r.Enabled || !sc.scheduleActive(r.Schedule) {
 			continue
 		}
 		if slices.Contains(r.To.Zones, firewallZone) != isInput {

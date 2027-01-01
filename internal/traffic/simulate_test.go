@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
@@ -973,5 +974,34 @@ func TestInlineLiterals(t *testing.T) {
 	}
 	if r := sim(t, grpNat, traffic.Request{IngressSegmentID: "seg_wan", Protocol: traffic.ProtoTCP, SrcIP: "198.51.100.88", Destination: "203.0.113.10", DstPort: intPtr(443)}); r.Verdict != traffic.VerdictAccept {
 		t.Fatalf("literal port forward: %+v", r)
+	}
+}
+
+func TestSimulateSchedules(t *testing.T) {
+	cfg := baseConfig()
+	lan := func(id, action, schedule string) map[string]any {
+		r := map[string]any{"id": id, "name": id, "enabled": true, "action": action, "from": map[string]any{"zones": []string{"zon_lan"}, "addresses": []string{}}, "to": map[string]any{"zones": []string{"zon_wan"}, "addresses": []string{}}, "ports": []string{}, "log": false}
+		if schedule != "" {
+			r["schedule"] = schedule
+		}
+		return r
+	}
+	cfg["rules"] = []any{lan("rul_night", "drop", "sch_night"), lan("rul_any", "accept", "")}
+	cfg["schedules"] = []any{map[string]any{"id": "sch_night", "name": "Night", "ranges": []any{map[string]any{"weekdays": []int{4, 5}, "start": "22:00", "end": "06:00"}}}}
+	cfg["clock"] = map[string]any{"timeZone": "Europe/Amsterdam"}
+	for at, want := range map[string]string{
+		"2026-12-18T20:59:00Z": "rul_any", // Friday 21:59 there
+		"2026-12-18T21:00:00Z": "rul_night",
+		"2026-12-19T04:59:00Z": "rul_night",
+		"2026-12-19T05:00:00Z": "rul_any",
+	} {
+		now, err := time.Parse(time.RFC3339, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := sim(t, cfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "1.1.1.1", DstPort: intPtr(443)}, func(in *traffic.Input) { in.Now = now })
+		if res.DecidedBy == nil || res.DecidedBy.ID != want {
+			t.Errorf("%s: decided by %+v, want %s", at, res.DecidedBy, want)
+		}
 	}
 }

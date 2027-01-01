@@ -1,8 +1,8 @@
-import { Alert, Anchor, Button, Drawer, Fieldset, Group, MultiSelect, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Anchor, Button, Drawer, Fieldset, Group, MultiSelect, SegmentedControl, Select, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
 import { ruleLists, useDynamicAliasTracker } from '../dynamicAlias';
-import { t } from '../i18n';
+import { locale, t } from '../i18n';
 import { firewallZone, isDynamicAddressAlias, type Rule, type RuleSide, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { AliasMultiSelect } from './AliasPicker';
@@ -22,7 +22,7 @@ interface RuleEditorProps {
 const anySide: RuleSide = { zones: [], addresses: [] };
 
 // The engine is the authority on what a rule may be: its refusals show beside the fields they name.
-const field = /^\/(name|description|action|ports|(?:from|to)\/(?:zones|addresses|not))(?:\/|$)/;
+const field = /^\/(name|description|action|ports|schedule|(?:from|to)\/(?:zones|addresses|not))(?:\/|$)/;
 
 // The editor is a panel beside the list, so the order stays in view while a rule is written.
 export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAbandoned, onSave }: RuleEditorProps) {
@@ -33,6 +33,10 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
   const [from, setFrom] = useState<RuleSide>(rule?.from ?? anySide);
   const [to, setTo] = useState<RuleSide>(rule?.to ?? anySide);
   const [ports, setPorts] = useState(rule?.ports ?? []);
+  const [schedule, setSchedule] = useState(rule?.schedule ?? '');
+  const [schedules, setSchedules] = useState(snapshot.value.schedules ?? []);
+  const byName = schedules.toSorted((a, b) => a.name.localeCompare(b.name, locale));
+  const [cut, setCut] = useState(rule?.cutConnections ?? true);
   const [log, setLog] = useState(rule?.log ?? false);
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
@@ -52,6 +56,11 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
   const portAliases = (snapshot.value.aliases?.ports ?? []).map(option);
   const toFirewall = to.zones.includes(firewallZone);
 
+  // The link beside the field opens the Schedules in another tab: what was added there is offered here.
+  function readSchedules() {
+    api.schedules().then((list) => setSchedules(list.items.map((item) => item.value)), (error: unknown) => { if (error instanceof ApiError && error.status === 401) onSessionLost(); });
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim()) {
@@ -66,7 +75,7 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
     const side = (value: RuleSide): RuleSide => ({ zones: value.zones, addresses: value.addresses, ...(value.not && value.addresses.length > 0 ? { not: true } : {}) });
     try {
       await onSave({ name: name.trim(), ...(description ? { description } : {}), enabled, action, from: side(from), to: side(to), ports, log,
-        ...(rule?.schedule ? { schedule: rule.schedule } : {}), ...(rule?.cutConnections === undefined ? {} : { cutConnections: rule.cutConnections }) });
+        ...(schedule ? { schedule, ...(cut && !rule?.cutConnections ? {} : { cutConnections: cut }) } : {}) });
       if (open.current) onClose();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
@@ -127,6 +136,9 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
           {toFirewall && <Text size="sm" c="dimmed">{t('rules.editor.toFirewall')}</Text>}
           <AliasMultiSelect api={api} aliasType="ports" label={t('rules.column.ports')} description={t('rules.editor.ports.description')} placeholder={t('rules.editor.ports.placeholder')} initialOptions={portAliases} value={ports} error={errors.get('ports')} clearable onSessionLost={onSessionLost} onChange={setPorts} />
           <Text size="xs" c="dimmed">{t('rules.editor.aliasesHint.before')} <Anchor href="/firewall/aliases" target="_blank" rel="noopener noreferrer" size="xs">{t('rules.editor.aliasesHint.link')}</Anchor> {t('rules.editor.aliasesHint.after')}</Text>
+          <Select label={t('rules.editor.schedule')} description={<>{t('rules.editor.schedule.help')} <Anchor href="/firewall/schedules" target="_blank" rel="noopener noreferrer" inherit>{t('rules.editor.schedule.link')}</Anchor></>} searchable allowDeselect={false} error={errors.get('schedule')}
+            data={[{ value: '', label: t('rules.editor.schedule.always') }, ...byName.map(option)]} onDropdownOpen={readSchedules} value={schedule} onChange={(next) => setSchedule(next ?? '')} />
+          {schedule && <Switch label={t('rules.editor.cut')} description={t(action === 'accept' ? 'rules.editor.cut.accept' : 'rules.editor.cut.refuse')} checked={cut} onChange={(event) => setCut(event.currentTarget.checked)} />}
           <Switch label={t('rules.editor.log')} checked={log} onChange={(event) => setLog(event.currentTarget.checked)} />
             </Stack>
           </Fieldset>

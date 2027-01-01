@@ -6570,7 +6570,6 @@
   "rules.filter.noMatch": "Aucune règle ne correspond au filtre.",
   "rules.filter.placeholder": "Un nom, une zone, un alias ou une action",
   "rules.fixed.antiLockout": "Anti-verrouillage :",
-  "rules.fixed.established": "Le trafic d'une connexion déjà autorisée, ainsi que ce qui s'y rapporte, est accepté. Les paquets invalides sont supprimés silencieusement.",
   "rules.fixed.forwards": "Redirections de port qui laissent entrer leur propre trafic : {forwards}.",
   "rules.fixed.local": "Le trafic loopback et la découverte de voisins IPv6 sont acceptés, ainsi que les requêtes DHCP sur les segments desservis par ce pare-feu.",
   "rules.fixed.management": "SSH (TCP {port}) et l'interface web (TCP 8443) de ce pare-feu sont toujours acceptés depuis le segment d'administration, {segment}.",

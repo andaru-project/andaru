@@ -40,6 +40,7 @@ import { PasswordDialog } from './screens/PasswordDialog';
 import { RolesScreen } from './screens/RolesScreen';
 import { RoutesScreen } from './screens/RoutesScreen';
 import { RulesScreen } from './screens/RulesScreen';
+import { SchedulesScreen } from './screens/SchedulesScreen';
 import { SessionScreen } from './screens/SessionScreen';
 import { TokensScreen } from './screens/TokensScreen';
 import { TrafficFlowScreen } from './screens/TrafficFlowScreen';
@@ -225,7 +226,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
         { to: '/network/clients', label: t('nav.network.clients'), visible: canReadStatus },
       ],
     },
-    { label: t('nav.group.firewall'), items: [{ to: '/firewall/rules', label: t('nav.firewall.rules'), visible: canReadChanges }, { to: '/firewall/nat', label: t('nav.firewall.nat'), visible: canReadChanges }, { to: '/firewall/aliases', label: t('nav.firewall.aliases'), visible: canReadChanges }, { to: '/firewall/zones', label: t('nav.firewall.zones'), visible: canReadChanges }] },
+    { label: t('nav.group.firewall'), items: [{ to: '/firewall/rules', label: t('nav.firewall.rules'), visible: canReadChanges }, { to: '/firewall/nat', label: t('nav.firewall.nat'), visible: canReadChanges }, { to: '/firewall/aliases', label: t('nav.firewall.aliases'), visible: canReadChanges }, { to: '/firewall/schedules', label: t('nav.firewall.schedules'), visible: canReadChanges }, { to: '/firewall/zones', label: t('nav.firewall.zones'), visible: canReadChanges }] },
     {
       label: t('nav.group.pfblockerng'),
       items: [
@@ -319,6 +320,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     '/network/routes': <RoutesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/firewall/rules': <RulesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/firewall/nat': <NatScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/firewall/schedules': <SchedulesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/firewall/aliases': <AliasesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/firewall/zones': <ZonesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/pfblockerng/general': <PfbGeneralScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,

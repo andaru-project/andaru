@@ -101,7 +101,7 @@ it('shows every branch to an administrator and starts on the dashboard', async (
   expect(within(navigation).getAllByRole('link').map((link) => link.textContent)).toEqual(['Dashboard', 'Details', 'Certificates', 'Updates', 'Metrics', 'Notifications', 'Users', 'Roles', 'Tokens', 'Audit', 'Logs']);
   await userEvent.click(branch('Firewall'));
   expect(branch('System')).toHaveAttribute('aria-expanded', 'false');
-  expect(within(navigation).getAllByRole('link').map((link) => link.textContent)).toEqual(['Dashboard', 'Rules', 'NAT', 'Aliases', 'Zones']);
+  expect(within(navigation).getAllByRole('link').map((link) => link.textContent)).toEqual(['Dashboard', 'Rules', 'NAT', 'Aliases', 'Schedules', 'Zones']);
   await userEvent.click(branch('VPN'));
   expect(within(navigation).getAllByRole('link').map((link) => link.textContent)).toEqual(['Dashboard', 'WireGuard', 'IPsec', 'OpenVPN']);
   await userEvent.click(branch('Diagnostics'));

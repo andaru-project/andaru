@@ -233,3 +233,25 @@ it('names a collection it does not know by its path', () => {
   show({ later: { things: [] } }, { later: { things: [{ id: 'x', name: 'X' }] } }, ['later.things', 'x']);
   expect(screen.getByRole('group', { name: 'later.things X, new' })).toBeInTheDocument();
 });
+
+it('shows the times of a Schedule as a person says them, and the Schedule of a rule by its name', () => {
+  const night = (start: string) => ({ id: 'sch_1', name: 'Night', ranges: [{ weekdays: [1, 2, 3], start, end: '06:00' }] });
+  show({ schedules: [night('22:00')], rules: [{ id: 'rul_1', name: 'Web' }] }, { schedules: [night('21:00')], rules: [{ id: 'rul_1', name: 'Web', schedule: 'sch_1' }] }, ['schedules', 'sch_1'], ['rules', 'rul_1']);
+  expect(screen.getByRole('group', { name: /Schedule Night/ })).toHaveTextContent('Mon–Wed 22:00–06:00 the next day');
+  expect(screen.getByRole('group', { name: /Schedule Night/ })).toHaveTextContent('Mon–Wed 21:00–06:00 the next day');
+  expect(screen.getByRole('group', { name: /Rule Web/ })).toHaveTextContent('Night');
+});
+
+it('keeps the times of a Schedule apart, and shows other settings with weekdays as they are stored', () => {
+  const day = (ranges: unknown[]) => ({ id: 'sch_1', name: 'Day', ranges });
+  const morning = { weekdays: [1, 3], start: '08:00', end: '09:00' };
+  show({ schedules: [day([morning])], addons: [{ id: 'org.example.app', settings: { rows: [] } }] }, { schedules: [day([morning, { weekdays: [6], start: '10:00', end: '11:00' }])], addons: [{ id: 'org.example.app', settings: { rows: [{ weekdays: 'all' }] } }] }, ['schedules', 'sch_1'], ['addons', 'org.example.app']);
+  expect(screen.getByRole('group', { name: /Schedule Day/ })).toHaveTextContent('Mon, Wed 08:00–09:00; Sat 10:00–11:00');
+  expect(screen.getByRole('group', { name: /Add-on org.example.app/ })).toHaveTextContent('[{"weekdays":"all"}]');
+});
+
+it('shows times of an add-on whose weekdays are words as they are stored', () => {
+  const app = (start: string) => ({ addons: [{ id: 'org.example.app', settings: { rows: [{ tag: 'a', weekdays: ['Mon'], start, end: '09:00' }] } }] });
+  show(app('07:00'), app('08:00'), ['addons', 'org.example.app']);
+  expect(screen.getByRole('group', { name: /Add-on org.example.app/ })).toHaveTextContent('"weekdays":["Mon"],"start":"08:00"');
+});
