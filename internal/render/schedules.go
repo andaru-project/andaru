@@ -37,7 +37,7 @@ func (f *filter) schedules() string {
 }
 
 // heldBit is the conntrack bit of a connection that a Schedule ended: only what the side that opened it sends goes on, to
-// the rules, and once they let that through the bit goes.
+// the rules, with the bit in its packet mark too, and once they let that through the bit goes.
 const heldBit = 0x80000000
 
 var heldMark, heldKeep = fmt.Sprintf("0x%08x", heldBit), fmt.Sprintf("0x%08x", ^uint32(heldBit))
@@ -81,37 +81,35 @@ func (f *filter) establishedLines(name string, tags []string) (lines []string, c
 			judge = append(judge, "meta nfproto != @"+setName(s.ID)+" ct state established "+over+" "+hold)
 		}
 	}
-	// A rule that refuses ends what any rule accepted, unless one before it accepts that now: the rules are gone through again,
-	// up to the last that refuses. They count and log no packet again.
+	// A rule that refuses ends what any rule accepted, one that is off or deleted by now too, unless a rule before it accepts
+	// that now: the rules are gone through again, up to the last that refuses. They count and log no packet again.
 	refuses := func(r rule) bool { return r.Action != "accept" && r.cuts() }
 	if slices.ContainsFunc(rules, refuses) {
-		if accepted := marked(rules); accepted != "" {
-			for _, sch := range f.R.d.Schedules {
-				if slices.ContainsFunc(rules, func(r rule) bool { return refuses(r) && r.Schedule == sch.ID }) {
-					judge = append(judge, "meta nfproto @"+setName(sch.ID)+" ct state established ct direction original "+accepted+" jump judge_"+name)
-				}
+		for _, sch := range f.R.d.Schedules {
+			if slices.ContainsFunc(rules, func(r rule) bool { return refuses(r) && r.Schedule == sch.ID }) {
+				judge = append(judge, "meta nfproto @"+setName(sch.ID)+" ct state established ct direction original ct mark & "+ruleSlotMask+" != 0x00000000 jump judge_"+name)
 			}
-			last := len(rules) - 1
-			for !refuses(rules[last]) {
-				last--
-			}
-			var again []string
-			for _, r := range rules[:last+1] {
-				switch {
-				case refuses(r):
-					again = append(again, f.ruleLines(r, hold)...)
-				case r.Action == "accept" && r.Schedule != "" && !r.cuts():
-					// It keeps its connections, active or not.
-					if own := marked([]rule{r}); own != "" {
-						again = append(again, own+" return")
-					}
-					fallthrough
-				case r.Action == "accept":
-					again = append(again, f.ruleLines(r, "return")...)
-				}
-			}
-			chains = append(chains, namedChain{"judge_" + name, "", again})
 		}
+		last := len(rules) - 1
+		for !refuses(rules[last]) {
+			last--
+		}
+		var again []string
+		for _, r := range rules[:last+1] {
+			switch {
+			case refuses(r):
+				again = append(again, f.ruleLines(r, hold)...)
+			case r.Action == "accept" && r.Schedule != "" && !r.cuts():
+				// It keeps its connections, active or not.
+				if own := marked([]rule{r}); own != "" {
+					again = append(again, own+" return")
+				}
+				fallthrough
+			case r.Action == "accept":
+				again = append(again, f.ruleLines(r, "return")...)
+			}
+		}
+		chains = append(chains, namedChain{"judge_" + name, "", again})
 	}
 	if len(judge) == 0 {
 		return []string{connectionCount, "ct state established,related accept"}, nil

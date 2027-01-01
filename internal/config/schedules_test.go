@@ -145,7 +145,7 @@ func TestScheduleSameRealization(t *testing.T) {
 		{"the zone for a rule that is off", doc(off, "UTC", "x", ""), doc(off, "Europe/Amsterdam", "x", ""), true},
 		{"the zone without a Schedule", doc(always, "UTC", "x", ""), doc(always, "Europe/Amsterdam", "x", ""), true},
 		{"a Schedule's name", doc(on, "UTC", "x", ""), doc(on, "UTC", "y", ""), true},
-		{"the times of a Schedule in use", doc(on, "UTC", "x", ""), doc(on, "UTC", "x", "", "1"), false},
+		{"the times of a Schedule in use", doc(on, "UTC", "x", "", `{"end":"17:00"}`), doc(on, "UTC", "x", "", `{"end":"18:00"}`), false},
 		{"a Schedule no rule names", doc(on, "UTC", "x", ""), doc(on, "UTC", "x", "1"), true},
 	} {
 		if got := SameRealization(c.a, c.b); got != c.same {

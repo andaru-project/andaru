@@ -110,6 +110,18 @@ func (l *lab) counts(what, comment string, before uint64) {
 func scheduleLab(t *testing.T, lists *Lists, rules ...map[string]any) (*lab, func(set string, active bool)) {
 	t.Helper()
 	l := newLab(t)
+	l.load(scheduleInput(t, lists, rules...))
+	return l, func(set string, active bool) {
+		t.Helper()
+		l.must(l.fw, "nft", "flush", "set", "inet", "andaru", set)
+		if active {
+			l.must(l.fw, "nft", "add", "element", "inet", "andaru", set, "{ ipv4, ipv6 }")
+		}
+	}
+}
+
+func scheduleInput(t *testing.T, lists *Lists, rules ...map[string]any) Input {
+	t.Helper()
 	in := change(t, fixture(t, "filter-two-zones"), func(d map[string]any) {
 		var list, schedules []any
 		for _, r := range rules {
@@ -122,14 +134,7 @@ func scheduleLab(t *testing.T, lists *Lists, rules ...map[string]any) (*lab, fun
 		d["rules"], d["schedules"] = list, schedules
 	})
 	in.Lists = lists
-	l.load(in)
-	return l, func(set string, active bool) {
-		t.Helper()
-		l.must(l.fw, "nft", "flush", "set", "inet", "andaru", set)
-		if active {
-			l.must(l.fw, "nft", "add", "element", "inet", "andaru", set, "{ ipv4, ipv6 }")
-		}
-	}
+	return in
 }
 
 const (
@@ -204,6 +209,24 @@ func TestSchedulesKeepOrderInNamespace(t *testing.T) {
 	if got := dropped("read"); got != "ok" { // the byte, sent again
 		t.Errorf("a connection that is refused no longer: %s", got)
 	}
+}
+
+// A connection outlives the rule that accepted it, and a rule that starts to refuse ends it all the same.
+func TestSchedulesEndConnectionsOfDeletedRulesInNamespace(t *testing.T) {
+	first, second := lanRule(1, "accept", "5001", "", false), lanRule(2, "accept", "5002", "", false)
+	drop, after := lanRule(3, "drop", "5001", sundayID, true), lanRule(4, "accept", "5001", "", false)
+	drop["ports"], after["ports"] = []any{"tcp/5001", "tcp/5002"}, []any{"tcp/5001", "tcp/5002"}
+	l, set := scheduleLab(t, nil, first, second, drop, after)
+	l.echo(l.wan, 5001)
+	l.echo(l.wan, 5002)
+	deleted, off := l.client(l.lan, "tcp", labServer, 5001), l.client(l.lan, "tcp", labServer, 5002)
+	second["enabled"] = false
+	l.load(scheduleInput(t, nil, second, drop, after))
+	passes(t, "a connection of a rule that was deleted", "ok", deleted)
+	passes(t, "a connection of a rule that was turned off", "ok", off)
+	set(sundaySet, true)
+	l.refuses("a connection of a rule that was deleted", "rul_000000a3-0000-4000-8000-0000000000a3", deleted)
+	l.refuses("a connection of a rule that was turned off", "rul_000000a3-0000-4000-8000-0000000000a3", off)
 }
 
 // Once a connection is refused, what the other side still sends is dropped too.
