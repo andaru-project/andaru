@@ -148,15 +148,17 @@ function listErrors(errors: Map<string, string>, path: string, entries: string[]
 
 const without = (errors: Map<string, string>, ...lists: string[]) => new Map([...errors].filter(([path]) => !lists.includes(path.split('/')[0])));
 
-interface Device { mac: string; name: string; address: string }
+interface Device { mac: string; name: string; addresses: string[] }
 
-// devicesOf is each device that has a lease, once, with its IPv4 address when it has one: active leases go before old ones.
+// devicesOf is each device that has a lease, once, with its addresses: active leases go before old ones.
 function devicesOf({ v4, v6 }: LeaseView) {
   const old = ({ state }: { state: LeaseState }) => Number(state !== 'active');
   const devices = new Map<string, Device>();
   for (const { mac, hostname, address } of [...v4, ...v6].toSorted((a, b) => old(a) - old(b))) {
-    const key = mac?.toLowerCase();
-    if (key && !devices.has(key)) devices.set(key, { mac: key, name: hostname, address });
+    if (!mac) continue;
+    const device = devices.get(mac) ?? { mac, name: hostname, addresses: [] };
+    device.addresses.push(address);
+    devices.set(mac, device);
   }
   return [...devices.values()];
 }
@@ -177,7 +179,7 @@ function UserEditor({ session, saved, users, groups: now, ...panel }: PanelProps
   const load = useCallback(async () => (canSuggest ? devicesOf(await api.leases()) : []), [api, canSuggest]);
   const leased = useResource(load, onSessionLost).data ?? [];
   const taken = new Set(users.filter(({ value }) => value.id !== saved?.value.id).flatMap(({ value }) => value.identifiers));
-  const devices = leased.filter(({ mac, address }) => !taken.has(mac) && !taken.has(address));
+  const devices = leased.filter(({ mac, addresses }) => ![mac, ...addresses].some((entry) => taken.has(entry)));
 
   // An entry may hold several addresses, as pasted or left in the field, or be part of the name of one device.
   const read = (entries: string[]) => [...new Set(entries.flatMap((entry) => entry.split(/[\s,]+/)).filter(Boolean).map((entry) => {
@@ -206,10 +208,10 @@ function UserEditor({ session, saved, users, groups: now, ...panel }: PanelProps
         required
         clearable
         splitChars={[',', ' ', '\t', '\n', '\r']}
-        data={devices.map(({ mac, name: device, address }) => ({ value: mac, label: `${device} ${mac} ${address}` }))}
+        data={devices.map(({ mac, name: device, addresses }) => ({ value: mac, label: [device, mac, ...addresses].join(' ') }))}
         renderOption={({ option }) => {
           const device = devices.find(({ mac }) => mac === option.value);
-          return <div><Text size="sm">{device?.name || option.value}</Text><Text size="xs" c="dimmed">{device?.name ? `${option.value} · ${device.address}` : device?.address}</Text></div>;
+          return <div><Text size="sm">{device?.name || option.value}</Text><Text size="xs" c="dimmed">{[...(device?.name ? [option.value] : []), device?.addresses.join(', ')].join(' · ')}</Text></div>;
         }}
         value={identifiers}
         error={listErrors(errors, 'identifiers', identifiers)}
