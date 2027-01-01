@@ -381,7 +381,7 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest`, `schedule` an
 | `wildcard`, `wildcardExclusions` | Blocks the domains of feeds with all below them, but for these |
 | `tldAllow`, `tlds` | Only names of these TLDs or public suffixes work, such as `com` or `co.uk`. Another domain in the list does nothing |
 | `top1m`, `top1mSource`, `top1mCount`, `top1mTlds` | The most visited domains of these TLDs are not blocked by the lists that say so |
-| `cloudflareToken` | `extras.top1mToken`, the API token that Cloudflare Radar asks for. Part of the source `cloudflare`, and gone with it |
+| `cloudflareToken` | `extras.top1mToken`, the API token that Cloudflare Radar asks for, with the permission Account › Radar › Read. Its list is in no order, so a smaller `top1mCount` takes any of its domains. Part of the source `cloudflare`, and gone with it |
 | `idn`, `idnMalicious`, `idnSuspicious` | Blocks names with letters of other alphabets: all, or those that can be confused |
 | `cnameValidation` | Checks the names that an answer leads to as well |
 | `safeSearch`, `youtube` | Search sites and YouTube give restricted results |

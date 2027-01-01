@@ -55,6 +55,7 @@ Important details:
 - **Local `file://` feeds:** Supported from `/var/lib/andaru/pfblockerng/feeds/<name>` (must be world-readable). Local feed files are not included in portable backups.
 - **Starlark-only scripts and hooks:** Administrator-supplied list pre-scripts (`ip_pre_*.star`) and Update hooks (`hook_pre_*.star`, `hook_post_*.star`) are restricted to sandboxed **Starlark** — shell and Python execution is not permitted on the firewall. Scripts and hooks are stored in Andaru's configuration, validated on save, and included in backups.
   - Note: Hooks currently do not receive stored credential sets; avoid hardcoding sensitive secrets in hook source code.
+- **Cloudflare Radar as the source of TOP1M:** Needs an API token with the permission **Account › Radar › Read**. Its data is for non-commercial use only. The list is in no order, so a smaller **Number of domains** takes any of them, not the most visited.
 - **Secrets:** Feed API keys, credential sets, MaxMind license keys, the tokens of IPinfo, IP2Location and Cloudflare, and the key of the CrowdSec bouncer are stored in Andaru's secret store and never appear in logs, events, or notifications.
 
 ## Backups, resets, and memory sizing

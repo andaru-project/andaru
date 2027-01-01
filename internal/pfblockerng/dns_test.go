@@ -271,10 +271,18 @@ func TestTop1MFailures(t *testing.T) {
 	s := read(t)
 	s.DNSLists = []DNSList{{Enabled: true}}
 	failures := []Failure{{"dnsbl/top1m", 1, msg.New(failedTop1M)}, {"extra/top1m", 1, msg.New(failedTop1MStatus)}}
-	for on, want := range map[bool]int{true: 1, false: 0} {
-		s.DNSSettings.Top1M = on
-		if failed := s.Failed(failures); len(failed) != want || want == 1 && failed[0].Reason.Key != failedTop1MStatus {
-			t.Errorf("%v: %+v", on, failed)
+	yes, no := true, false
+	for name, c := range map[string]struct {
+		settings bool
+		policies []Policy
+		want     int
+	}{
+		"on": {true, nil, 1}, "off": {false, nil, 0}, "on in a policy": {false, []Policy{{Enabled: true, Top1M: &yes}}, 1},
+		"in no policy that is on": {false, []Policy{{Top1M: &yes}, {Enabled: true, Top1M: &no}, {Enabled: true}}, 0},
+	} {
+		s.DNSSettings.Top1M, s.Policies = c.settings, c.policies
+		if failed := s.Failed(failures); len(failed) != c.want || c.want == 1 && failed[0].Reason.Key != failedTop1MStatus {
+			t.Errorf("%s: %+v", name, failed)
 		}
 	}
 }

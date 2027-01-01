@@ -378,6 +378,11 @@ func (s *Settings) blocksNames() bool {
 	return s.BlocksByItself() || slices.ContainsFunc(s.DNSLists, func(l DNSList) bool { return l.Enabled })
 }
 
+// top1M says that TOP1M is on, in the DNS settings or in a policy that is on: Core downloads it for either.
+func (s *Settings) top1M() bool {
+	return s.DNSSettings.Top1M || slices.ContainsFunc(s.Policies, func(p Policy) bool { return p.Enabled && p.Top1M != nil && *p.Top1M })
+}
+
 // ut1 is the archive of the category blacklists of the university Toulouse Capitole, the one provider of categories.
 const ut1 = "https://dsi.ut-capitole.fr/blacklists/download/blacklists.tar.gz"
 
