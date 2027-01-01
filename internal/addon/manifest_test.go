@@ -995,3 +995,18 @@ func TestManifestWrongTypeNamesNoGoType(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+// Grants names each grant that a manifest declares, and no other: the server asks for a confirmation by these names.
+func TestGrants(t *testing.T) {
+	for want, m := range map[string]*Manifest{
+		"":                  {},
+		"systemAccess":      {SystemAccess: &SystemAccess{}},
+		"journalAccess":     {JournalAccess: &JournalAccess{}},
+		"pfblockerngAccess": {PfBlockerNGAccess: &PfBlockerNGAccess{}},
+		"systemAccess,journalAccess,pfblockerngAccess": {SystemAccess: &SystemAccess{}, JournalAccess: &JournalAccess{}, PfBlockerNGAccess: &PfBlockerNGAccess{}},
+	} {
+		if got := strings.Join(m.Grants(), ","); got != want {
+			t.Errorf("Grants() = %q, not %q", got, want)
+		}
+	}
+}

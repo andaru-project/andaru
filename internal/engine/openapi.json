@@ -17074,7 +17074,7 @@
         "x-required-capability": "addons.read",
         "summary": "Read one catalog add-on's manifest, runtime state, WebUI link, and optional saved config",
         "responses": {
-          "200": { "description": "Add-on detail; staged, and update.staged, are AddonStaged" },
+          "200": { "description": "Add-on detail; staged, and update.staged, are AddonStaged; manifestDigest is the digest of the catalog entry of manifest, which an install names" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "description": "Add-on not found" }
         }
