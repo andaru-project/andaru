@@ -54,7 +54,7 @@ var errUsage = errors.New("invalid arguments")
 var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "schedules", "vpn/wireguard", "vpn/ipsec", "vpn/openvpn", "ddns", "pfblockerng/ipLists", "pfblockerng/ipFeeds", "pfblockerng/dnsLists", "pfblockerng/dnsFeeds", "pfblockerng/scripts", "pfblockerng/hooks", "pfblockerng/credentials"}
 
 // singletons are the configuration objects that exist at most once and have no ID.
-var singletons = []string{"management", "nat/outbound", "dns", "upnp", "metrics", "logs", "system", "oidc", "clock", "pfblockerng/ipSettings"}
+var singletons = []string{"management", "nat/outbound", "dns", "upnp", "metrics", "logs", "system", "oidc", "clock", "pfblockerng/ipSettings", "pfblockerng/dnsSettings"}
 
 func collectionName(s string) bool { return slices.Contains(collections, s) }
 func singletonName(s string) bool  { return slices.Contains(singletons, s) }

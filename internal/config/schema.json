@@ -1666,6 +1666,9 @@
             },
             "ipSettings": {
               "$ref": "#/$defs/pfbIPSettingsStored"
+            },
+            "dnsSettings": {
+              "$ref": "#/$defs/pfbDNSSettings"
             }
           },
           "additionalProperties": false
@@ -1994,6 +1997,9 @@
             },
             "ipSettings": {
               "$ref": "#/$defs/pfbIPSettingsView"
+            },
+            "dnsSettings": {
+              "$ref": "#/$defs/pfbDNSSettings"
             }
           },
           "additionalProperties": false
@@ -3515,6 +3521,31 @@
                 "type": "object",
                 "properties": {
                   "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.dnsSettings"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbDNSSettings"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
                     "const": "delete"
                   },
                   "collection": {
@@ -3528,7 +3559,8 @@
                       "system",
                       "clock",
                       "oidc",
-                      "pfblockerng.ipSettings"
+                      "pfblockerng.ipSettings",
+                      "pfblockerng.dnsSettings"
                     ]
                   },
                   "expectedVersion": {
@@ -10734,6 +10766,16 @@
             "enabled": {
               "type": "boolean"
             },
+            "response": {
+              "enum": [
+                "null",
+                "nxdomain",
+                "nodata"
+              ]
+            },
+            "top1m": {
+              "type": "boolean"
+            },
             "entries": {
               "type": "array",
               "items": {
@@ -10886,6 +10928,161 @@
         }
       ],
       "unevaluatedProperties": false
+    },
+    "pfbDNSSettings": {
+      "type": "object",
+      "properties": {
+        "response": {
+          "enum": [
+            "null",
+            "nxdomain",
+            "nodata"
+          ]
+        },
+        "wildcard": {
+          "type": "boolean"
+        },
+        "wildcardExclusions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+)*$"
+          },
+          "maxItems": 10000,
+          "uniqueItems": true
+        },
+        "tldAllow": {
+          "type": "boolean"
+        },
+        "tlds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+)*$"
+          },
+          "maxItems": 2000,
+          "uniqueItems": true
+        },
+        "top1m": {
+          "type": "boolean"
+        },
+        "top1mSource": {
+          "enum": [
+            "tranco",
+            "cisco",
+            "openpagerank",
+            "majestic"
+          ]
+        },
+        "top1mCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "top1mTlds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "maxItems": 2000,
+          "uniqueItems": true
+        },
+        "idn": {
+          "enum": [
+            "off",
+            "confusable",
+            "all"
+          ]
+        },
+        "idnMalicious": {
+          "type": "boolean"
+        },
+        "idnSuspicious": {
+          "type": "boolean"
+        },
+        "cnameValidation": {
+          "type": "boolean"
+        },
+        "safeSearch": {
+          "type": "boolean"
+        },
+        "youtube": {
+          "enum": [
+            "off",
+            "moderate",
+            "strict"
+          ]
+        },
+        "blockDoh": {
+          "type": "boolean"
+        },
+        "dohServers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+)*$"
+          },
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "parsing": {
+          "enum": [
+            "strict",
+            "ports",
+            "lenient"
+          ]
+        },
+        "shortRegex": {
+          "type": "boolean"
+        },
+        "sharedSuffixes": {
+          "type": "boolean"
+        },
+        "allowSharedSuffixes": {
+          "type": "boolean"
+        },
+        "feedsAtPublicSuffixes": {
+          "enum": [
+            "honor",
+            "apex",
+            "ignore"
+          ]
+        },
+        "feedsAtSharedSuffixes": {
+          "enum": [
+            "honor",
+            "apex",
+            "ignore"
+          ]
+        }
+      },
+      "required": [
+        "response",
+        "wildcard",
+        "tldAllow",
+        "top1m",
+        "top1mSource",
+        "top1mCount",
+        "idn",
+        "idnMalicious",
+        "idnSuspicious",
+        "cnameValidation",
+        "safeSearch",
+        "youtube",
+        "blockDoh",
+        "parsing",
+        "shortRegex",
+        "sharedSuffixes",
+        "allowSharedSuffixes",
+        "feedsAtPublicSuffixes",
+        "feedsAtSharedSuffixes"
+      ],
+      "additionalProperties": false
     },
     "pfbIPSettingsFields": {
       "type": "object",

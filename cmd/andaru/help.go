@@ -379,7 +379,7 @@ Collections: links, segments, zones, aliases/addresses, aliases/ports, dhcp,
   pfblockerng/dnsFeeds, pfblockerng/scripts, pfblockerng/hooks,
   pfblockerng/credentials
 Singletons: management, nat/outbound, dns, upnp, metrics, logs, system,
-  oidc, clock, pfblockerng/ipSettings
+  oidc, clock, pfblockerng/ipSettings, pfblockerng/dnsSettings
 Lists: rules, nat/port-forwards, nat/one-to-one, pfblockerng/ipLists,
   pfblockerng/dnsLists, pfblockerng/hooks
 

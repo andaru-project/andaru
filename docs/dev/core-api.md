@@ -172,6 +172,7 @@ The actual OpenAPI 3.1 document is embedded from [`internal/engine/openapi.json`
 | `GET/POST /api/v1/config/pfblockerng/hooks`, `GET/PUT/DELETE …/hooks/{id}`, `PUT …/hooks/order` | The administrator's own hooks, in Starlark, in the order they run in, each with a `timeout` in seconds and `enabled`: `hook_pre_….star` before an Update builds the lists, when it builds something, `hook_post_….star` after an apply that succeeded. Core runs them as its own user, only while a list is on. A save has `pfb-core` load each, without `http` at its top level. A hook can make web requests, where a redirect is refused unless `follow_redirects = True` is given, and cannot start programs. The save sees that `hook` is defined, not its parameters. A hook's text is no place for a secret: one written into it is the administrator's own responsibility |
 | `GET/POST /api/v1/config/pfblockerng/credentials`, `GET/PUT/DELETE …/credentials/{id}` | The credentials that feeds sign in with, their secrets by field |
 | `GET/PUT/DELETE /api/v1/config/pfblockerng/ipSettings` | The settings of all IP lists, and of the downloads of the DNS lists too, `If-Match: "pfblockerng.ipSettings.N"`, `0` while unset |
+| `GET/PUT/DELETE /api/v1/config/pfblockerng/dnsSettings` | The settings of all DNS lists, and what pfB-DNS blocks without a list, such as SafeSearch and TLD Allow, `If-Match: "pfblockerng.dnsSettings.N"`, `0` while unset |
 | `GET/POST /api/v1/config/dhcp`, `GET/PUT/DELETE /api/v1/config/dhcp/{id}` | DHCP servers, one per served segment |
 | `GET/PUT/DELETE /api/v1/config/dns` | The DNS service, `If-Match: "dns.N"`, `0` while unset |
 | `POST /api/v1/backups` | Portable ZIP without secrets, or passphrase-encrypted age archive when secrets are explicitly selected |
@@ -349,6 +350,9 @@ custom role cannot hold `backups.create`, `backups.exportSecrets` or
 (`config.roles.administratorOnly`). A backup carries every secret and account,
 and a restore replaces them, the password of `admin`, and so the console's,
 included ([#538](https://github.com/andaru-project/andaru/issues/538)).
+
+Whoever may write the configuration can also decide where stored credentials are sent
+([#1114](https://github.com/andaru-project/andaru/issues/1114)).
 
 Creating, changing or deleting a custom role (`/api/v1/config/roles`, or an operation on `roles` in
 `/api/v1/config/changes`) takes root, or a signed-in session with `configuration.write` and `users.manage`; never an API

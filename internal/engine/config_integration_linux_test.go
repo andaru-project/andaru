@@ -209,7 +209,7 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/config/pfblockerng/hooks": {"get", "head", "post"}, "/api/v1/config/pfblockerng/hooks/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/hooks/order": {"put"},
 		"/api/v1/config/pfblockerng/credentials": {"get", "head", "post"}, "/api/v1/config/pfblockerng/credentials/{id}": {"get", "head", "put", "delete"},
-		"/api/v1/config/pfblockerng/ipLists/order": {"put"}, "/api/v1/config/pfblockerng/ipSettings": {"get", "head", "put", "delete"},
+		"/api/v1/config/pfblockerng/ipLists/order": {"put"}, "/api/v1/config/pfblockerng/ipSettings": {"get", "head", "put", "delete"}, "/api/v1/config/pfblockerng/dnsSettings": {"get", "head", "put", "delete"},
 		"/api/v1/sync": {"get", "head"}, "/api/v1/sync/settings": {"put"}, "/api/v1/sync/probe": {"post"},
 		"/api/v1/sync/identity": {"post"}, "/api/v1/sync/identity/export": {"post"},
 		"/api/v1/sync/enable": {"post"}, "/api/v1/sync/disable": {"post"}, "/api/v1/sync/role": {"put"}, "/api/v1/sync/signers": {"put"}, "/api/v1/sync/netplane": {"put"}, "/api/v1/sync/pull": {"post"}, "/api/v1/sync/history": {"post"},

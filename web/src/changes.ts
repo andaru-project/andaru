@@ -125,6 +125,7 @@ const objectTypes: Record<string, string> = {
   'pfblockerng.hooks': t('changes.object.pfblockerng.hooks'),
   'pfblockerng.credentials': t('changes.object.pfblockerng.credentials'),
   'pfblockerng.ipSettings': t('changes.object.pfblockerng.ipSettings'),
+  'pfblockerng.dnsSettings': t('changes.object.pfblockerng.dnsSettings'),
   'netplane.devices': t('changes.object.netplane.devices'),
   management: t('changes.object.management'),
   dns: t('changes.object.dns'),
@@ -376,6 +377,7 @@ const referencePaths: Record<string, Set<string>> = {
   'pfblockerng.dnsFeeds': new Set(['catalogFeed', 'credential', 'script']),
   'pfblockerng.hooks': new Set(['']),
   'pfblockerng.ipSettings': new Set(),
+  'pfblockerng.dnsSettings': new Set(),
 };
 
 // Countries by their codes, which the browser names. An AS number, which a list's entry can be too, stays as it is.

@@ -271,3 +271,85 @@ func TestDNSFailuresAreNotShared(t *testing.T) {
 		t.Errorf("%+v", failed)
 	}
 }
+
+// settingsDeclaration has each DNS setting that blocks by itself, no list, and each other one away from Core's default.
+const settingsDeclaration = `{"dns":{"localDomain":"home.lan"},"pfblockerng":{"dnsSettings":{"response":"nxdomain","wildcard":true,"wildcardExclusions":["co.example"],
+	"tldAllow":true,"tlds":["org","com"],"top1m":false,"top1mSource":"majestic","top1mCount":50,"top1mTlds":["net"],"idn":"all","idnMalicious":false,"idnSuspicious":true,
+	"cnameValidation":true,"safeSearch":true,"youtube":"strict","blockDoh":true,"parsing":"lenient","shortRegex":true,"sharedSuffixes":false,"allowSharedSuffixes":true,
+	"feedsAtPublicSuffixes":"apex","feedsAtSharedSuffixes":"ignore"}}}`
+
+func TestDNSSettingsDocument(t *testing.T) {
+	s, err := Read(json.RawMessage(settingsDeclaration))
+	if err != nil || s == nil {
+		t.Fatal("settings that block by themselves need no list", err)
+	}
+	s.DNSLists = []DNSList{{Name: "Own", Response: "nodata", Top1M: true}, {Name: "As_set"}}
+	doc := s.document(func(string) string { return "" }, DNSForward)
+	tlds := func(names ...string) []any { return items("tld", names) }
+	for projection, fields := range map[string]map[string]any{
+		"dns": {"tldWildcard": true, "pslIncludePrivate": false, "pslAllowPrivate": true, "pslFeedPrivatePolicy": "ignore", "pslFeedIcannPolicy": "apex",
+			"idnMode": "on", "idnBlockMalicious": false, "idnEscalateSuspicious": true, "cnameValidation": true, "regexCap": true},
+		"policy/dnsbl": {"enabled": true, "blockResponse": "nxdomain", "tldExclusions": items("domain", []string{"co.example"}), "tldAllow": true,
+			"tldAllowGtld": tlds("arpa", "com", "lan", "org"), "top1m": false, "top1mCount": 50, "top1mInclusions": tlds("net"),
+			"safeSearch": true, "safeSearchYoutube": "Strict", "safeSearchDoh": true, "safeSearchDohList": items("host", []string{"."})},
+		"ingest": {"dnsblParseMode": "lenient"},
+		"extras": {"top1mProvider": "majestic"},
+	} {
+		for name, want := range fields {
+			if got := doc[projection][name]; !reflect.DeepEqual(got, want) {
+				t.Errorf("%s.%s: %v, not %v", projection, name, got, want)
+			}
+		}
+	}
+	for i, want := range []map[string]any{{"blockResponse": "nodata", "top1mFilter": true}, {"blockResponse": "nxdomain", "top1mFilter": false}} {
+		if g := doc["policy/dnsbl"]["groups"].([]any)[i].(map[string]any); g["blockResponse"] != want["blockResponse"] || g["top1mFilter"] != want["top1mFilter"] {
+			t.Errorf("list %d: %v", i, g)
+		}
+	}
+	if got := s.path("policy/dnsbl.tldAllowGtld[2].tld"); got != "/pfblockerng/dnsSettings/tlds" {
+		t.Error(got)
+	}
+	content, _ := s.File(nil, DNSForward)
+	if f, err := ReadFile([]byte(content)); err != nil || !f.Lists || f.IPLists {
+		t.Errorf("%+v %v", f, err)
+	}
+}
+
+// The Core named by PFB_CORE takes the settings, and with no list on makes what they say: the search sites, and every DNS over
+// HTTPS server that it knows, or the ones named.
+func TestRealCoreDNSSettings(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	for _, c := range []struct {
+		servers        string
+		named, another bool
+	}{{``, true, true}, {`"dohServers":["cloudflare-dns.com"],`, true, false}} {
+		declaration := strings.Replace(settingsDeclaration, `"parsing"`, c.servers+`"parsing"`, 1)
+		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), json.RawMessage(declaration), nil)
+		if err != nil || r == nil || len(r.Problems) != 0 {
+			t.Fatalf("%+v %v", r, err)
+		}
+		s, err := Read(json.RawMessage(declaration))
+		if err != nil {
+			t.Fatal(err)
+		}
+		core := updatedCore(t, program, s, nil)
+		if failures, err := core.Failures(t.Context()); err != nil || len(failures) != 0 {
+			t.Errorf("%+v %v", failures, err)
+		}
+		var made string
+		files, _ := filepath.Glob(filepath.Join(filepath.Dir(core.Socket), "resources", "dnsbl~safesearch*"))
+		for _, file := range files {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			made += string(b)
+		}
+		if !strings.Contains(made, `"www.google.com"`) || strings.Contains(made, `"cloudflare-dns.com"`) != c.named || strings.Contains(made, `"dns.google"`) != c.another {
+			t.Errorf("with %q, Core made %d files: %.600s", c.servers, len(files), made)
+		}
+	}
+}

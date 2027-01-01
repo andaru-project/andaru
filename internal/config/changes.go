@@ -321,6 +321,7 @@ var (
 		CollectionOIDC,
 		CollectionClock,
 		CollectionPfBlockerNGIPSettings,
+		CollectionPfBlockerNGDNSSettings,
 	}
 	collections = append([]Collection{
 		CollectionLinks,
@@ -568,6 +569,9 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	if d.PfBlockerNG.IPSettings != nil {
 		m[listKey(CollectionPfBlockerNGIPSettings)] = d.PfBlockerNG.IPSettings
+	}
+	if d.PfBlockerNG.DNSSettings != nil {
+		m[listKey(CollectionPfBlockerNGDNSSettings)] = d.PfBlockerNG.DNSSettings
 	}
 	for i := range d.Netplane.Devices {
 		m[objectKey{CollectionNetplaneDevices, d.Netplane.Devices[i].ID}] = &d.Netplane.Devices[i]
@@ -1226,6 +1230,15 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		}
 		d.PfBlockerNG.IPSettings = &s
 	}
+	if deleted[listKey(CollectionPfBlockerNGDNSSettings)] {
+		d.PfBlockerNG.DNSSettings = nil
+	} else if raw, ok := writes[listKey(CollectionPfBlockerNGDNSSettings)]; ok {
+		var s pfbDNSSettings
+		if e := json.Unmarshal(raw, &s); e != nil {
+			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid))
+		}
+		d.PfBlockerNG.DNSSettings = &s
+	}
 	// A written segment stores its advertisement in the current form; loading keeps old versions byte for byte,
 	// and an untouched segment keeps its bytes so an unchanged batch stays a no-op.
 	for i := range d.Segments {
@@ -1600,6 +1613,9 @@ func owner(d *declaration, path string) (objectKey, string) {
 	case "aliases", "notifications", "pki", "acme", "vpn", "pfblockerng", "netplane":
 		if len(p) > 1 && p[0] == "pfblockerng" && p[1] == "ipSettings" {
 			return listKey(CollectionPfBlockerNGIPSettings), rest(2)
+		}
+		if len(p) > 1 && p[0] == "pfblockerng" && p[1] == "dnsSettings" {
+			return listKey(CollectionPfBlockerNGDNSSettings), rest(2)
 		}
 		if len(p) < 2 {
 			return objectKey{}, ""

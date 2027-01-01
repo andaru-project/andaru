@@ -403,6 +403,9 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 			}
 			section["ipSettings"] = v.Value
 		}
+		if p.DNSSettings != nil {
+			section["dnsSettings"] = p.DNSSettings
+		}
 		if d["pfblockerng"], e = json.Marshal(section); e != nil {
 			return SnapshotView{}, e
 		}

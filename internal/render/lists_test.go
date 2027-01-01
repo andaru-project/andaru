@@ -310,6 +310,16 @@ func TestDNSListsWithoutDNS(t *testing.T) {
 	}
 }
 
+// A DNS setting that blocks by itself needs no list, and warns without the DNS service as a list does.
+func TestDNSSettingsWithoutDNS(t *testing.T) {
+	in := listsFixture(t, "nat-port-forwards", `{"dnsSettings":{"idn":"off","youtube":"off","safeSearch":true}}`)
+	if got := render(t, in); !slices.ContainsFunc(got.Findings, func(f Finding) bool {
+		return f.Code == "DNS_LISTS_WITHOUT_DNS" && f.Path == "/pfblockerng/dnsSettings"
+	}) {
+		t.Errorf("%+v", got.Findings)
+	}
+}
+
 // A section with no list that is on renders what no section does.
 func TestListsOff(t *testing.T) {
 	in := listsFixture(t, "filter-two-zones", `{"ipLists":[{"id":"ipl_1","name":"Deny","enabled":false,"family":"ipv4","action":"deny","inbound":{}}]}`)

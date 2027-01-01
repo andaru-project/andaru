@@ -84,7 +84,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		case len(parts) == 3 && parts[0] == "config" && parts[1] == "upgrade" && parts[2] == "preview":
 			route = "upgrade-preview"
 			allowed = []string{"POST"}
-		case len(parts) == 3 && parts[0] == "config" && (parts[1] == "nat" && parts[2] == "outbound" || parts[1] == "pfblockerng" && parts[2] == "ipSettings"),
+		case len(parts) == 3 && parts[0] == "config" && (parts[1] == "nat" && parts[2] == "outbound" || parts[1] == "pfblockerng" && (parts[2] == "ipSettings" || parts[2] == "dnsSettings")),
 			len(parts) == 2 && parts[0] == "config" && (parts[1] == "management" || parts[1] == "dns" || parts[1] == "upnp" || parts[1] == "metrics" || parts[1] == "logs" || parts[1] == "system" || parts[1] == "oidc" || parts[1] == "clock"):
 			// A singleton: one object without an ID, version-checked like any other.
 			collection = config.Collection(strings.Join(parts[1:], "."))

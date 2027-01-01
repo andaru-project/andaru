@@ -726,13 +726,14 @@ func realized(value json.RawMessage) []byte {
 			Hooks       []map[string]any `json:"hooks,omitempty"`
 			Credentials []map[string]any `json:"credentials,omitempty"`
 			IPSettings  map[string]any   `json:"ipSettings,omitempty"`
+			DNSSettings *pfbDNSSettings  `json:"dnsSettings,omitempty"`
 		}
 		if json.Unmarshal(raw, &p) != nil {
 			return value
 		}
 		delete(d, "pfblockerng")
-		// With no list on, pfBlockerNG has no settings file and does not run.
-		if slices.ContainsFunc(slices.Concat(p.IPLists, p.DNSLists), func(l map[string]any) bool { return l["enabled"] == true }) {
+		// With no list on and no setting that blocks by itself, pfBlockerNG has no settings file and does not run.
+		if p.DNSSettings.blocks() || slices.ContainsFunc(slices.Concat(p.IPLists, p.DNSLists), func(l map[string]any) bool { return l["enabled"] == true }) {
 			for _, o := range slices.Concat(p.IPFeeds, p.IPLists, p.DNSFeeds, p.DNSLists, p.Scripts, p.Hooks, p.Credentials) {
 				delete(o, "description")
 			}

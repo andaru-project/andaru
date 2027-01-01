@@ -154,6 +154,77 @@ func TestPfBlockerNGDNSChanges(t *testing.T) {
 	}
 }
 
+// pfbDNSSettingsMap are the DNS settings of a fresh install.
+func pfbDNSSettingsMap(fields map[string]any) map[string]any {
+	return with(map[string]any{"response": "null", "wildcard": false, "tldAllow": false, "top1m": false, "top1mSource": "tranco", "top1mCount": 1000,
+		"idn": "off", "idnMalicious": true, "idnSuspicious": false, "cnameValidation": false, "safeSearch": false, "youtube": "off", "blockDoh": false,
+		"parsing": "ports", "shortRegex": false, "sharedSuffixes": true, "allowSharedSuffixes": false, "feedsAtPublicSuffixes": "honor", "feedsAtSharedSuffixes": "honor"}, fields)
+}
+
+func TestPfBlockerNGDNSSettings(t *testing.T) {
+	const settings = "/pfblockerng/dnsSettings"
+	fixture := func(fields map[string]any) map[string]any {
+		d := pfbDNSFixture(t, []any{pfbTypedMap(nil)}, pfbDNSListMap(map[string]any{"enabled": false, "entries": nil, "response": "nodata", "top1m": true}))
+		d["pfblockerng"].(map[string]any)["dnsSettings"] = pfbDNSSettingsMap(fields)
+		return d
+	}
+	got := accepted(t, fixture(map[string]any{"tldAllow": true, "tlds": []any{"org", "co.uk", "com"}, "wildcardExclusions": []any{"b.example", "a.example"}})).PfBlockerNG
+	if d := got.DNSSettings; !slices.Equal(d.TLDs, []string{"co.uk", "com", "org"}) || !slices.Equal(d.WildcardExclusions, []string{"a.example", "b.example"}) ||
+		got.DNSLists[0].Response != "nodata" || !got.DNSLists[0].Top1M {
+		t.Errorf("%+v", got)
+	}
+	for name, c := range map[string]struct {
+		fields map[string]any
+		path   string
+		key    msg.Key
+	}{
+		"TLD Allow without a TLD": {map[string]any{"tldAllow": true}, "/tlds", pfblockerngTLDsEmpty},
+		"TOP1M without a TLD":     {map[string]any{"top1m": true}, "/top1mTlds", pfblockerngTop1MTLDsEmpty},
+		"a TLD with its dot":      {map[string]any{"tlds": []any{".com"}}, "/tlds/0", ""},
+		"a suffix for TOP1M":      {map[string]any{"top1mTlds": []any{"co.uk"}}, "/top1mTlds/0", ""},
+		"Core's word for a mode":  {map[string]any{"youtube": "Strict"}, "/youtube", ""},
+		"a source with a token":   {map[string]any{"top1mSource": "cloudflare"}, "/top1mSource", ""},
+		"no domain":               {map[string]any{"top1mCount": 0}, "/top1mCount", ""},
+	} {
+		t.Run(name, func(t *testing.T) { refusedKey(t, fixture(c.fields), settings+c.path, c.key) })
+	}
+	// What blocks by itself has Core run with no list on, and waits for an apply. The rest waits for a list.
+	for name, c := range map[string]struct {
+		fields map[string]any
+		blocks bool
+	}{
+		"nothing": {nil, false}, "an answer": {map[string]any{"response": "nxdomain", "wildcard": true, "cnameValidation": true}, false},
+		"TLD Allow": {map[string]any{"tldAllow": true, "tlds": []any{"com"}}, true}, "IDN": {map[string]any{"idn": "confusable"}, true},
+		"SafeSearch": {map[string]any{"safeSearch": true}, true}, "YouTube": {map[string]any{"youtube": "moderate"}, true}, "DoH": {map[string]any{"blockDoh": true}, true},
+	} {
+		saved := accepted(t, fixture(c.fields)).PfBlockerNG
+		if got := saved.realized(); got != c.blocks {
+			t.Errorf("%s: Core has the settings is %v", name, got)
+		}
+		raw, err := json.Marshal(map[string]any{"pfblockerng": map[string]any{"dnsSettings": pfbDNSSettingsMap(c.fields)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waits := !bytes.Equal(realized(raw), realized(json.RawMessage(`{}`))); waits != c.blocks {
+			t.Errorf("%s: a change waits for an apply is %v", name, waits)
+		}
+	}
+	// A single object: saved, in the public snapshot, and gone again.
+	s := seededState(t)
+	raw, err := json.Marshal(pfbDNSSettingsMap(map[string]any{"safeSearch": true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, &s, `{"operations":[{"op":"replace","collection":"pfblockerng.dnsSettings","expectedVersion":"0","value":`+string(raw)+`}]}`)
+	if snap, err := publicSnapshot(s); err != nil || !bytes.Contains(snap.Value, []byte(`"dnsSettings":{"response":"null"`)) {
+		t.Errorf("%s %v", snap.Value, err)
+	}
+	mustRun(t, &s, `{"operations":[{"op":"delete","collection":"pfblockerng.dnsSettings","expectedVersion":"`+string(versionOf(&s, listKey(CollectionPfBlockerNGDNSSettings)).Version)+`"}]}`)
+	if s.Config.PfBlockerNG.DNSSettings != nil {
+		t.Error("the settings are still there")
+	}
+}
+
 // What a DNS list is made from waits for an apply while one is on, a description never.
 func TestPfBlockerNGDNSRealized(t *testing.T) {
 	view := func(enabled bool, description, text string) []byte {

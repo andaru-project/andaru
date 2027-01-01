@@ -27,10 +27,19 @@
     },
     "dns": {
       "values": {
+        "cnameValidation": false,
         "control": false,
-        "noAaaa": false,
+        "idnBlockMalicious": true,
+        "idnEscalateSuspicious": false,
+        "idnMode": "off",
         "pfbDnsEnabled": false,
-        "replyLogging": false
+        "pslAllowPrivate": false,
+        "pslFeedIcannPolicy": "honor",
+        "pslFeedPrivatePolicy": "honor",
+        "pslIncludePrivate": true,
+        "regexCap": false,
+        "replyLogging": false,
+        "tldWildcard": false
       }
     },
     "extras": {
@@ -38,7 +47,8 @@
         "ipinfoToken": "ipinfo-token",
         "maxmindAccount": "123456",
         "maxmindKey": "maxmind_key",
-        "maxmindLocale": "en"
+        "maxmindLocale": "en",
+        "top1mProvider": "tranco"
       }
     },
     "feeds/dnsbl": {
@@ -397,7 +407,21 @@
         "blockResponse": "null",
         "enabled": false,
         "groups": [],
-        "logBlocks": false
+        "logBlocks": false,
+        "safeSearch": false,
+        "safeSearchDoh": false,
+        "safeSearchDohList": [
+          {
+            "host": "."
+          }
+        ],
+        "safeSearchYoutube": "Disable",
+        "tldAllow": false,
+        "tldAllowGtld": [],
+        "tldExclusions": [],
+        "top1m": false,
+        "top1mCount": 1000,
+        "top1mInclusions": []
       }
     },
     "policy/ip": {
@@ -447,5 +471,5 @@
       }
     }
   },
-  "revision": 2318912333623116
+  "revision": 691743993106317
 }

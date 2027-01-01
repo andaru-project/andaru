@@ -345,6 +345,7 @@ one that blocks a name:
 | `name` | `name` | 1 to 64 of `0-9A-Za-z_`, once |
 | `description` | None | For the administrator |
 | `enabled` | `action`: `unbound` or `Disabled` | A list that is on needs an entry that is on |
+| `response`, `top1m` | `blockResponse`, `top1mFilter` in `policy/dnsbl` | Its own answer to a blocked name, left out for that of the settings, and whether TOP1M holds for it |
 | `entries` | `entries` | In order, but Core puts the Custom Lists after the feeds it downloads. Each with a `kind` (`feed`), a `ref` (the ID of a DNS feed), `enabled` and an `action` |
 
 The `action` of an entry is `deny`, `permit`, which wins over `deny`, or `noAaaa`, which hides the IPv6 addresses of the
@@ -360,9 +361,32 @@ names. Core takes `noAaaa` only for a Custom List of domains or TLDs, and only w
 - **The DNS lists work only while the DNS service is on.** Without it Core does not make them, and a preview and an apply
   warn (`DNS_LISTS_WITHOUT_DNS`). Turning the service on or off while a DNS list is on therefore changes the
   revision, so that an Update follows. How pfB-DNS asks changes nothing of the lists, nor the revision.
-- **A blocked name has the address `0.0.0.0` or `::`** (`blockResponse` is `null`).
 - **No block is logged,** as no answer is: `logBlocks` is stated `false` for all lists and for each, where Core's default is
   on. The DNS log waits for [#841](https://github.com/andaru-project/andaru/issues/841).
+**The DNS settings** (`pfblockerng.dnsSettings`, one object, without a page yet) are those of pfSense's tabs DNSBL and DNSBL
+SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. Left out, they are those of a fresh install there:
+
+| Field | What it does |
+| --- | --- |
+| `response` | The answer to a blocked name: `null` (the address `0.0.0.0` or `::`), `nxdomain` or `nodata` |
+| `wildcard`, `wildcardExclusions` | Blocks the domains of feeds with all below them, but for these |
+| `tldAllow`, `tlds` | Only names that end in these TLDs work |
+| `top1m`, `top1mSource`, `top1mCount`, `top1mTlds` | The most visited domains of these TLDs are not blocked by the lists that say so |
+| `idn`, `idnMalicious`, `idnSuspicious` | Blocks names with letters of other alphabets: all, or those that can be confused |
+| `cnameValidation` | Checks the names that an answer leads to as well |
+| `safeSearch`, `youtube` | Search sites and YouTube give restricted results |
+| `blockDoh`, `dohServers` | Blocks the DNS over HTTPS servers that pfBlockerNG knows: all, or only those named |
+| `parsing`, `shortRegex`, `sharedSuffixes`, `allowSharedSuffixes`, `feedsAtPublicSuffixes`, `feedsAtSharedSuffixes` | How the lines of feeds are read, and what counts as a public suffix |
+
+- **TLD Allow, IDN Blocking, SafeSearch, YouTube and DNS over HTTPS block by themselves:** with one of them on, Core runs without
+  any list, and the warning about the DNS service holds as for a list. pfSense has a switch for all of DNSBL instead.
+- **TLD Allow always lets `arpa` and the last part of the local domain through,** as on pfSense: an unknown name of the box's own
+  network would be answered as a blocked one. TLD Allow and TOP1M need at least one TLD, without which Core does nothing.
+- **No `dohServers` means all of Core's list,** also a server that a later version adds. On pfSense each is chosen.
+- **Left out:** the Global Application Mode, as a list without an answer of its own follows the settings; the group order
+  Primary, as the lists have an order; Cloudflare as a source of TOP1M, which needs a token; the size of the decision cache;
+  DNSBL Control, which is a command line of pfSense's; and DNSBL IPs, which need a set and a rule.
+
 - **What fails of a DNS feed is not shown yet:** the status and the notifications have the IP lists alone. This comes with the
   status of the DNS lists, later in slice 9.
 

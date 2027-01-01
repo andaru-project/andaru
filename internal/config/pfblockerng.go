@@ -43,6 +43,8 @@ const (
 	pfblockerngASNRange           msg.Key = "config.pfblockerng.asnRange"
 	pfblockerngScriptUnknown      msg.Key = "config.pfblockerng.scriptUnknown"
 	pfblockerngFeedRefused        msg.Key = "config.pfblockerng.feedRefused"
+	pfblockerngTLDsEmpty          msg.Key = "config.pfblockerng.tldsEmpty"
+	pfblockerngTop1MTLDsEmpty     msg.Key = "config.pfblockerng.top1mTldsEmpty"
 	pfblockerngUsedByFeed         msg.Key = "config.pfblockerng.usedByFeed"
 	pfblockerngUsedByList         msg.Key = "config.pfblockerng.usedByList"
 )
@@ -61,6 +63,7 @@ type pfbSettings struct {
 	Hooks       []pfbHook        `json:"hooks,omitempty"`
 	Credentials []pfbCredentials `json:"credentials,omitempty"`
 	IPSettings  *pfbIPSettings   `json:"ipSettings,omitempty"`
+	DNSSettings *pfbDNSSettings  `json:"dnsSettings,omitempty"`
 }
 
 // pfbIPList is one IP list: what its addresses come from, and what the rules of its set do. The lists with the action exempt
@@ -89,6 +92,10 @@ type pfbDNSList struct {
 	identity
 	Enabled bool          `json:"enabled"`
 	Entries []pfbDNSEntry `json:"entries,omitempty"`
+	// Response is the list's own answer to a blocked name; empty is the settings'.
+	Response string `json:"response,omitempty"`
+	// Top1M has the list block no name that the settings' TOP1M has.
+	Top1M bool `json:"top1m,omitempty"`
 }
 
 // pfbDNSEntry is one feed of a DNS list, by its ID, and what is done with the names in it: deny, permit, which wins over deny,
@@ -248,6 +255,51 @@ type pfbProxy struct {
 	Password *secretReference `json:"password,omitempty"`
 }
 
+// pfbDNSSettings are the settings of all DNS lists, and what pfB-DNS blocks or changes by itself.
+type pfbDNSSettings struct {
+	// Response is the answer to a blocked name: null (0.0.0.0 or ::), nxdomain or nodata.
+	Response string `json:"response"`
+	// Wildcard blocks the domains of feeds with all below them, but for WildcardExclusions.
+	Wildcard           bool     `json:"wildcard"`
+	WildcardExclusions []string `json:"wildcardExclusions,omitempty"`
+	// TLDAllow blocks each name that does not end in one of TLDs.
+	TLDAllow bool     `json:"tldAllow"`
+	TLDs     []string `json:"tlds,omitempty"`
+	// Top1M keeps the lists that say so from blocking the Top1MCount most visited domains of Top1MTLDs, as Top1MSource has them.
+	Top1M       bool     `json:"top1m"`
+	Top1MSource string   `json:"top1mSource"`
+	Top1MCount  int      `json:"top1mCount"`
+	Top1MTLDs   []string `json:"top1mTlds,omitempty"`
+	// IDN blocks names with letters of other alphabets: off, confusable, for which IDNMalicious and IDNSuspicious say what
+	// counts, or all.
+	IDN           string `json:"idn"`
+	IDNMalicious  bool   `json:"idnMalicious"`
+	IDNSuspicious bool   `json:"idnSuspicious"`
+	// CNAMEValidation checks the names that an answer leads to as well.
+	CNAMEValidation bool   `json:"cnameValidation"`
+	SafeSearch      bool   `json:"safeSearch"`
+	YouTube         string `json:"youtube"` // off, moderate or strict
+	// BlockDoH blocks the DNS over HTTPS servers that pfBlockerNG knows; with DoHServers, only those.
+	BlockDoH   bool     `json:"blockDoh"`
+	DoHServers []string `json:"dohServers,omitempty"`
+	// Parsing is which lines of a feed count that are no plain domain: strict, ports or lenient.
+	Parsing string `json:"parsing"`
+	// ShortRegex leaves out regular expressions of more than 200 characters.
+	ShortRegex bool `json:"shortRegex"`
+	// SharedSuffixes has Wildcard know suffixes such as github.io, under which domains of many owners are, and
+	// AllowSharedSuffixes lets TLDAllow pass the names under them. The last two are what an entry of a feed does that is such a
+	// suffix, or a public one such as co.uk: honor, apex (it alone) or ignore.
+	SharedSuffixes        bool   `json:"sharedSuffixes"`
+	AllowSharedSuffixes   bool   `json:"allowSharedSuffixes"`
+	FeedsAtPublicSuffixes string `json:"feedsAtPublicSuffixes"`
+	FeedsAtSharedSuffixes string `json:"feedsAtSharedSuffixes"`
+}
+
+// blocks says whether s blocks or changes a name with no list on.
+func (s *pfbDNSSettings) blocks() bool {
+	return s != nil && (s.TLDAllow || s.IDN != "off" || s.SafeSearch || s.YouTube != "off" || s.BlockDoH)
+}
+
 func (s *pfbIPSettings) secrets() []channelSecret {
 	var out []channelSecret
 	if s != nil && s.IPinfoToken != nil {
@@ -262,9 +314,9 @@ func (s *pfbIPSettings) secrets() []channelSecret {
 	return out
 }
 
-// realized says whether Core has the section: a list is on. Core may run without, for DNS alone.
+// realized says whether Core has the section: a list is on, or a setting that blocks by itself. Core may run without, for DNS alone.
 func (p *pfbSettings) realized() bool {
-	return slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled }) ||
+	return p.DNSSettings.blocks() || slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled }) ||
 		slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled })
 }
 
@@ -486,6 +538,14 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			held[e.Ref] = true
 		}
 	}
+	if d := s.DNSSettings; d != nil {
+		if d.TLDAllow && len(d.TLDs) == 0 {
+			bad("/pfblockerng/dnsSettings/tlds", msg.New(pfblockerngTLDsEmpty))
+		}
+		if d.Top1M && len(d.Top1MTLDs) == 0 {
+			bad("/pfblockerng/dnsSettings/top1mTlds", msg.New(pfblockerngTop1MTLDsEmpty))
+		}
+	}
 	if s.IPSettings != nil {
 		for j, h := range s.IPSettings.AllowedHosts {
 			_, e1 := netip.ParsePrefix(h)
@@ -649,6 +709,11 @@ func normalizePfBlockerNG(s *pfbSettings) {
 				slices.Sort(r.Zones)
 				slices.Sort(r.Addresses)
 			}
+		}
+	}
+	if d := s.DNSSettings; d != nil {
+		for _, names := range [][]string{d.WildcardExclusions, d.TLDs, d.Top1MTLDs, d.DoHServers} {
+			slices.Sort(names)
 		}
 	}
 	if s.IPSettings != nil {
