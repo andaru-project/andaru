@@ -4095,6 +4095,7 @@ export interface CatalogArgs {
   "pfb.action.match.help": Record<never, never>;
   "pfb.action.permit": Record<never, never>;
   "pfb.action.permit.help": Record<never, never>;
+  "pfb.address.crowdsec": { entry: string | number };
   "pfb.address.exempt": Record<never, never>;
   "pfb.address.first": Record<never, never>;
   "pfb.address.none": Record<never, never>;

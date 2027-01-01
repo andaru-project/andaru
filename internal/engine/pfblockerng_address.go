@@ -28,6 +28,8 @@ type pfbAddressView struct {
 	Country string `json:"country"`
 	ASN     string `json:"asn"`
 	ASName  string `json:"asName"`
+	// CrowdSec is the address or network by which CrowdSec bans the address now, if it does.
+	CrowdSec string `json:"crowdSec,omitempty"`
 	// Groups are the lists of the running configuration that say something of the address, by name.
 	Groups []pfbAddressGroup `json:"groups"`
 }
@@ -64,6 +66,9 @@ func (u *pfbUpdates) address(ctx context.Context, address netip.Addr) (pfbAddres
 	a := listed[0]
 	out.Enabled, out.Known, out.Country, out.ASN, out.ASName = true, !a.SetsUnknown && lists != nil, a.Country, a.ASN, a.ASName
 	for _, s := range a.Sets {
+		if strings.HasPrefix(s.Table, "crowdsec_v") {
+			out.CrowdSec = s.Entry // "" when Core cannot tell
+		}
 		l := lists[s.Table]
 		if l == nil { // the combined list, which has what the groups in it have, or one that the next Update takes away
 			continue

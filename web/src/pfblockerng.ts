@@ -558,6 +558,8 @@ export interface PfbAddress {
   country: string;
   asn: string;
   asName: string;
+  // The address or network by which CrowdSec bans the address, if it does.
+  crowdSec?: string;
   groups: Array<{
     id: string;
     name: string;
