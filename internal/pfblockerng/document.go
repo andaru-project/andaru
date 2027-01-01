@@ -267,7 +267,17 @@ type IPSettings struct {
 		URL     string `json:"url"`
 		Key     Secret `json:"key"`
 		// Log is the administrator's part, as a list's is: the firewall's rules log, and Core does not know it.
-		Log bool `json:"log"`
+		Log    bool `json:"log"`
+		AppSec *struct {
+			URL           string `json:"url"`
+			Timeout       string `json:"timeout"`
+			FailureAction string `json:"failureAction"`
+		} `json:"appsec"`
+		Captcha *struct {
+			Provider string `json:"provider"`
+			SiteKey  string `json:"siteKey"`
+			Secret   Secret `json:"secret"`
+		} `json:"captcha"`
 	} `json:"crowdsec"`
 }
 
@@ -515,6 +525,9 @@ func (s *Settings) Refs() map[string]Secret {
 	}
 	if s.CrowdSec() { // one that is off gives Core no key
 		out["/pfblockerng/ipSettings/crowdsec/key"] = s.IPSettings.CrowdSec.Key
+		if c := s.IPSettings.CrowdSec.Captcha; s.IPSettings.HAProxy && c != nil {
+			out["/pfblockerng/ipSettings/crowdsec/captcha/secret"] = c.Secret
+		}
 	}
 	if t := s.DNSSettings.CloudflareToken; t != nil {
 		out["/pfblockerng/dnsSettings/cloudflareToken"] = *t
@@ -762,6 +775,17 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	crowdsec := map[string]any{"enabled": false, "lapiUrl": "", "apiKey": "", "logLevel": "info", "spoa": false}
 	if c := ip.CrowdSec; c != nil && c.Enabled {
 		crowdsec["enabled"], crowdsec["lapiUrl"], crowdsec["apiKey"], crowdsec["spoa"] = true, c.URL, value(c.Key.Secret), ip.HAProxy
+		if ip.HAProxy {
+			if appsec := c.AppSec; appsec != nil {
+				crowdsec["appsecUrl"] = appsec.URL
+				crowdsec["appsecTimeout"] = cmp.Or(appsec.Timeout, "500ms")
+				crowdsec["appsecFailureAction"] = cmp.Or(appsec.FailureAction, "passthrough")
+			}
+			if captcha := c.Captcha; captcha != nil {
+				crowdsec["captchaProvider"], crowdsec["captchaSiteKey"] = captcha.Provider, captcha.SiteKey
+				crowdsec["captchaSecret"] = value(captcha.Secret.Secret)
+			}
+		}
 	}
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"] = ip.ScheduledUpdates

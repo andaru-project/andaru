@@ -382,6 +382,9 @@ func secretFields(collection Collection, value map[string]any) []secretField {
 		}
 		if crowdsec, ok := value["crowdsec"].(map[string]any); ok {
 			fields = append(fields, secretField{crowdSecKeyPath, crowdsec, "key"})
+			if captcha, ok := crowdsec["captcha"].(map[string]any); ok {
+				fields = append(fields, secretField{crowdSecCaptchaSecretPath, captcha, "secret"})
+			}
 		}
 		return fields
 	case CollectionPfBlockerNGDNSSettings:

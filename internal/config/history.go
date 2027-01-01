@@ -737,6 +737,9 @@ func realized(value json.RawMessage) []byte {
 		crowdsec, _ := p.IPSettings["crowdsec"].(map[string]any)
 		if crowdsec["enabled"] != true {
 			delete(p.IPSettings, "crowdsec") // Core is given nothing of one that is off
+		} else if p.IPSettings["haproxy"] != true {
+			delete(crowdsec, "appsec")
+			delete(crowdsec, "captcha")
 		}
 		if pfbBlocksAlone(p.DNSSettings, p.Policies) ||
 			slices.ContainsFunc(slices.Concat(p.IPLists, p.DNSLists), func(l map[string]any) bool { return l["enabled"] == true }) || crowdsec["enabled"] == true {
@@ -754,6 +757,9 @@ func realized(value json.RawMessage) []byte {
 				references = append(references, proxy["password"])
 			}
 			references = append(references, crowdsec["key"])
+			if captcha, ok := crowdsec["captcha"].(map[string]any); ok {
+				references = append(references, captcha["secret"])
+			}
 			for _, c := range p.Credentials {
 				secrets, _ := c["secrets"].(map[string]any)
 				references = slices.AppendSeq(references, maps.Values(secrets))

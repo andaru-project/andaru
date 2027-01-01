@@ -66,6 +66,16 @@ describe('pfblockerng', () => {
     expect([...refused.keys()]).toEqual(['countrySource', 'asnSource', 'ip2locationToken', 'maxmind/licenseKey', 'reputation/dMaxLimit', 'reputation/excludedCountries']);
   });
 
+  it('keeps AppSec and the CAPTCHA secret when saving another IP settings tab', () => {
+    const appsec = { url: 'http://c.example:7422', timeout: '500ms', failureAction: 'deny' } as const;
+    const captcha = { provider: 'turnstile', siteKey: 'site-key', secret: stored } as const;
+    const crowdsec = { enabled: true, url: 'http://c.example', key: stored, appsec, captcha };
+    const settings = { ...pfbDefaultSettings, crowdsec };
+    expect(settingsPayload(settings, { haproxy: false }).crowdsec).toEqual({ ...crowdsec, key: {}, captcha: { ...captcha, secret: {} } });
+    expect([...settingsErrors(refusal('/pfblockerng/ipSettings/crowdsec/appsec/timeout', '/pfblockerng/ipSettings/crowdsec/captcha/secret')).keys()])
+      .toEqual(['crowdsec/appsec/timeout', 'crowdsec/captcha/secret']);
+  });
+
   it('knows a failure of the country data from those of lists and feeds', () => {
     const f = (over: Partial<PfbFailure>, key: string): PfbFailure => ({ kind: 'shared', id: '', name: '', family: '', since: null, reason: { message: '', key }, ...over });
     const others = [

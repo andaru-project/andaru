@@ -12091,6 +12091,19 @@
             "crowdsec": {
               "type": "object",
               "properties": {
+                "appsec": { "$ref": "#/$defs/pfbCrowdSecAppSec" },
+                "captcha": {
+                  "allOf": [
+                    { "$ref": "#/$defs/pfbCrowdSecCaptchaFields" },
+                    {
+                      "properties": {
+                        "secret": { "$ref": "#/$defs/secretRef" }
+                      },
+                      "required": ["secret"]
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -12123,6 +12136,24 @@
         }
       ],
       "unevaluatedProperties": false
+    },
+    "pfbCrowdSecAppSec": {
+      "type": "object",
+      "properties": {
+        "url": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "timeout": { "type": "string", "pattern": "^[0-9]+(ms|s)$", "maxLength": 10 },
+        "failureAction": { "enum": ["passthrough", "deny"] }
+      },
+      "required": ["url"],
+      "additionalProperties": false
+    },
+    "pfbCrowdSecCaptchaFields": {
+      "type": "object",
+      "properties": {
+        "provider": { "enum": ["turnstile", "hcaptcha", "recaptcha"] },
+        "siteKey": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,256}$" }
+      },
+      "required": ["provider", "siteKey"]
     },
     "pfbIPSettingsWrite": {
       "allOf": [
@@ -12211,6 +12242,22 @@
             "crowdsec": {
               "type": "object",
               "properties": {
+                "appsec": { "$ref": "#/$defs/pfbCrowdSecAppSec" },
+                "captcha": {
+                  "allOf": [
+                    { "$ref": "#/$defs/pfbCrowdSecCaptchaFields" },
+                    {
+                      "properties": {
+                        "secret": { "oneOf": [
+                          { "$ref": "#/$defs/secretWrite" },
+                          { "type": "object", "maxProperties": 0 }
+                        ] }
+                      },
+                      "required": ["secret"]
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -12350,6 +12397,19 @@
             "crowdsec": {
               "type": "object",
               "properties": {
+                "appsec": { "$ref": "#/$defs/pfbCrowdSecAppSec" },
+                "captcha": {
+                  "allOf": [
+                    { "$ref": "#/$defs/pfbCrowdSecCaptchaFields" },
+                    {
+                      "properties": {
+                        "secret": { "$ref": "#/$defs/secretView" }
+                      },
+                      "required": ["secret"]
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
                 "enabled": {
                   "type": "boolean"
                 },

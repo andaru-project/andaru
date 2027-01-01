@@ -8,10 +8,12 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // Message keys of add-on script findings.
@@ -22,7 +24,7 @@ const (
 
 // addonScriptContext is what an add-on's scripts get as ctx: its settings, its ports with their descriptors, the
 // certificates and secrets it is given with their container paths, and the add-on itself.
-func addonScriptContext(m *addon.Manifest, a addonEntry, settings map[string]any, env map[string]string, certPaths map[string]map[string]string, secretPaths map[string]string) ([]byte, error) {
+func addonScriptContext(declaration json.RawMessage, m *addon.Manifest, a addonEntry, settings map[string]any, env map[string]string, certPaths map[string]map[string]string, secretPaths map[string]string) ([]byte, error) {
 	type port struct {
 		Name     string   `json:"name"`
 		Protocol string   `json:"protocol"`
@@ -51,13 +53,40 @@ func addonScriptContext(m *addon.Manifest, a addonEntry, settings map[string]any
 	for _, name := range slices.Sorted(maps.Keys(secretPaths)) {
 		secrets = append(secrets, secret{name, secretPaths[name]})
 	}
-	return json.Marshal(map[string]any{
+	ctx := map[string]any{
 		"settings":     settings,
 		"secrets":      secrets,
 		"ports":        ports,
 		"certificates": certificates,
 		"addon":        map[string]string{"id": m.ID, "slug": m.Slug, "version": m.Version},
-	})
+	}
+	if m.PfBlockerNGAccess != nil {
+		settings, err := pfblockerng.Read(declaration)
+		if err != nil {
+			return nil, err
+		}
+		appsec, captcha, deny := false, false, false
+		processing := 100 * time.Millisecond
+		if settings != nil && settings.CrowdSec() && settings.IPSettings.HAProxy {
+			c := settings.IPSettings.CrowdSec
+			if a := c.AppSec; a != nil {
+				appsec, deny = true, a.FailureAction == "deny"
+				timeout := 500 * time.Millisecond
+				if configured, err := time.ParseDuration(a.Timeout); err == nil {
+					timeout = configured
+				}
+				processing = max(timeout+250*time.Millisecond, 500*time.Millisecond)
+			}
+			if c.Captcha != nil {
+				captcha = true
+				// Core may wait up to three seconds for the CAPTCHA provider.
+				processing = max(processing, 250*time.Millisecond) + 3*time.Second
+			}
+		}
+		ctx["pfblockerng"] = map[string]any{"pages": addonSPOAPagesDir, "appsec": appsec, "captcha": captcha,
+			"denyOnError": deny, "processingMillis": processing.Milliseconds()}
+	}
+	return json.Marshal(ctx)
 }
 
 // addonScripts runs the add-on's render, if it has one, and returns its files, beside the settings files already
@@ -69,7 +98,7 @@ func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry
 		r.find("error", "ADDON_SCRIPT_FAILED", basePath, msg.New(addonsScriptFailed).With(map[string]any{"name": m.Name, "error": err.Error()}))
 		return nil, nil, false
 	}
-	ctx, err := addonScriptContext(m, a, settings, env, certPaths, secretPaths)
+	ctx, err := addonScriptContext(r.In.Declaration, m, a, settings, env, certPaths, secretPaths)
 	if err != nil {
 		return failed(err)
 	}

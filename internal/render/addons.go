@@ -52,6 +52,7 @@ const (
 	// The folder of pfBlockerNG Core's SPOA socket (packaging: tmpfiles.d and Core's unit), and where an add-on finds it.
 	addonSPOAHostDir     = "/run/pfblockerng-spoa"
 	addonSPOAContDir     = "/run/andaru/pfblockerng-spoa"
+	addonSPOAPagesDir    = "/run/andaru/pfblockerng-pages"
 	addonBusTokenContDir = "/run/andaru/bus"
 	addonBusTokenCont    = "/run/andaru/bus/token"
 	addonSecretsContDir  = "/run/andaru/secrets"
@@ -780,7 +781,7 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 	if m.PfBlockerNGAccess != nil {
 		// The folder and not the socket, which a restarted Core makes anew; never relabelled, as it is Core's: andaru.cil
 		// gives it the type a container may use. Core opens the socket to pfb-spoa.
-		volumes = append(volumes, addonSPOAHostDir+":"+addonSPOAContDir+":ro")
+		volumes = append(volumes, addonSPOAHostDir+":"+addonSPOAContDir+":ro", "/usr/lib/pfblockerng/haproxy:"+addonSPOAPagesDir+":ro")
 		groups = append(groups, "pfb-spoa")
 	}
 	var groupLines []string

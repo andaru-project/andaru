@@ -1331,7 +1331,7 @@ describe('PfbIPScreen', () => {
     const on = await screen.findByRole('switch', { name: 'Let HAProxy ask pfBlockerNG' });
     expect(on).not.toBeChecked();
     // What happens to a request while pfBlockerNG does not answer, as on pfSense.
-    expect(screen.getByText('While pfBlockerNG does not answer, HAProxy lets requests pass.')).toBeInTheDocument();
+    expect(screen.getByText('HAProxy lets requests pass when pfBlockerNG does not answer, unless AppSec is set to refuse them.')).toBeInTheDocument();
     expect(screen.getByText('HAProxy refuses every client that is in a Deny group, even if the group is limited to some traffic or a Permit group has the address too. To let such a client through, add its address to an Exempt group.')).toBeInTheDocument();
     expect(screen.getByText('Also turn on “Ask pfBlockerNG about each client” for each frontend that should ask, in the settings of the HAProxy add-on.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'State' })).toBeNull();
@@ -1443,6 +1443,41 @@ describe('PfbIPScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save CrowdSec' }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).not.toHaveProperty('crowdsec');
+  });
+
+  it('saves AppSec and CAPTCHA with CrowdSec and requires a fresh secret when changing providers', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const key = { secret: 'pfb_crowdsec_1', isSet: true, version: '1' };
+    const previous = {
+      enabled: true, url: 'http://192.0.2.10:8080', key,
+      captcha: { provider: 'turnstile', siteKey: 'old-site', secret: { secret: 'old-secret', isSet: true, version: '3' } },
+    };
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, { value: { ...base, haproxy: true, crowdsec: previous }, version: '4' }),
+      '/api/v1/pfblockerng/status': () => jsonResponse(200, status),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        const body = JSON.parse(String(init.body)); bodies.push(body);
+        return jsonResponse(200, { value: { ...base, haproxy: true, crowdsec: previous }, version: '5' });
+      },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'CrowdSec' }));
+    fireEvent.change(await screen.findByLabelText('AppSec address'), { target: { value: 'http://192.0.2.10:7422' } });
+    fireEvent.change(screen.getByLabelText('When AppSec cannot answer'), { target: { value: 'deny' } });
+    fireEvent.change(screen.getByLabelText('CAPTCHA provider'), { target: { value: 'hcaptcha' } });
+    fireEvent.change(screen.getByLabelText('CAPTCHA site key'), { target: { value: 'next-site' } });
+    const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save CrowdSec' }));
+    save();
+    expect(await screen.findByText('Enter the secret for this CAPTCHA provider.')).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('CAPTCHA secret'), { target: { value: 'new-provider-secret' } });
+    save();
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].crowdsec).toEqual({
+      enabled: true, url: previous.url, key: {},
+      appsec: { url: 'http://192.0.2.10:7422', timeout: '500ms', failureAction: 'deny' },
+      captcha: { provider: 'hcaptcha', siteKey: 'next-site', secret: { secret: expect.stringMatching(/^pfb_captcha_/), set: 'new-provider-secret', expectedVersion: '0' } },
+    });
   });
 
   it('saves the CrowdSec server and its key on its tab, and says what the connection does', async () => {

@@ -129,6 +129,7 @@ COPY web/licenses/ /usr/share/licenses/andaru/web/
 # Core finds its data, with the catalog of known feeds, in share beside its bin.
 COPY --from=pfblockerng /out/ /usr/lib/pfblockerng/bin/
 COPY --from=pfblockerng /src/src/usr/local/pkg/pfblockerng/core/share/ /usr/lib/pfblockerng/share/
+COPY --from=pfblockerng /src/src/usr/local/pkg/pfblockerng/haproxy/*.html /usr/lib/pfblockerng/haproxy/
 COPY --from=pfblockerng /COMMIT /usr/lib/pfblockerng/COMMIT
 COPY --from=pfblockerng /src/go/pfb_core/geoip/countries.json /usr/lib/pfblockerng/catalog/countries.json
 COPY --from=pfblockerng /src/LICENSE /usr/share/licenses/pfblockerng/LICENSE

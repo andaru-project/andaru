@@ -130,13 +130,23 @@ interface PfbIPSettingsBase {
 export type PfbSource = 'maxmind' | PfbASNSource;
 export type PfbASNSource = 'ipinfo' | 'ip2location';
 export interface PfbReputation { max: boolean; maxLimit: number; dMax: boolean; dMaxLimit: number; pMax: boolean; pMaxLimit: number; excludedCountries?: string[] }
+export type PfbCaptchaProvider = 'turnstile' | 'hcaptcha' | 'recaptcha';
+export type PfbAppSecFailureAction = 'passthrough' | 'deny';
+interface PfbCrowdSec<S> {
+  enabled: boolean;
+  url: string;
+  key: S;
+  log?: boolean;
+  appsec?: { url: string; timeout?: string; failureAction?: PfbAppSecFailureAction };
+  captcha?: { provider: PfbCaptchaProvider; siteKey: string; secret: S };
+}
 export interface PfbIPSettings extends PfbIPSettingsBase {
   proxy?: { url: string; username?: string; password?: SecretView };
   ipinfoToken?: SecretView;
   ip2locationToken?: SecretView;
   maxmind?: { account: string; licenseKey: SecretView };
   // The CrowdSec server whose banned addresses the firewall blocks, and the bouncer key for it.
-  crowdsec?: { enabled: boolean; url: string; key: SecretView; log?: boolean };
+  crowdsec?: PfbCrowdSec<SecretView>;
   // haproxy lets the HAProxy add-on ask pfBlockerNG about each client.
   haproxy?: boolean;
 }
@@ -146,7 +156,7 @@ export interface PfbIPSettingsWrite extends PfbIPSettingsBase {
   ipinfoToken?: KeepOrSet;
   ip2locationToken?: KeepOrSet;
   maxmind?: { account: string; licenseKey: KeepOrSet };
-  crowdsec?: { enabled: boolean; url: string; key: KeepOrSet; log?: boolean };
+  crowdsec?: PfbCrowdSec<KeepOrSet>;
   haproxy?: boolean;
 }
 
@@ -583,12 +593,12 @@ export function settingsPayload(saved: PfbIPSettings | null, change: Partial<Pfb
     ...(ipinfoToken ? { ipinfoToken: {} } : {}),
     ...(ip2locationToken ? { ip2locationToken: {} } : {}),
     ...(maxmind ? { maxmind: { account: maxmind.account, licenseKey: {} } } : {}),
-    ...(crowdsec ? { crowdsec: { enabled: crowdsec.enabled, url: crowdsec.url, key: {}, ...(crowdsec.log ? { log: true } : {}) } } : {}),
+    ...(crowdsec ? { crowdsec: { ...crowdsec, key: {}, log: crowdsec.log || undefined, captcha: crowdsec.captcha && { ...crowdsec.captcha, secret: {} } } } : {}),
     ...change,
   };
 }
 
-const settingsField = /^(haproxy|place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|countrySource|asnSource|ipinfoToken|ip2locationToken|maxmind\/(?:account|licenseKey)|maxmind|crowdsec\/(?:enabled|url|key|log)|crowdsec|reservedFilter|cidrLimitV4|cidrLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
+const settingsField = /^(haproxy|place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|countrySource|asnSource|ipinfoToken|ip2locationToken|maxmind\/(?:account|licenseKey)|maxmind|crowdsec\/(?:enabled|url|key|log|appsec\/(?:url|timeout|failureAction)|captcha\/(?:provider|siteKey|secret))|crowdsec|reservedFilter|cidrLimitV4|cidrLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
 
 // settingsErrors maps refusals of the settings onto their fields.
 export const settingsErrors = (error: unknown) => pfbErrors(error, 'ipSettings', -1, settingsField);

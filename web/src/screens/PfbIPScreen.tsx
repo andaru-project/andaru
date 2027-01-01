@@ -12,7 +12,7 @@ import { engineText, locale, t } from '../i18n';
 import {
   countryDataFailure, limitOptions, combinedEntries, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbPlaces,
   secretPayload, type PfbClass, type PfbCredentials, type PfbReputation, type PfbFamily, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus, missingCountryAccess, pfbASNSources,
-  pfbCountrySources, sourceName, type PfbASNSource, type PfbSource,
+  pfbCountrySources, sourceName, type PfbASNSource, type PfbSource, type PfbAppSecFailureAction, type PfbCaptchaProvider,
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { FirewallCounters, OrderedList, SavedObject, SecretView, Session, Snapshot } from '../types';
@@ -492,7 +492,21 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, on
 // --- CrowdSec: a server elsewhere whose banned addresses the firewall blocks
 
 const number = new Intl.NumberFormat(locale);
-const crowdsecDraftOf = (s: PfbIPSettings | null) => ({ enabled: Boolean(s?.crowdsec?.enabled), log: Boolean(s?.crowdsec?.log), url: s?.crowdsec?.url ?? '', key: '', dropKey: false, storedKey: s?.crowdsec?.key });
+const crowdsecDraftOf = (s: PfbIPSettings | null) => ({
+  enabled: Boolean(s?.crowdsec?.enabled),
+  log: Boolean(s?.crowdsec?.log),
+  url: s?.crowdsec?.url ?? '',
+  key: '',
+  dropKey: false,
+  storedKey: s?.crowdsec?.key,
+  appSecURL: s?.crowdsec?.appsec?.url ?? '',
+  appSecTimeout: s?.crowdsec?.appsec?.timeout ?? '500ms',
+  appSecFailureAction: s?.crowdsec?.appsec?.failureAction ?? 'passthrough',
+  captchaProvider: s?.crowdsec?.captcha?.provider ?? ('' as const),
+  captchaSiteKey: s?.crowdsec?.captcha?.siteKey ?? '',
+  captchaSecret: '',
+  storedCaptchaSecret: s?.crowdsec?.captcha?.secret,
+});
 
 function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, onRefused, onSaved, onConflict, onSessionLost }: FormOnTab & {
   api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; status?: PfbStatus; timeZone: string; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
@@ -502,6 +516,13 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
   const stored = saved?.crowdsec?.key;
   const url = draft.url.trim();
   const key = draft.dropKey ? undefined : secretPayload(draft.key, stored, 'pfb_crowdsec');
+  const appSecURL = draft.appSecURL.trim();
+  const savedCaptcha = saved?.crowdsec?.captcha;
+  const storedCaptchaSecret = savedCaptcha?.provider === draft.captchaProvider ? savedCaptcha?.secret : undefined;
+  const captchaSiteKey = draft.captchaSiteKey.trim();
+  const captchaSecret = secretPayload(draft.captchaSecret, storedCaptchaSecret, 'pfb_captcha');
+  const appsec = appSecURL ? { url: appSecURL, timeout: draft.appSecTimeout.trim() || '500ms', failureAction: draft.appSecFailureAction } : undefined;
+  const captcha = draft.captchaProvider && captchaSecret ? { provider: draft.captchaProvider, siteKey: captchaSiteKey, secret: captchaSecret } : undefined;
   // The address and the key, or neither: one is of no use without the other.
   const check = () => {
     const found = new Map<string, string>();
@@ -510,7 +531,13 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
     else if (url && !key) found.set('crowdsec/key', t('pfb.crowdsec.check.key'));
     // The switch for the log is stored with the server, so with none entered yet it would be lost. Taking a stored
     // server away takes the switch with it.
-    if (!url && (key || draft.enabled || (draft.log && !saved?.crowdsec))) found.set('crowdsec/url', t('pfb.crowdsec.check.url'));
+    if (!url && (key || draft.enabled || (!saved?.crowdsec && (draft.log || appsec || draft.captchaProvider)))) {
+      found.set('crowdsec/url', t('pfb.crowdsec.check.url'));
+    }
+    if (url && draft.captchaProvider) {
+      if (!captchaSiteKey) found.set('crowdsec/captcha/siteKey', t('pfb.crowdsec.captcha.siteKeyRequired'));
+      if (!captchaSecret) found.set('crowdsec/captcha/secret', t('pfb.crowdsec.captcha.secretRequired'));
+    }
     return found;
   };
   // What runs follows what is applied, not what is saved: Core's word of it, null when it is saved on and not applied
@@ -518,7 +545,7 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
   const state = status?.crowdsec ?? (status && saved?.crowdsec?.enabled ? null : undefined);
   const failing = state?.failedAt && (!state.pulledAt || state.failedAt > state.pulledAt) ? state.failedAt : undefined;
   return (
-    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.crowdsec.save')} onSubmit={(e) => void form.submit(e, check, () => ({ crowdsec: url && key ? { enabled: draft.enabled, url, key, ...(draft.log ? { log: true } : {}) } : undefined }))}>
+    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.crowdsec.save')} onSubmit={(e) => void form.submit(e, check, () => ({ crowdsec: url && key ? { enabled: draft.enabled, url, key, appsec, captcha, ...(draft.log ? { log: true } : {}) } : undefined }))}>
       <Stack>
         <Paper withBorder p="md" component="section" aria-labelledby="pfb-crowdsec">
           <Stack gap="sm">
@@ -534,6 +561,36 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
             <Toggle readOnly={!canWrite} label={t('pfb.crowdsec.log')} description={t('pfb.crowdsec.logHelp', { place: t('pfb.page.logs') })}
               checked={draft.log} error={err('crowdsec/log')} onChange={(log) => patch({ log })} />
             <Text size="sm" c="dimmed">{t('pfb.crowdsec.when')}</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder p="md" component="section" aria-labelledby="pfb-crowdsec-http">
+          <Stack gap="sm">
+            <Title order={3} size="h5" id="pfb-crowdsec-http">{t('pfb.crowdsec.http.title')}</Title>
+            <Text size="sm" c="dimmed">{t('pfb.crowdsec.http.help')}</Text>
+            <TextInput label={t('pfb.crowdsec.appsec.url')} type="url" autoComplete="off" maxLength={512} value={draft.appSecURL}
+              error={err('crowdsec/appsec/url')} onChange={(e) => patch({ appSecURL: e.currentTarget.value })} />
+            {appSecURL && (
+              <Group grow align="flex-start">
+                <TextInput label={t('pfb.crowdsec.appsec.timeout')} maxLength={10} value={draft.appSecTimeout}
+                  error={err('crowdsec/appsec/timeout')} onChange={(e) => patch({ appSecTimeout: e.currentTarget.value })} />
+                <NativeSelect label={t('pfb.crowdsec.appsec.failureAction')} value={draft.appSecFailureAction}
+                  error={err('crowdsec/appsec/failureAction')}
+                  data={[{ value: 'passthrough', label: t('pfb.crowdsec.appsec.pass') }, { value: 'deny', label: t('pfb.crowdsec.appsec.deny') }]}
+                  onChange={(e) => patch({ appSecFailureAction: e.currentTarget.value as PfbAppSecFailureAction })} />
+              </Group>
+            )}
+            <NativeSelect label={t('pfb.crowdsec.captcha.provider')} value={draft.captchaProvider} error={err('crowdsec/captcha/provider')}
+              data={[{ value: '', label: t('pfb.crowdsec.captcha.off') }, { value: 'turnstile', label: t('pfb.crowdsec.captcha.turnstile') },
+                { value: 'hcaptcha', label: t('pfb.crowdsec.captcha.hcaptcha') }, { value: 'recaptcha', label: t('pfb.crowdsec.captcha.recaptcha') }]}
+              onChange={(e) => patch({ captchaProvider: e.currentTarget.value as PfbCaptchaProvider | '', captchaSiteKey: '', captchaSecret: '' })} />
+            {draft.captchaProvider && (
+              <Group grow align="flex-start">
+                <TextInput label={t('pfb.crowdsec.captcha.siteKey')} maxLength={256} value={draft.captchaSiteKey}
+                  error={err('crowdsec/captcha/siteKey')} onChange={(e) => patch({ captchaSiteKey: e.currentTarget.value })} />
+                <SecretField label={t('pfb.crowdsec.captcha.secret')} stored={storedCaptchaSecret} value={draft.captchaSecret}
+                  error={err('crowdsec/captcha/secret')} onChange={(captchaSecret) => patch({ captchaSecret })} />
+              </Group>
+            )}
           </Stack>
         </Paper>
         {state !== undefined && (
