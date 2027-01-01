@@ -60,7 +60,7 @@ describe('PfbWidget', () => {
 
   it('says that CrowdSec is on while no group is', async () => {
     mount({ enabled: false, core: false, outpost: false, crowdsec: { running: true, pulledAt: null, failedAt: null, bannedV4: 0, bannedV6: 0 } }, { enabled: false });
-    expect(await screen.findByText('No group is on in the running configuration, so no group blocks an address.')).toBeInTheDocument();
+    expect(await screen.findByText('No group is in effect')).toBeInTheDocument();
     expect(screen.getByText(/^CrowdSec is on in the running configuration\./)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'IP › CrowdSec' })).toHaveAttribute('href', '/pfblockerng/ip?tab=crowdsec');
   });
