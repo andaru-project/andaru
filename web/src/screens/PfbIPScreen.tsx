@@ -555,6 +555,7 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, on
             </Stack>
           </Paper>
         ))}
+        <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.geoip.now', { kind: t('pfb.update.kind.all'), more: t('pfb.update.more'), place })} to="/pfblockerng/update" place={t('page.pfblockerng.update')} /></Text>
       </Stack>
     </SettingsFrame>
   );

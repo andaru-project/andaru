@@ -4401,6 +4401,7 @@ export interface CatalogArgs {
   "pfb.geoip.failed": { time: string | number };
   "pfb.geoip.key": Record<never, never>;
   "pfb.geoip.noToken": { source: string | number };
+  "pfb.geoip.now": { kind: string | number; more: string | number; place: string | number };
   "pfb.geoip.save": Record<never, never>;
   "pfb.geoip.source.ip2location": Record<never, never>;
   "pfb.geoip.source.ipinfo": Record<never, never>;

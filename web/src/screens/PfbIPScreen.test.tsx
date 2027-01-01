@@ -1277,6 +1277,7 @@ describe('PfbIPScreen', () => {
     expect(countries.getByRole('radio', { name: 'MaxMind GeoLite2' })).toBeChecked();
     expect(numbers.getByRole('radio', { name: 'IPinfo Lite' })).toBeChecked();
     expect(access()).toEqual(['Access to MaxMind', 'Access to IPinfo']);
+    expect(screen.getByText(/^To use a changed account ID, key or token at once/)).toHaveTextContent('apply the change, then choose All feeds and country data under More options on pfBlockerNG › Update.');
     fireEvent.click(countries.getByRole('radio', { name: 'IP2Location LITE' }));
     fireEvent.click(numbers.getByRole('radio', { name: 'IP2Location LITE' }));
     // One token is for both, and a stored access of a source that is not chosen stays in sight.

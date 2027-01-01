@@ -422,8 +422,9 @@ country may be in several lists.
 - **Without data a country is empty** and says so on its list; the rest of the list works, and nothing is blocked that
   should not be. A save is not refused for a missing access. A download that fails, or an access that is removed, leaves
   the data and the lists as they are. A failed daily check is tried again the next day; without any data, each Update tries.
-- **A changed license key or token is not tried while there is data,** until the next daily check. IP › GeoIP shows when a daily
-  check last worked, while an access is saved, and why the last one did not.
+- **A changed license key or token is not tried while there is data,** until the next daily check. **Run now** does not
+  try it either. An Update of "All feeds and country data" does, for country and AS number data, and IP › GeoIP says so.
+  The tab shows when a daily check last worked, while an access is saved, and why the last one did not.
 - **Old country data is a failure** once no check has worked for a week, or no country lists could be made from the data,
   as MaxMind requires current data. It says since when and, for a refused or missing access, to correct it. The data stays in use.
 - **Like a feed** (tried with Core): the addresses of Exempt lists are taken out where the list blocks, an earlier Deny list keeps an
