@@ -544,10 +544,6 @@ var (
 		"policy/ip.dMax": "/reputation/dMax", "policy/ip.dMaxLimit": "/reputation/dMaxLimit", "policy/ip.countryWhitelist": "/reputation/excludedCountries",
 		"extras.maxmindAccount": "/maxmind/account", "extras.maxmindKey": "/maxmind/licenseKey",
 	}
-	dnsSettingsFields = map[string]string{
-		"dns.tldWildcard": "/wildcard", "policy/dnsbl.tldExclusions": "/wildcardExclusions", "policy/dnsbl.tldAllowGtld": "/tlds",
-		"policy/dnsbl.top1mCount": "/top1mCount", "policy/dnsbl.top1mInclusions": "/top1mTlds", "policy/dnsbl.safeSearchDohList": "/dohServers",
-	}
 	coreItem    = regexp.MustCompile(`^feeds/(ipv[46]|dnsbl)\.(feeds|groups)\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?)?`)
 	coreValue   = regexp.MustCompile(`^credentials\.sets\[(\d+)\](?:\.values\[(\d+)\])?`)
 	coreSetting = regexp.MustCompile(`^([a-z/]+\.\w+)(?:\[(\d+)\])?`)
@@ -612,9 +608,6 @@ func (s *Settings) path(field string) string {
 			return out
 		}
 		return section
-	}
-	if m := coreSetting.FindStringSubmatch(field); m != nil && dnsSettingsFields[m[1]] != "" {
-		return section + "/dnsSettings" + dnsSettingsFields[m[1]] // without the place in a list: that of TLDs has more here
 	}
 	if m := coreSetting.FindStringSubmatch(field); m != nil && settingsFields[m[1]] != "" {
 		out := section + "/ipSettings" + settingsFields[m[1]]

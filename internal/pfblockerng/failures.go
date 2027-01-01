@@ -255,7 +255,7 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 	}
 	var out []ListFailure
 	for _, f := range failures {
-		if strings.HasPrefix(f.resource, "dnsbl/") {
+		if strings.HasPrefix(f.resource, "dnsbl/") || f.resource == "extra/top1m" {
 			continue // of the DNS lists, which the status does not have yet
 		}
 		of, ok := lists[f.resource]
