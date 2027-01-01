@@ -100,7 +100,20 @@ EOF
     The stderr should include 'invalid commit'
   End
 
-  It 'rejects missing or flag-like arguments without calling git'
+  It 'rejects missing arguments without calling git'
+    cat <<'EOF' >"$work/bin/git"
+#!/bin/sh
+echo "git should not be called" >&2
+exit 99
+EOF
+    chmod +x "$work/bin/git"
+    printf 'ARG PFBLOCKERNG_COMMIT=refs/heads/devel\n' >"$work/image/Containerfile"
+    When call run_script
+    The status should be failure
+    The stderr should include 'usage:'
+  End
+
+  It 'rejects flag-like arguments without calling git'
     cat <<'EOF' >"$work/bin/git"
 #!/bin/sh
 echo "git should not be called" >&2

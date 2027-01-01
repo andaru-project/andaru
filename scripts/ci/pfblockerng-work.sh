@@ -34,7 +34,7 @@ fi
 case "$ref" in
 	refs/*)
 		out=$(git ls-remote --exit-code "$repo" "$ref" "$ref^{}")
-		commit=$(printf '%s\n' "$out" | awk -v r="$ref" '$2 == r || $2 == r "^{}" { c = $1 } END { print c }')
+		commit=$(printf '%s\n' "$out" | awk -v r="$ref" '$2 == r "^{}" { p = $1 } $2 == r { c = $1 } END { print (p ? p : c) }')
 		;;
 	*)
 		commit=$ref
