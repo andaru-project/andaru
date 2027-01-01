@@ -121,7 +121,7 @@ func heldFile(root *os.Root, rel string, content bool) (placed, error) {
 		return placed{}, err
 	}
 	defer file.Close()
-	info, err := file.Stat()
+	info, uid, gid, err := fileOwner(file)
 	if err != nil {
 		return placed{}, err
 	}
@@ -132,7 +132,7 @@ func heldFile(root *os.Root, rel string, content bool) (placed, error) {
 		return placed{}, nil
 	}
 	h := sha256.New()
-	var f placed
+	f := placed{mode: info.Mode(), uid: uid, gid: gid}
 	if content {
 		if f.data, err = io.ReadAll(io.LimitReader(file, heldLimit)); err != nil {
 			return placed{}, err
