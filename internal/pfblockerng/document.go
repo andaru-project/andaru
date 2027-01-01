@@ -30,6 +30,9 @@ type Settings struct {
 	Hooks       []Hook        `json:"hooks"`
 	Credentials []Credentials `json:"credentials"`
 	IPSettings  *IPSettings   `json:"ipSettings"`
+	DNSSettings *DNSSettings  `json:"dnsSettings"`
+	// localDomain is the domain of the box's own network, "" without a DNS service.
+	localDomain string
 	// Encrypted is no part of the section: it comes from the DNS service.
 	Encrypted Encrypted `json:"-"`
 }
@@ -67,6 +70,9 @@ type DNSList struct {
 	Name    string     `json:"name"`
 	Enabled bool       `json:"enabled"`
 	Entries []DNSEntry `json:"entries"`
+	// Response is its own answer to a blocked name; "" is the settings'. Top1M leaves the settings' TOP1M out of it.
+	Response string `json:"response"`
+	Top1M    bool   `json:"top1m"`
 }
 
 // DNSEntry is a feed of a DNS list, by its ID, and what is done with the names in it.
@@ -223,7 +229,45 @@ type IPSettings struct {
 	KillStates bool `json:"killStates"`
 }
 
-// Read is the section of a declaration, or nil when no list in it is on. Core may still run then, to answer DNS (ForDNS).
+// DNSSettings are the settings of all DNS lists, and what pfB-DNS blocks or changes by itself. internal/config says what each is.
+type DNSSettings struct {
+	Response              string   `json:"response"`
+	Wildcard              bool     `json:"wildcard"`
+	WildcardExclusions    []string `json:"wildcardExclusions"`
+	TLDAllow              bool     `json:"tldAllow"`
+	TLDs                  []string `json:"tlds"`
+	Top1M                 bool     `json:"top1m"`
+	Top1MSource           string   `json:"top1mSource"`
+	Top1MCount            int      `json:"top1mCount"`
+	Top1MTLDs             []string `json:"top1mTlds"`
+	IDN                   string   `json:"idn"`
+	IDNMalicious          bool     `json:"idnMalicious"`
+	IDNSuspicious         bool     `json:"idnSuspicious"`
+	CNAMEValidation       bool     `json:"cnameValidation"`
+	SafeSearch            bool     `json:"safeSearch"`
+	YouTube               string   `json:"youtube"`
+	BlockDoH              bool     `json:"blockDoh"`
+	DoHServers            []string `json:"dohServers"`
+	Parsing               string   `json:"parsing"`
+	ShortRegex            bool     `json:"shortRegex"`
+	SharedSuffixes        bool     `json:"sharedSuffixes"`
+	AllowSharedSuffixes   bool     `json:"allowSharedSuffixes"`
+	FeedsAtPublicSuffixes string   `json:"feedsAtPublicSuffixes"`
+	FeedsAtSharedSuffixes string   `json:"feedsAtSharedSuffixes"`
+}
+
+// Core's words for the settings that it names otherwise.
+var (
+	idnModes     = map[string]string{"off": "off", "confusable": "confusable", "all": "on"}
+	youtubeModes = map[string]string{"off": "Disable", "moderate": "Moderate", "strict": "Strict"}
+)
+
+// Blocks says whether s blocks or changes a name with no list on.
+func (s *DNSSettings) Blocks() bool {
+	return s.TLDAllow || s.IDN != "off" || s.SafeSearch || s.YouTube != "off" || s.BlockDoH
+}
+
+// Read is the section of a declaration, or nil when no list in it is on and no setting blocks by itself. Core may still run then, to answer DNS (ForDNS).
 func Read(declaration json.RawMessage) (*Settings, error) {
 	s, err := section(declaration)
 	if err != nil || !s.on() {
@@ -256,9 +300,9 @@ func (s *Settings) on() bool {
 	return slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) || s.blocksNames()
 }
 
-// blocksNames says that a DNS list is on. It works only while pfB-DNS answers DNS.
+// blocksNames says that a DNS list is on, or a setting that blocks by itself. Both work only while pfB-DNS answers DNS.
 func (s *Settings) blocksNames() bool {
-	return slices.ContainsFunc(s.DNSLists, func(l DNSList) bool { return l.Enabled })
+	return s.DNSSettings.Blocks() || slices.ContainsFunc(s.DNSLists, func(l DNSList) bool { return l.Enabled })
 }
 
 // feeds are the feeds of all lists.
@@ -267,6 +311,9 @@ func (s *Settings) feeds() []Feed { return slices.Concat(s.IPFeeds, s.DNSFeeds) 
 func section(declaration json.RawMessage) (*Settings, error) {
 	var d struct {
 		PfBlockerNG Settings `json:"pfblockerng"`
+		DNS         struct {
+			LocalDomain string `json:"localDomain"`
+		} `json:"dns"`
 	}
 	if err := json.Unmarshal(declaration, &d); err != nil {
 		return nil, fmt.Errorf("decode pfBlockerNG's settings: %w", err)
@@ -279,6 +326,11 @@ func section(declaration json.RawMessage) (*Settings, error) {
 		// Core's own defaults, but for the limits: those of a fresh install on pfSense.
 		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, ReservedFilter: true,
 			CIDRLimitV4: 8, CIDRLimitV6: 32}
+	}
+	s.localDomain = d.DNS.LocalDomain
+	if s.DNSSettings == nil { // those of a fresh install on pfSense
+		s.DNSSettings = &DNSSettings{Response: "null", Top1MSource: "tranco", Top1MCount: 1000, IDN: "off", IDNMalicious: true, YouTube: "off", Parsing: "ports",
+			SharedSuffixes: true, FeedsAtPublicSuffixes: "honor", FeedsAtSharedSuffixes: "honor"}
 	}
 	return s, nil
 }
@@ -396,7 +448,7 @@ type FileState struct {
 	Token string `json:"pendingToken"`
 	// ServesDNS says that Core answers DNS by the file.
 	ServesDNS bool `json:"-"`
-	// Lists says that a list is on, and IPLists that an IP list is.
+	// Lists says that a list is on or a DNS setting that blocks by itself, and IPLists that an IP list is on.
 	Lists, IPLists bool `json:"-"`
 }
 
@@ -413,7 +465,9 @@ func ReadFile(content []byte) (FileState, error) {
 			}
 			IPv4  lists `json:"feeds/ipv4"`
 			IPv6  lists `json:"feeds/ipv6"`
-			Names lists `json:"feeds/dnsbl"`
+			Names struct {
+				Values struct{ Enabled bool }
+			} `json:"policy/dnsbl"`
 		}
 	}
 	if json.Unmarshal(content, &f) != nil || f.Revision == 0 {
@@ -421,7 +475,7 @@ func ReadFile(content []byte) (FileState, error) {
 	}
 	f.ServesDNS = f.Projections.DNS.Values.PfbDNSEnabled
 	f.IPLists = len(f.Projections.IPv4.Values.Groups)+len(f.Projections.IPv6.Values.Groups) > 0
-	f.Lists = f.IPLists || len(f.Projections.Names.Values.Groups) > 0
+	f.Lists = f.IPLists || f.Projections.Names.Values.Enabled
 	return f.FileState, nil
 }
 
@@ -520,7 +574,7 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		e = Encrypted{}
 	}
 	dot := strconv.Itoa(DNSTLSPort)
-	ip := s.IPSettings
+	ip, names := s.IPSettings, s.DNSSettings
 	feeds, groups := map[string][]any{"ipv4": {}, "ipv6": {}, familyDNS: {}}, map[string][]any{"ipv4": {}, "ipv6": {}, familyDNS: {}}
 	for _, f := range s.feeds() {
 		feeds[f.Family] = append(feeds[f.Family], s.feed(f, value))
@@ -543,7 +597,7 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 			entries = append(entries, map[string]any{"kind": e.Kind, "ref": e.Ref, "enabled": e.Enabled, "action": e.Action.core()})
 		}
 		groups[familyDNS] = append(groups[familyDNS], map[string]any{"name": l.Name, "action": action, "entries": entries})
-		answers = append(answers, map[string]any{"name": l.Name, "blockResponse": "null", "logBlocks": false, "primary": false, "top1mFilter": false})
+		answers = append(answers, map[string]any{"name": l.Name, "blockResponse": cmp.Or(l.Response, names.Response), "logBlocks": false, "primary": false, "top1mFilter": l.Top1M})
 	}
 	sets := []any{}
 	for _, c := range s.Credentials {
@@ -577,6 +631,21 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	for i, h := range s.Hooks {
 		hooks = append(hooks, map[string]any{"id": strconv.Itoa(i), "when": h.when(), "script": h.Name, "timeout": h.Timeout, "enabled": h.Enabled, "credentialSets": []any{}})
 	}
+	// Names of the box's own network, and the reverse names of addresses, pass TLD Allow as on pfSense.
+	tlds := names.TLDs
+	if names.TLDAllow {
+		tlds = slices.Concat(tlds, []string{"arpa"})
+		if local := s.localDomain[strings.LastIndexByte(s.localDomain, '.')+1:]; local != "" {
+			tlds = append(tlds, local)
+		}
+		slices.Sort(tlds)
+		tlds = slices.Compact(tlds)
+	}
+	// Core blocks the servers of its own list whose line has one of these texts: a dot is in each.
+	doh := names.DoHServers
+	if len(doh) == 0 {
+		doh = []string{"."}
+	}
 	return map[string]map[string]any{
 		"feeds/ipv4":  {"feeds": feeds["ipv4"], "groups": groups["ipv4"]},
 		"feeds/ipv6":  {"feeds": feeds["ipv6"], "groups": groups["ipv6"]},
@@ -584,7 +653,7 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		"credentials": {"sets": sets},
 		"schedule":    schedule,
 		"ingest": {
-			"reservedFilter": ip.ReservedFilter, "cidrLimitV4": ip.CIDRLimitV4, "cidrLimitV6": ip.CIDRLimitV6, "dnsblIp": false, "dnsblParseMode": "ports",
+			"reservedFilter": ip.ReservedFilter, "cidrLimitV4": ip.CIDRLimitV4, "cidrLimitV6": ip.CIDRLimitV6, "dnsblIp": false, "dnsblParseMode": names.Parsing,
 			"feedHostFilter": ip.BlockPrivateHosts, "feedHostAllowlist": items("cidr", ip.AllowedHosts), "selfAddresses": []any{},
 			"proxyUrl": proxyURL, "proxyUser": proxyUser, "proxyPassword": proxyPassword, "proxyUnusable": false,
 			"scheduledWorkDisabled": false, "packageDisabled": false,
@@ -600,17 +669,22 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		},
 		"maintenance": {"enabled": true, "scheduledWorkDisabled": false, "metricsExport": false, "clearIpCounters": "never", "clearDnsblCounters": "never"},
 		// The locale names countries in Core's own texts, which Andaru does not show.
-		"extras": {"ipinfoToken": ipinfo, "maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en"},
+		"extras": {"ipinfoToken": ipinfo, "maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en", "top1mProvider": names.Top1MSource},
 		"hooks":  {"rows": hooks},
 		// Core's default is to log each answer, which writes far too much to the disk (#841).
-		"dns": {"pfbDnsEnabled": dns != DNSOff, "replyLogging": false, "noAaaa": false, "control": false},
+		"dns": {"pfbDnsEnabled": dns != DNSOff, "replyLogging": false, "control": false, "tldWildcard": names.Wildcard,
+			"pslIncludePrivate": names.SharedSuffixes, "pslAllowPrivate": names.AllowSharedSuffixes, "pslFeedPrivatePolicy": names.FeedsAtSharedSuffixes, "pslFeedIcannPolicy": names.FeedsAtPublicSuffixes,
+			"idnMode": idnModes[names.IDN], "idnBlockMalicious": names.IDNMalicious, "idnEscalateSuspicious": names.IDNSuspicious, "cnameValidation": names.CNAMEValidation, "regexCap": names.ShortRegex},
 		// It answers on the addresses in the platform document, and asks Unbound or the servers in that document, and
 		// no other: Core's default is to ask public servers while Unbound does not answer.
 		"pfbdns": {"mode": mode, "servers": "system", "transport": transport, "unboundFallback": false, "interfaces": "all", "vipOnly": false,
 			"dot": e.DoT, "doh": e.DoH, "doq": e.DoQ, "dotPort": dot, "dohPort": strconv.Itoa(cmp.Or(e.DoHPort, DoHListenPort)), "doqPort": dot,
 			"dotInterfaces": "all", "dohInterfaces": "all", "doqInterfaces": "all", "dnsName": e.Name, "ddr": false, "ztaMode": "off"},
-		// A blocked name has the address 0.0.0.0 or ::. No block is logged, as no answer is (#841).
-		"policy/dnsbl": {"enabled": s.blocksNames(), "blockResponse": "null", "logBlocks": false, "groups": answers},
+		// No block is logged, as no answer is (#841). Core has four lists of TLDs, which it reads as one.
+		"policy/dnsbl": {"enabled": s.blocksNames(), "blockResponse": names.Response, "logBlocks": false, "groups": answers,
+			"tldExclusions": items("domain", names.WildcardExclusions), "tldAllow": names.TLDAllow, "tldAllowGtld": items("tld", tlds),
+			"top1m": names.Top1M, "top1mCount": names.Top1MCount, "top1mInclusions": items("tld", names.Top1MTLDs),
+			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", doh)},
 		// The parts of Core that Andaru does not use yet.
 		"crowdsec": {"enabled": false},
 		"spoa":     {"enabled": false},

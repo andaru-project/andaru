@@ -174,8 +174,10 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.ConfigurationWrite, "/api/v1/config/pfblockerng/ipLists/order", http.MethodPut)
 	add(authz.ConfigurationWrite, "/api/v1/config/pfblockerng/dnsLists/order", http.MethodPut)
 	add(authz.ConfigurationWrite, "/api/v1/config/pfblockerng/hooks/order", http.MethodPut)
-	add(authz.ConfigurationRead, "/api/v1/config/pfblockerng/ipSettings", read...)
-	add(authz.ConfigurationWrite, "/api/v1/config/pfblockerng/ipSettings", http.MethodPut, http.MethodDelete)
+	for _, settings := range []string{"ipSettings", "dnsSettings"} {
+		add(authz.ConfigurationRead, "/api/v1/config/pfblockerng/"+settings, read...)
+		add(authz.ConfigurationWrite, "/api/v1/config/pfblockerng/"+settings, http.MethodPut, http.MethodDelete)
+	}
 	add(authz.StatusRead, "/api/v1/status/upnp", read...)
 	add(authz.StatusRead, "/api/v1/status/rule-counters", read...)
 	add(authz.ConfigurationApply, "/api/v1/upnp/mappings/clear", http.MethodPost)

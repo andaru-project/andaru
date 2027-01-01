@@ -114,8 +114,12 @@ func (r *renderer) pfblockerng() error {
 			r.find("error", "LISTS_REFUSED", p.Path, p.Message)
 		}
 	}
-	if i := slices.IndexFunc(s.DNSLists, func(l pfblockerng.DNSList) bool { return l.Enabled }); i >= 0 && r.pfbDNS() == pfblockerng.DNSOff {
-		r.find("warning", "DNS_LISTS_WITHOUT_DNS", fmt.Sprintf("/pfblockerng/dnsLists/%d", i), msg.New(listsNamesUnblocked))
+	if r.pfbDNS() == pfblockerng.DNSOff {
+		if i := slices.IndexFunc(s.DNSLists, func(l pfblockerng.DNSList) bool { return l.Enabled }); i >= 0 {
+			r.find("warning", "DNS_LISTS_WITHOUT_DNS", fmt.Sprintf("/pfblockerng/dnsLists/%d", i), msg.New(listsNamesUnblocked))
+		} else if s.DNSSettings.Blocks() {
+			r.find("warning", "DNS_LISTS_WITHOUT_DNS", "/pfblockerng/dnsSettings", msg.New(listsNamesUnblocked))
+		}
 	}
 	refs := s.Refs()
 	for _, path := range slices.Sorted(maps.Keys(refs)) {

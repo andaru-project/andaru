@@ -111,8 +111,8 @@ func TestDNSSettings(t *testing.T) {
 			if c.file.Revision != off.Revision {
 				t.Errorf("%s, %s: DNS changes the revision, which starts an Update of the lists", name, mode)
 			}
-			if want := map[string]any{"pfbDnsEnabled": true, "replyLogging": false, "noAaaa": false, "control": false}; !reflect.DeepEqual(c.file.Projections["dns"].Values, want) {
-				t.Errorf("%s, %s: dns %v", name, mode, c.file.Projections["dns"].Values)
+			if got := c.file.Projections["dns"].Values; got["pfbDnsEnabled"] != true || got["replyLogging"] != false || got["control"] != false {
+				t.Errorf("%s, %s: dns %v", name, mode, got)
 			}
 			if got := c.file.Projections["pfbdns"].Values; got["mode"] != c.mode || got["transport"] != c.transport || got["servers"] != "system" || got["unboundFallback"] != false {
 				t.Errorf("%s, %s: pfbdns %v", name, mode, got)
