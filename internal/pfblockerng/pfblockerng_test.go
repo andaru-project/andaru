@@ -1574,6 +1574,19 @@ func TestRealCoreHAProxy(t *testing.T) {
 	if _, spoa, bouncer := values(strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{"haproxy":true,`, 1)); spoa["enabled"] != true || bouncer["spoa"] != false {
 		t.Errorf("without CrowdSec: %v %v", spoa, bouncer)
 	}
+	// With no IP list on, only CrowdSec answers: Core would read the files that the last Update of a list left (its lists
+	// have no Update any more), and refuse the clients of a group that is off.
+	alone := `{"pfblockerng":{"ipSettings":{"place":"listsFirst","haproxy":true,` + crowdsec + `"updateAt":{"weekday":7,"hour":0,"minute":0}}}}`
+	if _, spoa, bouncer := values(alone); spoa["enabled"] != false || bouncer["spoa"] != true {
+		t.Errorf("CrowdSec alone: %v %v", spoa, bouncer)
+	}
+	if lone, err := Read(json.RawMessage(alone)); err != nil {
+		t.Fatal(err)
+	} else if content, _ := lone.File(map[string]secret.SecretValue{"ck": "bouncer-key"}, DNSOff); true {
+		if state, err := ReadFile([]byte(content)); err != nil || !state.HAProxy {
+			t.Errorf("CrowdSec alone: the file's state %+v %v", state, err)
+		}
+	}
 	s := read(t)
 	for _, field := range []string{"spoa.enabled", "crowdsec.spoa"} {
 		if got := s.path(field); got != "/pfblockerng/ipSettings/haproxy" {

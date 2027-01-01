@@ -548,7 +548,7 @@ func ReadFile(content []byte) (FileState, error) {
 				Values struct{ PfbDNSEnabled bool }
 			}
 			CrowdSec struct {
-				Values struct{ Enabled bool }
+				Values struct{ Enabled, SPOA bool }
 			}
 			SPOA struct {
 				Values struct{ Enabled bool }
@@ -565,7 +565,7 @@ func ReadFile(content []byte) (FileState, error) {
 	}
 	f.ServesDNS = f.Projections.DNS.Values.PfbDNSEnabled
 	f.CrowdSec = f.Projections.CrowdSec.Values.Enabled
-	f.HAProxy = f.Projections.SPOA.Values.Enabled // the one switch, which document gives the bouncer too
+	f.HAProxy = f.Projections.SPOA.Values.Enabled || f.CrowdSec && f.Projections.CrowdSec.Values.SPOA
 	f.IPLists = slices.ContainsFunc(slices.Concat(f.Projections.IPv4.Values.Groups, f.Projections.IPv6.Values.Groups), func(g group) bool { return g.Action != "Disabled" })
 	f.Lists = f.IPLists || f.Projections.Names.Values.Enabled
 	return f.FileState, nil
@@ -721,7 +721,7 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	if m := ip.MaxMind; m != nil {
 		account, licenseKey = m.Account, value(m.LicenseKey.Secret)
 	}
-	// spoa: the bouncer answers HAProxy too, by the switch that has the lists answer it (spoa.enabled), as on pfSense.
+	// spoa: the bouncer answers HAProxy too, by the switch that has the lists answer it, as on pfSense.
 	crowdsec := map[string]any{"enabled": false, "lapiUrl": "", "apiKey": "", "logLevel": "info", "spoa": false}
 	if c := ip.CrowdSec; c != nil && c.Enabled {
 		crowdsec["enabled"], crowdsec["lapiUrl"], crowdsec["apiKey"], crowdsec["spoa"] = true, c.URL, value(c.Key.Secret), ip.HAProxy
@@ -780,8 +780,9 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", dohLines(names.DoHServers))},
 		"policy/clients": s.clients(),
 		"crowdsec":       crowdsec,
-		// Core answers HAProxy from every Deny list.
-		"spoa": {"enabled": ip.HAProxy},
+		// Core answers HAProxy from every Deny list that it finds, so only while an IP list is on: the lists that the last
+		// Update left stay when the last one is turned off, as nothing updates them then. The bouncer answers by its own field.
+		"spoa": {"enabled": ip.HAProxy && slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled })},
 	}
 }
 

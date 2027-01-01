@@ -1001,7 +1001,7 @@ it('says an add-on asks pfBlockerNG about clients, and why, before installing it
 
   const note = await screen.findByRole('note');
   expect(within(note).getByText('Asks pfBlockerNG about clients')).toBeInTheDocument();
-  expect(within(note).getByText('pfBlockerNG answers whether an address is in a Deny group or banned by CrowdSec. The add-on cannot read or change anything else of pfBlockerNG.')).toBeInTheDocument();
+  expect(within(note).getByText('pfBlockerNG answers whether an address is in a Deny group or banned by CrowdSec, and names the group and the feed. The add-on cannot read or change anything else of pfBlockerNG.')).toBeInTheDocument();
   expect(within(note).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Refuse clients that pfBlockerNG blocks.']);
   expect(screen.queryByText('Reads every log on this firewall')).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Install' }));

@@ -1060,7 +1060,7 @@ describe('PfbIPScreen', () => {
   });
 
   it('saves the reputation on its tab, and keeps the settings it does not show', async () => {
-    const saved = { ...base, place: 'ownFirst', reservedFilter: false, killStates: true };
+    const saved = { ...base, place: 'ownFirst', reservedFilter: false, killStates: true, haproxy: true };
     let body: Record<string, unknown> = {};
     routes({
       '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
