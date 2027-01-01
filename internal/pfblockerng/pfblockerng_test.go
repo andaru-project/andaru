@@ -1527,7 +1527,7 @@ func TestCrowdSec(t *testing.T) {
 
 // The switch that lets HAProxy ask turns on Core's answers from the lists and, while CrowdSec is on, from CrowdSec: one
 // switch for both, as pfBlockerNG has on pfSense. Core follows it at once, so it is no reason for an Update.
-func TestHAProxy(t *testing.T) {
+func TestRealCoreHAProxy(t *testing.T) {
 	values := func(declared string) (uint64, map[string]any, map[string]any) {
 		t.Helper()
 		s, err := Read(json.RawMessage(declared))

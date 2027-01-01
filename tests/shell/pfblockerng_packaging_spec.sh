@@ -98,7 +98,7 @@ Describe 'pfBlockerNG packaging'
       # Core takes the folder only as its own and with no bit beyond 0750, and gives the socket to a group that it is in.
       grep -cxF -- '    --spoa-socket /run/pfblockerng-spoa/spoa.sock --spoa-socket-group pfb-spoa \' "$core" &&
         grep -cx 'SupplementaryGroups=pfb-api pfb-spoa' "$core" &&
-        grep -cx 'ReadWritePaths=/run/pfblockerng-spoa' "$core" &&
+        grep -cx 'ReadWritePaths=-/run/pfblockerng-spoa' "$core" &&
         grep -cx 'g pfb-spoa -' "$root/packaging/sysusers.d/andaru.conf" &&
         grep -cx 'd /run/pfblockerng-spoa 0750 pfb-core pfb-spoa -' "$root/packaging/tmpfiles.d/andaru.conf" &&
         grep -cF '(filecon "/run/pfblockerng-spoa(/.*)?" any (system_u object_r container_file_t ((s0) (s0))))' \

@@ -6558,7 +6558,7 @@
   "pfb.geoip.when": "The next Update after you apply a change downloads the data. After that, it is checked once a day. The data you have stays in use until a download succeeds.",
   "pfb.geoip.where": "To block or allow countries, choose them in an IPv4 or IPv6 group.",
   "pfb.haproxy.addon": "Also turn on “Ask pfBlockerNG about each client” for each frontend that should ask, in the settings of the HAProxy add-on.",
-  "pfb.haproxy.denyOnly": "The answer looks only at the addresses of the groups: HAProxy also refuses a client in a Deny group that is limited to other ports or to one direction, and a client in an Alias group whose aggregated alias is Deny. A Permit group or a temporary unlock does not change the answer.",
+  "pfb.haproxy.denyOnly": "HAProxy refuses every client that is in a Deny group, even if the group is limited to some traffic or a Permit group has the address too.",
   "pfb.haproxy.failOpen": "While pfBlockerNG does not answer, HAProxy lets requests pass.",
   "pfb.haproxy.intro": "The HAProxy add-on can ask pfBlockerNG about each client and refuse one that pfBlockerNG blocks: a client in a Deny group, or one that CrowdSec bans.",
   "pfb.haproxy.on": "Let HAProxy ask pfBlockerNG",

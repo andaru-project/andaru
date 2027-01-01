@@ -42,7 +42,8 @@ ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
 # Core makes the socket in it, and opens it to the socket's group itself.
 RuntimeDirectory=pfblockerng-core
 RuntimeDirectoryMode=0700
-ReadWritePaths=/run/pfblockerng-spoa
+# Core runs without the folder too, and then does not listen for HAProxy.
+ReadWritePaths=-/run/pfblockerng-spoa
 StateDirectory=andaru/pfblockerng/core
 StateDirectoryMode=0700
 UMask=0077
