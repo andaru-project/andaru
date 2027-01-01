@@ -102,5 +102,5 @@ export const maxCheckedText = 256 * 1024;
 export interface PfbWrongLine { line: number; reason: EngineMessage | null }
 
 // checkText are the lines of a Custom List that a save would refuse, when the saved groups given hold it.
-export const checkText = async (api: ApiClient, body: { id: string; family: PfbFeed['family']; content?: PfbContent; text: string; lists: string[] }) =>
-  (await api.request<{ lines?: PfbWrongLine[] }>('/api/v1/pfblockerng/text-check', { method: 'POST', body: JSON.stringify(body) }, true)).lines ?? [];
+export const checkText = async (api: ApiClient, body: { id: string; family: PfbFeed['family']; content?: PfbContent; text: string; lists: string[] }, signal?: AbortSignal) =>
+  (await api.request<{ lines?: PfbWrongLine[] }>('/api/v1/pfblockerng/text-check', { method: 'POST', body: JSON.stringify(body), signal }, true)).lines ?? [];

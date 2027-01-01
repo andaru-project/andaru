@@ -356,10 +356,10 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // maxCheckedText bounds the text of a Custom List that is checked while it is typed, some 10,000 lines as on pfSense, and
-// maxTextRequest the request that holds it, in which an escape can take six bytes.
+// maxTextRequest the request that holds it, with its escapes.
 const (
 	maxCheckedText = 256 << 10
-	maxTextRequest = 6*maxCheckedText + 64<<10
+	maxTextRequest = 1 << 20
 )
 
 // checkText answers which lines of a Custom List its save would refuse, and why. It saves nothing.
@@ -372,13 +372,16 @@ func (a *pfbAPI) checkText(w http.ResponseWriter, r *http.Request) {
 		ID      string   `json:"id"`
 		Family  string   `json:"family"`
 		Content string   `json:"content"`
-		Text    string   `json:"text"`
+		Text    *string  `json:"text"`
 		Lists   []string `json:"lists"`
 	}
 	raw, err := readRequestBody(w, r, maxTextRequest)
-	valid := err == nil && strictJSON(raw, &asked, "id", "family", "content", "text", "lists") && asked.ID != "" && len(asked.Text) <= maxCheckedText
-	feed, known := pfblockerng.CustomSource(asked.ID, asked.Family, asked.Content, asked.Text)
-	if !valid || !known {
+	valid := err == nil && strictJSON(raw, &asked, "id", "family", "content", "text", "lists") && asked.ID != "" && asked.Text != nil && len(*asked.Text) <= maxCheckedText
+	var feed pfblockerng.Feed
+	if valid {
+		feed, valid = pfblockerng.CustomSource(asked.ID, asked.Family, asked.Content, *asked.Text)
+	}
+	if !valid {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(pfbTextInvalid))
 		return
 	}
@@ -389,7 +392,7 @@ func (a *pfbAPI) checkText(w http.ResponseWriter, r *http.Request) {
 	}
 	lines, err := a.lines(r.Context(), saved, feed, asked.Lists)
 	if err != nil {
-		if r.Context().Err() == nil { // not one that went on typing
+		if r.Context().Err() == nil { // the page drops a check when the text changes
 			slog.WarnContext(r.Context(), "check of a pfBlockerNG Custom List", "error", err)
 		}
 		writeMessage(w, r, http.StatusServiceUnavailable, "PFBLOCKERNG_UNAVAILABLE", msg.New(pfbUnavailable))

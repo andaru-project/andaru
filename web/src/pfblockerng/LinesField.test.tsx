@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../api';
@@ -8,14 +8,14 @@ import { LinesField } from './LinesField';
 
 // What the engine says of each text.
 const answers = vi.fn();
-const api = { request: async (path: string, init: RequestInit) => answers(path, JSON.parse(String(init.body))) } as unknown as ApiClient;
+const api = { request: async (path: string, init: RequestInit) => answers(path, JSON.parse(String(init.body)), init.signal) } as unknown as ApiClient;
 const refused = (...lines: number[]) => ({ lines: lines.map((line) => ({ line, reason: { key: 'no.such.key', message: `Line ${line} is wrong.` } })) });
 
-function Field({ start = '', lists = ['l1'] }: { start?: string; lists?: string[] }) {
+function Field({ start = '', lists = ['l1'], ...more }: { start?: string; lists?: string[]; error?: string; disabled?: boolean }) {
   const [value, setValue] = useState(start);
   return (
     <MantineProvider>
-      <LinesField api={api} label="Content" description="One on each line." example="example.com" value={value} onChange={setValue} feed={{ id: 'f1', family: 'dns', content: 'domains' }} lists={lists} />
+      <LinesField api={api} label="Content" description="One on each line." example="example.com" value={value} onChange={setValue} feed={{ id: 'f1', family: 'dns', content: 'domains' }} lists={lists} {...more} />
       <output>{value}</output>
     </MantineProvider>
   );
@@ -33,7 +33,7 @@ describe('the text of a Custom List', () => {
     expect(screen.getByRole('status')).toHaveTextContent('a.example no such');
     expect(await screen.findByText('Line 2 is wrong.')).toBeInTheDocument();
     expect(marks().join('')).toBe('no such');
-    expect(answers).toHaveBeenLastCalledWith('/api/v1/pfblockerng/text-check', { id: 'f1', family: 'dns', content: 'domains', text: 'a.example\nno such', lists: ['l1'] });
+    expect(answers).toHaveBeenLastCalledWith('/api/v1/pfblockerng/text-check', { id: 'f1', family: 'dns', content: 'domains', text: 'a.example\nno such', lists: ['l1'] }, expect.anything());
     enterText(view, 'a.example');
     await waitFor(() => expect(screen.queryByText('Line 2 is wrong.')).toBeNull());
     expect(marks()).toEqual([]);
@@ -48,22 +48,75 @@ describe('the text of a Custom List', () => {
     expect(await screen.findByText('Line 1 is wrong.')).toBeInTheDocument();
   });
 
-  it('marks nothing without an answer, nor a line that the text does not have', async () => {
-    answers.mockRejectedValueOnce(new Error('no answer')).mockReturnValue(refused(7));
+  // The clock is moved past the pause after which a text is checked.
+  const pause = () => act(() => vi.advanceTimersByTimeAsync(10_000));
+
+  it('marks nothing without an answer', async () => {
+    vi.useFakeTimers();
+    answers.mockReturnValueOnce(refused(1)).mockRejectedValue(new Error('no answer'));
     const { container } = render(<Field start="no such" />);
     const view = await lineEditorIn(container);
-    await waitFor(() => expect(answers).toHaveBeenCalledTimes(1));
+    await pause();
+    expect(marks()).toEqual(['no such']);
     enterText(view, 'no such either');
-    expect(await screen.findByText('Line 7 is wrong.')).toBeInTheDocument();
+    await pause();
+    expect(answers).toHaveBeenCalledTimes(2);
     expect(marks()).toEqual([]);
+    expect(container.querySelector('.error-text')).toBeNull();
+  });
+
+  it('takes no answer about a text that is not there any more, nor about other groups', async () => {
+    vi.useFakeTimers();
+    const waiting: Array<(answer: object) => void> = [];
+    answers.mockImplementation(() => new Promise((resolve) => { waiting.push(resolve); }));
+    const { container, rerender } = render(<Field start="no such" />);
+    const view = await lineEditorIn(container);
+    await pause();
+    enterText(view, '');
+    expect(answers.mock.calls[0]![2].aborted).toBe(true);
+    await act(async () => waiting[0]!(refused(1)));
+    expect(screen.queryByText('Line 1 is wrong.')).toBeNull();
+
+    enterText(view, '0.0.0.0/1');
+    await pause();
+    rerender(<Field lists={[]} />);
+    await pause();
+    expect(waiting).toHaveLength(3);
+    await act(async () => waiting[2]!(refused()));
+    await act(async () => waiting[1]!(refused(1)));
+    expect(marks()).toEqual([]);
+    expect(screen.queryByText('Line 1 is wrong.')).toBeNull();
   });
 
   it('leaves a very long text to the save', async () => {
+    vi.useFakeTimers();
     const { container } = render(<Field start={'ü'.repeat(128 * 1024 + 1)} />);
     const view = await lineEditorIn(container);
-    enterText(view, 'ü');
-    await waitFor(() => expect(answers).toHaveBeenCalledTimes(1));
-    expect(answers.mock.calls[0]![1].text).toBe('ü');
+    await pause();
+    expect(answers).not.toHaveBeenCalled();
+    enterText(view, 'ü'.repeat(128 * 1024));
+    await pause();
+    expect(answers).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what a save said, but not what the lines say already', async () => {
+    answers.mockReturnValue(refused(1, 2));
+    const { container, rerender } = render(<Field start={'x\nx'} error="Line 1 is wrong. Line 2 is wrong." />);
+    await lineEditorIn(container);
+    await screen.findByText('Line 2 is wrong.');
+    expect(screen.queryByText('Line 1 is wrong. Line 2 is wrong.')).toBeNull();
+    rerender(<Field error="The text is too long." />);
+    expect(screen.getByText('The text is too long.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription(/The text is too long\./);
+  });
+
+  it('takes no text while a save runs', async () => {
+    const { container, rerender } = render(<Field start="a.example" />);
+    await lineEditorIn(container);
+    rerender(<Field disabled />);
+    expect(container.querySelector('.cm-content')).toHaveAttribute('contenteditable', 'false');
+    rerender(<Field />);
+    expect(container.querySelector('.cm-content')).toHaveAttribute('contenteditable', 'true');
   });
 
   it('says five messages, and that there are more', async () => {

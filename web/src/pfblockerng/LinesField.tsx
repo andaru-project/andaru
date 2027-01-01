@@ -21,11 +21,13 @@ interface LinesFieldProps {
   feed: { id: string; family: PfbFeed['family']; content?: PfbContent };
   lists: string[];
   readOnly?: boolean;
+  // While a save runs.
+  disabled?: boolean;
 }
 
 // LinesField is the text of a Custom List, whose wrong lines are marked while one types, with the messages of a save. Until
 // the editor is loaded, and where it cannot be, it is a plain text field, which the save checks as well.
-export function LinesField({ api, label, description, example, error, value, onChange, feed, lists, readOnly = false }: LinesFieldProps) {
+export function LinesField({ api, label, description, example, error, value, onChange, feed, lists, readOnly = false, disabled = false }: LinesFieldProps) {
   const [module, setModule] = useState<typeof import('./lineEditor') | 'loading' | 'failed'>('loading');
   const [wrong, setWrong] = useState<WrongLine[]>([]);
   const id = useId();
@@ -45,23 +47,29 @@ export function LinesField({ api, label, description, example, error, value, onC
   const ready = typeof module === 'object' && !readOnly;
   useEffect(() => {
     if (!ready || !parent.current) return;
-    let asked = 0;
+    let asked = new AbortController();
     const made = module.createLineEditor({
       parent: parent.current, text: latest.current.value, content: feed.content, placeholder: latest.current.example,
-      attributes: () => ({ 'aria-labelledby': `${id}-label`, 'aria-describedby': `${id}-help ${id}-wrong`, 'aria-required': 'true', spellcheck: 'false', autocapitalize: 'off', ...(latest.current.invalid ? { 'aria-invalid': 'true' } : {}) }),
-      onChange: (text) => latest.current.onChange(text),
+      attributes: () => ({ 'aria-labelledby': `${id}-label`, 'aria-describedby': `${id}-help ${id}-error ${id}-wrong`, 'aria-required': 'true', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off', ...(latest.current.invalid ? { 'aria-invalid': 'true' } : {}) }),
+      onChange: (text) => {
+        asked.abort();
+        latest.current.onChange(text);
+      },
       check: async (text) => {
-        const mine = ++asked;
+        asked.abort();
+        const mine = asked = new AbortController();
         // A check that gives no answer marks nothing: the save checks the text again.
-        const found = text === '' || new Blob([text]).size > maxCheckedText ? [] : await checkText(api, { ...latest.current.feed, text, lists: latest.current.lists }).catch(() => []);
+        const found = text === '' || new Blob([text]).size > maxCheckedText ? [] : await checkText(api, { ...latest.current.feed, text, lists: latest.current.lists }, mine.signal).catch(() => []);
+        if (mine.signal.aborted) return undefined;
         const lines = found.flatMap((l) => (l?.reason ? [{ line: l.line, message: engineText(l.reason) }] : []));
-        if (mine === asked) setWrong(lines);
+        setWrong(lines);
         return lines;
       },
     });
     editor.current = made;
     return () => {
-      asked++;
+      asked.abort();
+      setWrong([]);
       editor.current = null;
       made.destroy();
     };
@@ -70,6 +78,9 @@ export function LinesField({ api, label, description, example, error, value, onC
   const grouped = lists.join();
   useEffect(() => { editor.current?.check(); }, [grouped]);
   useEffect(() => { editor.current?.refresh(); }, [error]);
+  useEffect(() => { editor.current?.disable(disabled); }, [disabled]);
+  // What a save said is not said twice.
+  const said = typeof error === 'string' && wrong.length > 0 && wrong.reduce((rest, { message }) => rest.replace(message, ''), error).trim() === '';
 
   if (!ready) {
     return (
@@ -78,7 +89,7 @@ export function LinesField({ api, label, description, example, error, value, onC
     );
   }
   return (
-    <Input.Wrapper label={label} description={description} required error={error && wrong.length > 0 ? true : error} labelElement="div" labelProps={{ id: `${id}-label`, onClick: () => editor.current?.view.focus() }} descriptionProps={{ id: `${id}-help` }}>
+    <Input.Wrapper label={label} description={description} required error={said ? true : error} labelElement="div" labelProps={{ id: `${id}-label`, onClick: () => editor.current?.view.focus() }} descriptionProps={{ id: `${id}-help` }} errorProps={{ id: `${id}-error` }}>
       <div ref={parent} className="line-editor" data-error={Boolean(error) || undefined} />
       <div id={`${id}-wrong`} aria-live="polite">
         {wrong.length > 0 && (

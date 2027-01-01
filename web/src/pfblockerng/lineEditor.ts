@@ -1,7 +1,7 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { StreamLanguage, syntaxHighlighting, type StringStream } from '@codemirror/language';
-import { linter, lintGutter, lintKeymap } from '@codemirror/lint';
-import { EditorState, StateEffect } from '@codemirror/state';
+import { linter, lintGutter, nextDiagnostic, type Diagnostic } from '@codemirror/lint';
+import { Compartment, EditorState, StateEffect } from '@codemirror/state';
 import { drawSelection, EditorView, keymap, lineNumbers, placeholder } from '@codemirror/view';
 import { tagHighlighter, tags } from '@lezer/highlight';
 import { getNonce } from 'get-nonce';
@@ -74,36 +74,47 @@ interface LineEditorOptions {
   // The attributes of the element that takes the text.
   attributes(): Record<string, string>;
   onChange(text: string): void;
-  check(text: string): Promise<WrongLine[]>;
+  // check are the wrong lines, or nothing when another check has taken its place.
+  check(text: string): Promise<WrongLine[] | undefined>;
 }
 
 export interface LineEditor {
   view: EditorView;
   // check has the same text checked again, after a change of what else the check depends on.
   check(): void;
+  // disable takes the text as it is, while a save runs.
+  disable(disabled: boolean): void;
   // refresh takes over the attributes as they are now.
   refresh(): void;
   destroy(): void;
 }
 
 export function createLineEditor({ parent, text, content, placeholder: example, attributes, onChange, check }: LineEditorOptions): LineEditor {
+  const editable = new Compartment();
+  let marked: Diagnostic[] = [];
   const view = new EditorView({
     parent,
     state: EditorState.create({
       doc: text,
       extensions: [
         EditorView.cspNonce.of(getNonce() ?? ''),
-        history(), drawSelection(), lineNumbers(), placeholder(example), keymap.of([...defaultKeymap, ...historyKeymap, ...lintKeymap]),
+        history(), drawSelection(), lineNumbers(), placeholder(example), keymap.of([...defaultKeymap, ...historyKeymap, { key: 'F8', run: nextDiagnostic }]), editable.of(EditorView.editable.of(true)),
         languageOf(content), syntaxHighlighting(partClasses),
         EditorView.contentAttributes.of(attributes),
         EditorView.updateListener.of((update) => { if (update.docChanged) onChange(update.state.doc.toString()); }),
         lintGutter(),
-        linter(async ({ state: { doc } }) => (await check(doc.toString())).filter(({ line }) => line >= 1 && line <= doc.lines).map(({ line, message }) => {
-          const { from, to } = doc.line(line);
-          return { from, to, severity: 'error' as const, message };
-        }), { delay: checkDelay, needsRefresh: (update) => update.transactions.some((tr) => tr.effects.some((e) => e.is(checkAgain))) }),
+        linter(async ({ state: { doc } }) => {
+          const found = await check(doc.toString());
+          if (found) {
+            marked = found.filter(({ line }) => line >= 1 && line <= doc.lines).map(({ line, message }) => {
+              const { from, to } = doc.line(line);
+              return { from, to, severity: 'error', message };
+            });
+          }
+          return marked;
+        }, { delay: checkDelay, needsRefresh: (update) => update.transactions.some((tr) => tr.effects.some((e) => e.is(checkAgain))) }),
       ],
     }),
   });
-  return { view, check: () => view.dispatch({ effects: checkAgain.of(null) }), refresh: () => view.dispatch({}), destroy: () => view.destroy() };
+  return { view, check: () => view.dispatch({ effects: checkAgain.of(null) }), disable: (disabled) => view.dispatch({ effects: editable.reconfigure(EditorView.editable.of(!disabled)) }), refresh: () => view.dispatch({}), destroy: () => view.destroy() };
 }

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -614,10 +615,11 @@ func TestRealCoreLines(t *testing.T) {
 		lists                 []string
 		want                  map[int]msg.Key
 	}{
-		"addresses":              {"ipv4", "", "# mine\n192.0.2.1\n\nno such\n192.0.2.0/24 # net\n2001:db8::1\nhost.example", []string{"ipl_deny"}, map[int]msg.Key{4: typedLine, 6: typedOtherFamily}},
-		"a wide network":         {"ipv4", "", "0.0.0.0/1", []string{"ipl_deny"}, map[int]msg.Key{}},
-		"a wide network, exempt": {"ipv4", "", "0.0.0.0/1", []string{"ipl_exempt"}, map[int]msg.Key{1: typedExemptSize}},
-		"in no list":             {"ipv6", "", "2001:db8::/32\nno such", nil, map[int]msg.Key{2: typedLine}},
+		"addresses":                {"ipv4", "", "# mine\n192.0.2.1\n\nno such\n192.0.2.0/24 # net\n2001:db8::1\nhost.example", []string{"ipl_deny"}, map[int]msg.Key{4: typedLine, 6: typedOtherFamily}},
+		"a wide network":           {"ipv4", "", "0.0.0.0/1", []string{"ipl_deny"}, map[int]msg.Key{}},
+		"a wide network, exempt":   {"ipv4", "", "0.0.0.0/1", []string{"ipl_exempt"}, map[int]msg.Key{1: typedExemptSize}},
+		"in no list":               {"ipv6", "", "2001:db8::/32\nno such", nil, map[int]msg.Key{2: typedLine}},
+		"a list of another family": {"ipv6", "", "::/1", []string{"ipl_exempt"}, map[int]msg.Key{}},
 		"a mixed list of names": {"dns", "domains", "example.com\n.example.net\n||ads.example^\n@@||ok.example^$important\n/^ads[0-9]+\\./\n# note\nno such name", []string{"dnl_deny"},
 			map[int]msg.Key{7: typedDNSLine}},
 		"a rule where No AAAA stands": {"dns", "domains", "example.com\n||*.ads.example^", []string{"dnl_mixed"}, map[int]msg.Key{2: typedNoAAAALine}},
@@ -639,5 +641,31 @@ func TestRealCoreLines(t *testing.T) {
 				t.Errorf("%v %v, not %v", got, err, c.want)
 			}
 		})
+	}
+}
+
+// A text in force that did not change is no longer refused, as in a save: an older Core took it.
+func TestRealCoreLinesInForce(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	const id, text = "00000000-0000-4000-8000-000000000011", "example.com\nno such name"
+	s, err := Read(json.RawMessage(`{"pfblockerng":{"dnsFeeds":[{"id":"` + id + `","name":"Mine","kind":"custom","content":"domains","text":` + strconv.Quote(text) + `}],
+		"dnsLists":[{"id":"dnl_1","name":"Names","enabled":true,"entries":[{"kind":"feed","ref":"` + id + `","enabled":true,"action":"deny"}]}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "settings.json")
+	content, _ := s.File(nil, DNSOff)
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]int{text: 0, text + " more": 1} {
+		feed, _ := CustomSource(id, "dns", "domains", in)
+		lines, err := Checker{Program: program, File: file}.Lines(t.Context(), json.RawMessage("{}"), feed, nil)
+		if err != nil || len(lines) != want {
+			t.Errorf("%q: %+v %v", in, lines, err)
+		}
 	}
 }

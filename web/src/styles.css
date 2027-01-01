@@ -1101,6 +1101,7 @@ main h2:focus-visible {
   --line-mark: #7a3e9d;
   --line-options: #a35a00;
   --line-regex: #1a56b0;
+  --line-selection: #cfe2ef;
   max-height: 30rem;
   min-height: 9rem;
   margin-top: 0.3125rem;
@@ -1115,6 +1116,7 @@ main h2:focus-visible {
   --line-mark: #d0a5ec;
   --line-options: #ffc078;
   --line-regex: #8ab8ff;
+  --line-selection: #264f66;
 }
 
 .line-editor .cm-editor.cm-focused.cm-focused {
@@ -1145,8 +1147,15 @@ main h2:focus-visible {
   border-left-color: var(--mantine-color-text);
 }
 
-.line-editor .cm-tooltip.cm-tooltip,
-.line-editor .cm-panels.cm-panels {
+.line-editor .cm-selectionLayer .cm-selectionBackground.cm-selectionBackground.cm-selectionBackground {
+  background: var(--line-selection);
+}
+
+.line-editor .cm-lintRange-active.cm-lintRange-active {
+  background-color: transparent;
+}
+
+.line-editor .cm-tooltip.cm-tooltip {
   max-width: min(30rem, 90vw);
   border-color: var(--mantine-color-default-border);
   background: var(--mantine-color-body);

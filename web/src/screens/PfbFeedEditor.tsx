@@ -199,7 +199,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
                 <>
                   <LinesField api={api} label={t('pfb.feed.text')} description={dns ? t(`pfb.dns.feed.content.${draft.content}.help`) : t('pfb.feed.textHelp', { family: familyName[draft.family] })} readOnly={readOnly}
                     example={dns ? examples[draft.content] : draft.family === 'ipv4' ? examples.textIPv4 : examples.textIPv6} value={draft.text} error={err('text')} onChange={(text) => change({ text })}
-                    feed={{ id: draft.id, family: draft.family, ...(dns ? { content: draft.content } : {}) }} lists={fromList ? [...holding(draft.id), ...(fromList.id ? [fromList.id] : [])] : chosen} />
+                    feed={{ id: draft.id, family: draft.family, ...(dns ? { content: draft.content } : {}) }} lists={fromList ? holding(draft.id) : chosen} disabled={busy} />
                   {dns && contentNotes(draft.content).length > 0 && (
                     <Text component="details" size="sm" c="dimmed">
                       <summary>{t('pfb.dns.feed.content.more')}</summary>

@@ -524,18 +524,17 @@ func TestPfbTextCheck(t *testing.T) {
 		a.ServeHTTP(w, withActor(httptest.NewRequest(method, pfbTextCheckPath, strings.NewReader(body)), authz.ConfigurationWrite))
 		return w
 	}
-	if w := call(http.MethodPost, `{"id":"f1","family":"dns","content":"domains","text":"a.example\nno such","lists":["l1"]}`); w.Code != 200 || !strings.HasPrefix(w.Body.String(), `{"lines":[{"line":2,"reason":{"key":"pfblockerng.checkFailed"`) {
+	if w := call(http.MethodPost, `{"id":"f1","family":"dns","content":"domains","text":"a.example\nno such","lists":["l1"]}`); w.Code != 200 || !strings.HasPrefix(w.Body.String(), `{"lines":[{"line":2,"reason":{`) || !strings.Contains(w.Body.String(), `"key":"pfblockerng.checkFailed"`) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	if got.ID != "f1" || got.Content != "domains" || got.Text != "a.example\nno such" || !slices.Equal(lists, []string{"l1"}) {
 		t.Errorf("%+v %v", got, lists)
 	}
-	// Each escape takes six bytes of the request, and none of the limit.
-	if w := call(http.MethodPost, `{"id":"f1","family":"ipv4","text":"`+strings.Repeat(`\u0061`, maxCheckedText)+`"}`); w.Code != 200 {
+	if w := call(http.MethodPost, `{"id":"f1","family":"ipv4","text":"`+strings.Repeat(`\n`, maxCheckedText)+`"}`); w.Code != 200 {
 		t.Errorf("the longest text: %d %s", w.Code, w.Body)
 	}
 	for name, body := range map[string]string{
-		"no body": "", "no ID": `{"family":"ipv4","text":""}`, "another field": `{"id":"f1","family":"ipv4","text":"","name":"x"}`, "another family": `{"id":"f1","family":"dnsbl","content":"domains","text":""}`,
+		"no body": "", "no text": `{"id":"f1","family":"ipv4"}`, "no ID": `{"family":"ipv4","text":""}`, "another field": `{"id":"f1","family":"ipv4","text":"","name":"x"}`, "another family": `{"id":"f1","family":"dnsbl","content":"domains","text":""}`,
 		"addresses with a content": `{"id":"f1","family":"ipv4","content":"tlds","text":""}`, "names without one": `{"id":"f1","family":"dns","text":""}`,
 		"a longer text": `{"id":"f1","family":"ipv4","text":"` + strings.Repeat("a", maxCheckedText+1) + `"}`,
 	} {
