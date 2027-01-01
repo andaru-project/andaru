@@ -117,6 +117,63 @@ type logEntry struct {
 	Message    string `json:"message"`
 	// Firewall is what an entry of the firewall log says in fields; nil for one without them.
 	Firewall *firewallEntry `json:"firewall,omitempty"`
+	// DNS is what pfB-DNS did with a query; nil for an entry of another program.
+	DNS *dnsEntry `json:"dns,omitempty"`
+}
+
+// dnsEntry is a query that pfB-DNS answered or blocked, as Core's journal has it (eventlog.DNSJournal).
+type dnsEntry struct {
+	// Action is answer, fail when no server gave an answer, block, alert for a lookalike name that is only reported, or allow for
+	// an answer to a name that a group would block.
+	Action string `json:"action"`
+	Name   string `json:"name,omitempty"`
+	Type   string `json:"type,omitempty"`
+	Client string `json:"client,omitempty"`
+	Answer string `json:"answer,omitempty"`
+	// Group is the name that the group had then, or Core's word for a setting that blocked, such as TLD_Allow. Feed and Entry
+	// are what of the group had the name.
+	Group string `json:"group,omitempty"`
+	Feed  string `json:"feed,omitempty"`
+	Entry string `json:"entry,omitempty"`
+	// AllowedBy is the rule that allowed a name.
+	AllowedBy string `json:"allowedBy,omitempty"`
+	// Policy is the ID of the policy that decided, and PolicyName the name it has now.
+	Policy     string `json:"policy,omitempty"`
+	PolicyName string `json:"policyName,omitempty"`
+}
+
+// dnsFields are the journal's fields of a dnsEntry, for journalctl's --output-fields.
+const dnsFields = ",PFB_KIND,PFB_ACTION,PFB_REPLY_FROM,PFB_QNAME,PFB_QTYPE,PFB_CLIENT,PFB_ANSWER,PFB_GROUP,PFB_FEED,PFB_EVALUATED,PFB_POLICY,PFB_POLICY_RULE"
+
+// dnsRefusals are Core's names of the codes that a server answers with when it does not resolve a name.
+var dnsRefusals = []string{"FormErr", "ServFail", "NotImp", "Refused"}
+
+// dnsOf is an entry's query, read with raw; nil if it is about none. Who asks chooses the name, so its fields are scrubbed
+// of the secret store's values as an entry's text is.
+func dnsOf(raw func(string) string) *dnsEntry {
+	known := redact.Known()
+	field := func(name string) string { return redact.Text(raw(name), known) }
+	e := &dnsEntry{Action: field("PFB_ACTION"), Name: field("PFB_QNAME"), Type: field("PFB_QTYPE"), Client: field("PFB_CLIENT"), Answer: field("PFB_ANSWER"),
+		Group: strings.TrimPrefix(field("PFB_GROUP"), "DNSBL_"), Feed: field("PFB_FEED"), Entry: field("PFB_EVALUATED"), Policy: field("PFB_POLICY")}
+	switch field("PFB_KIND") {
+	case "dnsbl":
+		return e
+	case "dns_reply":
+	default:
+		return nil
+	}
+	if e.Group != "" {
+		e.AllowedBy = field("PFB_POLICY_RULE")
+	}
+	switch {
+	case field("PFB_REPLY_FROM") == "servfail" || slices.Contains(dnsRefusals, e.Answer):
+		e.Action = "fail"
+	case e.Group != "":
+		e.Action = "allow"
+	default:
+		e.Action = "answer"
+	}
+	return e
 }
 
 // firewallEntry is a packet as the firewall log's reader (internal/firewalllog/entry.go) or pfBlockerNG's Core saw it, as
@@ -267,7 +324,8 @@ func parseJournalJSON(r io.Reader, limit int) ([]logEntry, string, error) {
 		if firewall.Protocol == "ICMPV6" { // Core writes all names in capitals
 			firewall.Protocol = "ICMPv6"
 		}
-		if *firewall == (firewallEntry{}) {
+		dns := dnsOf(field)
+		if dns != nil || *firewall == (firewallEntry{}) {
 			firewall = nil
 		}
 		entries = append(entries, logEntry{
@@ -276,6 +334,7 @@ func parseJournalJSON(r io.Reader, limit int) ([]logEntry, string, error) {
 			Identifier: identifier,
 			Message:    redact.Text(field("MESSAGE"), redact.Known()),
 			Firewall:   firewall,
+			DNS:        dns,
 		})
 		cursor = field("__CURSOR")
 	}
@@ -309,7 +368,7 @@ func journalText(raw json.RawMessage) string {
 
 // serveLogs answers GET /api/v1/logs: one source's entries, newest first, between since and until, a page of limit
 // at a time; cursor continues from a page's last entry towards older ones. ruleNames gives a firewall entry its rule's
-// name.
+// name and a DNS entry its policy's.
 func serveLogs(w http.ResponseWriter, r *http.Request, ruleNames func(context.Context) (map[string]string, error)) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	invalid := func() { writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(logsQueryInvalid)) }
@@ -352,8 +411,11 @@ func serveLogs(w http.ResponseWriter, r *http.Request, ruleNames func(context.Co
 		}
 	}
 	fields := "--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT"
-	if query.Get("source") == "firewall" {
+	switch query.Get("source") {
+	case "firewall":
 		fields += firewallFields
+	case "dns":
+		fields += dnsFields
 	}
 	args := []string{"--no-pager", "--quiet", "--output=json", "--reverse", "--lines=" + strconv.Itoa(limit), fields}
 	var bounds [2]time.Time
@@ -406,14 +468,17 @@ func serveLogs(w http.ResponseWriter, r *http.Request, ruleNames func(context.Co
 	}); i >= 0 {
 		entries = entries[:i]
 	}
-	if actor, _ := actorFromRequest(r); ruleNames != nil && query.Get("source") == "firewall" && hasCapability(actor, authz.ConfigurationRead) {
+	if actor, _ := actorFromRequest(r); ruleNames != nil && (query.Get("source") == "firewall" || query.Get("source") == "dns") && hasCapability(actor, authz.ConfigurationRead) {
 		names, err := ruleNames(ctx)
 		if err != nil {
-			slog.ErrorContext(r.Context(), "the firewall log's rules have no names", "error", err)
+			slog.ErrorContext(r.Context(), "the log's rules have no names", "error", err)
 		}
 		for _, e := range entries {
 			if e.Firewall != nil {
 				e.Firewall.RuleName = names[e.Firewall.Rule]
+			}
+			if e.DNS != nil {
+				e.DNS.PolicyName = names[e.DNS.Policy]
 			}
 		}
 	}
@@ -479,11 +544,11 @@ func firewallFilters(query url.Values) ([]string, bool) {
 	return out[1:], true
 }
 
-// savedRuleNames are the names the saved configuration gives its rules, port forwards and IP lists, by ID.
+// savedRuleNames are the names the saved configuration gives its rules, port forwards, IP lists and DNS policies, by ID.
 func savedRuleNames(store *config.Store) func(context.Context) (map[string]string, error) {
 	return func(ctx context.Context) (map[string]string, error) {
 		names := map[string]string{}
-		for _, collection := range []config.Collection{config.CollectionRules, config.CollectionPortForwards, config.CollectionPfBlockerNGIPLists} {
+		for _, collection := range []config.Collection{config.CollectionRules, config.CollectionPortForwards, config.CollectionPfBlockerNGIPLists, config.CollectionPfBlockerNGPolicies} {
 			list, err := store.List(ctx, collection)
 			if err != nil {
 				return nil, err

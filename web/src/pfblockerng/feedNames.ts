@@ -7,11 +7,11 @@ import { countryName } from '../pfbCountries';
 import type { PfbFeed } from '../pfblockerng';
 import { useResource } from '../useResource';
 
-// What the user calls each feed, by Core's name of it, such as ET_Block_v4. The catalog is read on its own, as a Core that
+// What the user calls each feed, by Core's name of it, such as ET_Block_v4, or of a DNS feed Easy. The catalog is read on its own, as a Core that
 // hangs holds it up for 10 s; until then a feed has its own name.
-export function useFeedNames(api: ApiClient, ipFeeds: PfbFeed[] | undefined, onSessionLost: () => void): Map<string, string> {
-  const catalog = useResource(useCallback(async () => (ipFeeds?.length ? api.pfbCatalog() : undefined), [api, ipFeeds]), onSessionLost).data;
-  return useMemo(() => new Map(ipFeeds?.map((feed) => [`${feed.name}_${feed.family.replace('ip', '')}`, feedTitle(catalog, feed)])), [catalog, ipFeeds]);
+export function useFeedNames(api: ApiClient, feeds: PfbFeed[] | undefined, onSessionLost: () => void): Map<string, string> {
+  const catalog = useResource(useCallback(async () => (feeds?.length ? api.pfbCatalog() : undefined), [api, feeds]), onSessionLost).data;
+  return useMemo(() => new Map(feeds?.map((feed) => [feed.family === 'dns' ? feed.name : `${feed.name}_${feed.family.replace('ip', '')}`, feedTitle(catalog, feed)])), [catalog, feeds]);
 }
 
 // What of a group holds an address: a feed, or a country or an AS number, which the engine names country_NL and asn_AS64496

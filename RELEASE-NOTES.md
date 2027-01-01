@@ -44,7 +44,7 @@ Select an address under Diagnostics > Connections or in the firewall log to see 
 
 pfBlockerNG can now block domain names for every device that uses the firewall for DNS. Add a group of DNS feeds, categories or your own names under pfBlockerNG > DNS. Its settings also have SafeSearch, YouTube Restrictions, TLD Allow, IDN Blocking and the blocking of DNS over HTTPS servers. Nothing is blocked until you turn one of these on, or a group.
 
-Andaru now logs each DNS query with the device that asked and the answer, or the group and feed that blocked it, as on pfSense. Choose the source DNS under Logs to read it. The log is kept as long as the other logs, grows to at most 1 GB, and is forwarded to a syslog server that gets the DNS logs. It writes to the disk all the time, so you may want it off on a box with small flash storage: turn off "Log DNS queries and their answers" in the settings under Logs.
+Andaru now logs each DNS query with the device that asked and the answer, or the group and feed that blocked it, as on pfSense. Choose the source DNS under Logs to read it. Each row says in words what happened to the query, with the line as it was logged behind a button. The log is kept as long as the other logs, grows to at most 1 GB, and is forwarded to a syslog server that gets the DNS logs. It writes to the disk all the time, so you may want it off on a box with small flash storage: turn off "Log DNS queries and their answers" in the settings under Logs.
 
 The dashboard now opens with what needs attention, above the widgets. This takes the place of the Notifications widget, also for an account that had hidden it. A new widget shows how pfBlockerNG's last Update ended and which addresses are unlocked.
 
