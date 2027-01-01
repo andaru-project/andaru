@@ -122,7 +122,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const danglingVips = listed('virtualAddresses').filter((id) => !vipIds.has(id));
 
   const urls = metricsUrls(saved, segments, allVips);
-  // Add-on metrics are served whenever the listener is enabled, so its run-time addresses answer then too.
+  // The listener's run-time addresses answer whenever it is enabled.
   const dynamicSegments = saved?.enabled ? runtimeSegments(saved, segments) : [];
   // Add-on URLs name the first fixed host only: the URLs of /metrics above list every host, and the paths are the same on each.
   const origins = metricsOrigins(saved, segments, allVips);

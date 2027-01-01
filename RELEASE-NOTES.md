@@ -52,4 +52,4 @@ On an uplink with DHCP, UPnP and NAT-PMP map ports again after it lost its addre
 
 Check a download with a current cosign, at least 3.1.3, or 2.6.5 of version 2. Older ones can accept a `SHA256SUMS` signed with another key, and those before 2.4.2 refuse the signature even when the download is intact.
 
-The firewall's metrics at `/metrics` now include pfBlockerNG's. With node metrics off, `/metrics` now answers with pfBlockerNG's alone.
+The firewall's metrics at `/metrics` now include pfBlockerNG's, while pfBlockerNG runs: with one of its lists on, or the DNS service. With node metrics off, `/metrics` now answers with pfBlockerNG's alone, and with an error while pfBlockerNG does not run.

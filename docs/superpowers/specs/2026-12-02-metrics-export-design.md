@@ -143,7 +143,7 @@ Only `GET` and `HEAD`; anything else is `405`. Unknown paths are `404`.
 | Path | Answer |
 | --- | --- |
 | `/` | A short plain-text index of the paths below, so a scraper can be configured by reading it: `/metrics`, and the add-on paths as a pattern. |
-| `/metrics` | With node metrics on, node_exporter, proxied to `127.0.0.1:9199`; `502` when it does not answer. After it, pfBlockerNG's metrics ([design](2026-12-20-pfblockerng-design.md)). |
+| `/metrics` | With node metrics on, node_exporter, proxied to `127.0.0.1:9199`; `502` when it does not answer. After it, pfBlockerNG's metrics ([design](2026-12-20-pfblockerng-design.md)). With node metrics off, pfBlockerNG's alone; `502` when they cannot be read. |
 | `/addons/metrics` | The add-on resource metrics below. |
 | `/addons/<slug>/metrics` | The add-on's default metric, proxied (below); `404` when it declares none. |
 | `/addons/<slug>/metrics/<name>` | The add-on's declared metric `<name>`, proxied (below). |
