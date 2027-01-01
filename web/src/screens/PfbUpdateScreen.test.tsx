@@ -99,13 +99,13 @@ describe('PfbUpdateScreen', () => {
     expect(await screen.findByRole('link', { name: '2 failures' })).toBeInTheDocument();
   });
 
-  it('names what failed of the DNS groups, without a link while no page has their feeds', async () => {
+  it('names what failed of the DNS groups, and links to the feed', async () => {
     const feed = { ...status.failures[0], id: 'id-names', name: 'Ads', family: 'dns' };
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [feed, { ...status.failures[1], family: 'dns' }] } });
     renderUpdate();
     const rows = within(await screen.findByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
     expect(rows[0]).toHaveTextContent('Feed Ads (DNS)');
-    expect(within(rows[0]!).queryByRole('link')).toBeNull();
+    expect(within(rows[0]!).getByRole('link')).toHaveAttribute('href', '/pfblockerng/feeds?family=dns#feed-id-names');
     expect(rows[1]).toHaveTextContent('Data that DNS groups share');
   });
 

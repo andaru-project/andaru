@@ -24,7 +24,7 @@ const pages: Page[] = [
   ['pfblockerng/ipLists', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip'],
   ['pfblockerng/ipFeeds', pfBlockerNG, t('nav.pfblockerng.feeds'), '/pfblockerng/feeds'],
   ['pfblockerng/dnsLists', pfBlockerNG, t('nav.pfblockerng.dns'), '/pfblockerng/dns'],
-  ['pfblockerng/dnsFeeds', pfBlockerNG, t('nav.pfblockerng.dns'), '/pfblockerng/dns'],
+  ['pfblockerng/dnsFeeds', pfBlockerNG, t('nav.pfblockerng.feeds'), '/pfblockerng/feeds?family=dns'],
   ['pfblockerng/dnsSettings', pfBlockerNG, t('nav.pfblockerng.dns'), '/pfblockerng/dns?tab=settings'],
   ['pfblockerng/users', pfBlockerNG, t('nav.pfblockerng.users'), '/pfblockerng/users'],
   ['pfblockerng/userGroups', pfBlockerNG, t('nav.pfblockerng.users'), '/pfblockerng/users'],

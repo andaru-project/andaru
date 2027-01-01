@@ -46,7 +46,7 @@ it.each([
   ['/pfblockerng/ipLists/1/name', 'pfBlockerNG › IP › Bad', '/pfblockerng/ip?family=ipv6'],
   ['/pfblockerng/ipFeeds/0/credential', 'pfBlockerNG › Feeds › Feed', '/pfblockerng/feeds?family=ipv6'],
   ['/pfblockerng/dnsLists/0/entries', 'pfBlockerNG › DNS › Ads', '/pfblockerng/dns'],
-  ['/pfblockerng/dnsFeeds/0/text', 'pfBlockerNG › DNS › Typed', '/pfblockerng/dns'],
+  ['/pfblockerng/dnsFeeds/0/text', 'pfBlockerNG › Feeds › Typed', '/pfblockerng/feeds?family=dns'],
   ['/pfblockerng/dnsSettings/tlds', 'pfBlockerNG › DNS', '/pfblockerng/dns?tab=settings'],
   ['/pfblockerng/scripts/0/content', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=general'],
   ['/pfblockerng/users/0/identifiers/0', 'pfBlockerNG › Users › Emma', '/pfblockerng/users'],

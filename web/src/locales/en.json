@@ -6648,7 +6648,7 @@
   "pfb.feeds.inNone": "None",
   "pfb.feeds.inUse": "Groups have this feed: {lists}. Remove it from those groups first.",
   "pfb.feeds.intro": "The lists that your groups use. Add your own, or choose one from pfBlockerNG's catalog. Several groups can use the same feed.",
-  "pfb.feeds.introView": "The feeds of the IP groups, and pfBlockerNG's feeds catalog.",
+  "pfb.feeds.introView": "The lists that your groups use, and pfBlockerNG's feeds catalog.",
   "pfb.feeds.kind.catalog": "Predefined",
   "pfb.feeds.kind.custom": "Custom List",
   "pfb.feeds.kind.own": "Own feed",

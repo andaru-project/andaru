@@ -6004,7 +6004,6 @@
   "pfb.feeds.held.fields": "O conjunto de credenciais {credentials} não tem o campo {fields}: adicione-o lá para usar este feed",
   "pfb.feeds.inNone": "Nenhum",
   "pfb.feeds.inUse": "Estes grupos usam este feed: {lists}. Remova-o desses grupos primeiro.",
-  "pfb.feeds.introView": "Os feeds dos grupos IP e o catálogo de feeds do pfBlockerNG.",
   "pfb.feeds.kind.catalog": "Predefinido",
   "pfb.feeds.kind.custom": "Lista personalizada",
   "pfb.feeds.kind.own": "Feed próprio",

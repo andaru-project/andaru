@@ -22,9 +22,13 @@ const groupField = /^(name|description|enabled|response|top1m|entries\/\d+|entri
 // takesNoAaaa says whether the action No AAAA can stand at a feed, which needs plain names: a Custom List of domains or TLDs.
 const takesNoAaaa = (feed: PfbFeed | undefined) => feed?.kind === 'custom' && feed.content !== 'regex';
 
+type GroupDraft = Omit<PfbDNSList, 'id'> & { entries: PfbDNSEntry[] };
+
 interface DnsGroupEditorProps {
   api: ApiClient;
   saved?: SavedObject<PfbDNSList>;
+  // The group with a feed of the catalog added, unsaved.
+  initial?: { draft: GroupDraft; added: PfbFeed[]; known: PfbCatalogFeed };
   lists: Array<SavedObject<PfbDNSList>>;
   feeds: Array<SavedObject<PfbFeed>>;
   scripts: Array<SavedObject<PfbScript>>;
@@ -42,13 +46,13 @@ interface DnsGroupEditorProps {
   onSessionLost(): void;
 }
 
-export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials, top1m, readOnly, onClose, onConflict, onSaved, onAdded, onSessionLost }: DnsGroupEditorProps) {
-  const [draft, setDraft] = useState<Omit<PfbDNSList, 'id'> & { entries: PfbDNSEntry[] }>(() => ({ name: '', enabled: true, family: 'dns', ...saved?.value, entries: saved?.value.entries ?? [] }));
+export function DnsGroupEditor({ api, saved, initial, lists, feeds, scripts, credentials, top1m, readOnly, onClose, onConflict, onSaved, onAdded, onSessionLost }: DnsGroupEditorProps) {
+  const [draft, setDraft] = useState<GroupDraft>(() => initial?.draft ?? ({ name: '', enabled: true, family: 'dns', ...saved?.value, entries: saved?.value.entries ?? [] }));
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
   // Feeds of the catalog to add with the group, and feeds saved here, before the page has read them again.
-  const [added, setAdded] = useState<PfbFeed[]>([]);
+  const [added, setAdded] = useState(initial?.added ?? []);
   const [savedHere, setSavedHere] = useState<Array<SavedObject<PfbFeed>>>([]);
   const [editingFeed, setEditingFeed] = useState<{ feed: PfbFeed | { family: 'dns'; kind: PfbFeed['kind'] }; saved?: SavedObject<PfbFeed> }>();
   const catalog = useResource(useCallback(() => api.pfbCatalog(), [api]), onSessionLost);
@@ -81,8 +85,9 @@ export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials,
     const permit = of ? of.permit : feed && letsThrough(catalog.data, feed);
     setEntries((all) => placeFeed(all, id, '', dnsFeedEntry(id, permit ? 'permit' : 'deny')));
   };
+  const notice = initial && held(initial.known.id) ? [t(saved ? 'pfb.list.added.feed' : 'pfb.list.added.feedNew', { name: initial.known.name }), ...feedNotes(catalog.data, initial.known, initial.known.id, draft.entries.filter((e) => e.action === draft.entries.find((x) => x.ref === initial.known.id)?.action), feedOf)] : [];
   // What there is to know of the feeds chosen here, where they were chosen.
-  const chosen = draft.entries.filter((e) => !saved?.value.entries?.some((x) => x.ref === e.ref)).flatMap(({ ref, action }) => {
+  const chosen = draft.entries.filter((e) => e.ref !== initial?.known.id && !saved?.value.entries?.some((x) => x.ref === e.ref)).flatMap(({ ref, action }) => {
     const feed = feedOf(ref);
     const of = feed && knownAs(catalog.data, feed);
     const lines = of ? feedNotes(catalog.data, of, ref, draft.entries.filter((e) => e.action === action), feedOf) : [];
@@ -121,7 +126,11 @@ export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials,
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.list.notSaved')}>{failure}</Alert>}
-          {!saved && <Alert role="status" color="blue" title={t('pfb.list.new.title')}>{t('pfb.list.new.text')}</Alert>}
+          {(!saved || initial) && (
+            <Alert role="status" color="blue" title={t(initial ? 'pfb.list.added.title' : 'pfb.list.new.title')}>
+              <Stack gap={4}>{[...notice, ...(initial ? [t('pfb.list.added.review')] : []), ...(saved ? [] : [t('pfb.list.new.text')])].map((line) => <Text key={line} size="sm">{line}</Text>)}</Stack>
+            </Alert>
+          )}
           <Fieldset variant="unstyled" disabled={busy || readOnly} className={readOnly ? 'pfb-read-only' : undefined}>
             <Stack>
               <TextInput data-autofocus label={t('common.name')} description={t('pfb.dns.group.nameHelp')} required maxLength={64} classNames={mono} value={draft.name} error={errors.get('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
