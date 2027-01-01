@@ -23,6 +23,11 @@ it.each([
   expect(scheduleActive(ranges, 'Europe/Amsterdam', new Date(at))).toBe(active);
 });
 
+it('cannot tell in a zone that the browser does not know', () => {
+  expect(wallClock('Europe/Nowhere', new Date())).toBeUndefined();
+  expect(scheduleActive([sunday], 'Europe/Nowhere', new Date())).toBeUndefined();
+});
+
 it('says the time in a zone', () => {
   expect(wallClock('Europe/Amsterdam', new Date('2026-12-19T23:05:00Z'))).toEqual({ weekday: 7, time: '00:05' });
 });

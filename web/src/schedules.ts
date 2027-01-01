@@ -34,17 +34,28 @@ export function rangeText(range: ScheduleRange) {
   return t(nextDay(range) && range.end !== '00:00' ? 'schedules.range.nextDay' : 'schedules.range', times);
 }
 
-// wallClock is the weekday and the time of day in a time zone.
+// wallClock is the weekday and the time of day in a time zone: undefined when the browser does not know the zone, as an
+// older browser may not know one that the engine does.
 export function wallClock(zone: string, now: Date) {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  let format: Intl.DateTimeFormat;
+  try {
+    format = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  } catch {
+    return undefined;
+  }
+  const parts = format.formatToParts(now);
   const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
   return { weekday: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(part('weekday')) + 1, time: `${part('hour')}:${part('minute')}` };
 }
 
-// scheduleActive tells whether a Schedule is active at now, as the packet filter has it. An end that is not after the
-// start is on the next day.
+// scheduleActive tells whether a Schedule is active at now: undefined when the browser does not know the zone. An end
+// that is not after the start is on the next day.
+// shortcut: it compares times of day. The packet filter takes one instant for a start or an end that a clock change skips
+// or repeats, so the two can differ for up to that hour, twice a year. Port clientpolicy's instant when that matters.
 export function scheduleActive(ranges: ScheduleRange[], zone: string, now: Date) {
-  const { weekday, time } = wallClock(zone, now);
+  const here = wallClock(zone, now);
+  if (!here) return undefined;
+  const { weekday, time } = here;
   const before = weekday === 1 ? 7 : weekday - 1;
   return ranges.some((range) => (nextDay(range)
     ? (range.weekdays.includes(weekday) && time >= range.start) || (range.weekdays.includes(before) && time < range.end)

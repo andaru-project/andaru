@@ -719,6 +719,8 @@ it('offers a Schedule that was added while the rule is open', async () => {
   await user.click(await screen.findByRole('button', { name: 'Edit rule 1, LAN out' }));
   const panel = await screen.findByRole('dialog', { name: 'Edit rule: LAN out' });
   await user.click(within(panel).getByRole('combobox', { name: 'Schedule' }));
-  await user.click(await screen.findByRole('option', { name: 'Exam week' }));
+  await screen.findByRole('option', { name: 'Exam week' });
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Always', 'Day', 'Exam week', 'Night']);
+  await user.click(screen.getByRole('option', { name: 'Exam week' }));
   expect(within(panel).getByRole('switch', { name: /^End open connections too/ })).toBeChecked();
 });

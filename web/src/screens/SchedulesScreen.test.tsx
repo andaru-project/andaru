@@ -43,11 +43,13 @@ it('shows each Schedule with its times, whether it is active in the time zone, a
 });
 
 it('looks again at the full minute', async () => {
-  vi.useFakeTimers({ now: new Date('2026-12-19T04:59:30Z'), toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  vi.useFakeTimers({ now: new Date('2026-12-19T04:59:30Z'), toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   show();
-  expect(within(await row('School nights')).getByText('Active')).toBeInTheDocument();
+  const state = (text: string) => within(screen.getByText('School nights').closest('tr')!).getByText(text);
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(state('Active')).toBeInTheDocument();
   await act(() => vi.advanceTimersByTimeAsync(30_000));
-  expect(within(await row('School nights')).getByText('Not active')).toBeInTheDocument();
+  expect(state('Not active')).toBeInTheDocument();
 });
 
 it('adds a Schedule past midnight, after it asked for what is missing', async () => {
@@ -123,7 +125,7 @@ it('asks for the time zone of a box that has none, and offers the browser\'s fir
   const { fetch, onSaved } = show({ '/api/v1/config/clock': { value: null, version: '0' }, 'PUT /api/v1/config/clock': { value: { timeZone: 'America/New_York' }, version: '6' } });
   expect(await screen.findByText('Schedules follow UTC, where it is now Friday 21:30.')).toBeInTheDocument();
   expect(screen.getByText('Set the time zone first. Until then, the times of every Schedule are in UTC.')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Change time zone' }));
+  await user.click(screen.getByRole('button', { name: 'Set time zone' }));
   const panel = await screen.findByRole('dialog', { name: 'Time zone' });
   const input = within(panel).getByRole('combobox', { name: 'Time zone' });
   expect(input).toHaveValue('Europe/Lisbon');
@@ -139,4 +141,75 @@ it('offers a reader no change', async () => {
   show({}, { ...admin, capabilities: ['configuration.read'] });
   await row('Work');
   expect(screen.queryAllByRole('button')).toEqual([]);
+});
+
+it('keeps the fields while a time passes midnight, and the times while All day is on', async () => {
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole('button', { name: 'Add Schedule' }));
+  const panel = await screen.findByRole('dialog', { name: 'Add Schedule' });
+  await user.type(within(panel).getByLabelText(/Start/), '00:00');
+  await user.type(within(panel).getByLabelText(/End/), '00:00');
+  expect(within(panel).getByRole('switch', { name: 'All day' })).not.toBeChecked();
+  await user.clear(within(panel).getByLabelText(/End/));
+  await user.type(within(panel).getByLabelText(/End/), '00:30');
+  await user.click(within(panel).getByRole('switch', { name: 'All day' }));
+  expect(within(panel).queryByLabelText(/Start/)).not.toBeInTheDocument();
+  await user.click(within(panel).getByRole('switch', { name: 'All day' }));
+  expect(within(panel).getByLabelText(/Start/)).toHaveValue('00:00');
+  expect(within(panel).getByLabelText(/End/)).toHaveValue('00:30');
+});
+
+it('takes the errors of times away with them', async () => {
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole('button', { name: 'Edit the Schedule Work' }));
+  const panel = await screen.findByRole('dialog', { name: 'Edit Work' });
+  for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']) await user.click(within(within(panel).getByRole('group', { name: 'Times 1' })).getByRole('checkbox', { name: day }));
+  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  expect(within(panel).getByText('Choose at least one day.')).toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'Remove times 1' }));
+  expect(within(panel).queryByText('Choose at least one day.')).not.toBeInTheDocument();
+});
+
+it('leaves the next panel open when a save of a closed one is answered, and reports its refusal', async () => {
+  const user = userEvent.setup();
+  const answers: Array<(response: Response) => void> = [];
+  const { onSaved } = show({ 'PUT /api/v1/config/schedules/sch_night': () => new Promise<Response>((resolve) => { answers.push(resolve); }) });
+  const saveAndLeave = async () => {
+    await user.click(await screen.findByRole('button', { name: 'Edit the Schedule School nights' }));
+    const panel = await screen.findByRole('dialog', { name: 'Edit School nights' });
+    await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit School nights' })).not.toBeInTheDocument());
+  };
+  await saveAndLeave();
+  await user.click(await screen.findByRole('button', { name: 'Edit the Schedule Work' }));
+  const next = await screen.findByRole('dialog', { name: 'Edit Work' });
+  await act(async () => { answers[0]!(jsonResponse(200, { value: night, version: '6' })); });
+  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+  expect(next).toBeInTheDocument();
+  await user.click(within(next).getByRole('button', { name: 'Cancel' }));
+  await saveAndLeave();
+  await act(async () => { answers[1]!(jsonResponse(400, { error: { code: 'VALIDATION_FAILED', message: 'Name already exists.', details: [] } })); });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Name already exists.');
+});
+
+it('reads the Schedules again after a refusal, so the panel opens on what is saved', async () => {
+  const user = userEvent.setup();
+  let saved = list(work, night);
+  show({ '/api/v1/config/schedules': () => jsonResponse(200, saved), 'PUT /api/v1/config/schedules/sch_night': () => jsonResponse(412, { error: { code: 'VERSION_CONFLICT', message: 'Changed.' } }) });
+  await user.click(await screen.findByRole('button', { name: 'Edit the Schedule School nights' }));
+  const panel = await screen.findByRole('dialog', { name: 'Edit School nights' });
+  saved = list(work, { ...night, name: 'Bedtime' });
+  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  expect(await within(panel).findByRole('alert')).toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+  expect(await screen.findByRole('button', { name: 'Edit the Schedule Bedtime' })).toBeInTheDocument();
+});
+
+it('works with a time zone that the browser does not know', async () => {
+  show({ '/api/v1/config/clock': { value: { timeZone: 'Europe/Nowhere' }, version: '4' } });
+  expect(within(await row('Work')).getByText('Unknown')).toBeInTheDocument();
+  expect(screen.getByText('Schedules follow Europe/Nowhere. This browser does not know that time zone, so this page cannot tell which Schedules are active now.')).toBeInTheDocument();
 });

@@ -30,7 +30,7 @@ interface Names {
   addressSummary: Map<string, string>;
   ports: Map<string, string>;
   portSummary: Map<string, string>;
-  schedules: Map<string, { name: string; active: boolean }>;
+  schedules: Map<string, { name: string; active: boolean | undefined }>;
 }
 
 function names(snapshot: Snapshot, now: Date): Names {
@@ -138,7 +138,7 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
       <Table.Td data-label={t('rules.column.from')}><Side side={rule.from} names={known} /></Table.Td>
       <Table.Td data-label={t('rules.column.to')}><Side side={rule.to} names={known} /></Table.Td>
       <Table.Td data-label={t('rules.column.ports')}><Ports ports={rule.ports} names={known} /></Table.Td>
-      <Table.Td data-label={t('rules.column.name')} data-column="name"><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}{schedule && <Text size="sm" c="dimmed">{t(schedule.active ? 'rules.row.scheduleActive' : 'rules.row.scheduleOver', { schedule: schedule.name })}</Text>}</Table.Td>
+      <Table.Td data-label={t('rules.column.name')} data-column="name"><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}{schedule && <Text size="sm" c="dimmed">{t(schedule.active === undefined ? 'rules.row.schedule' : schedule.active ? 'rules.row.scheduleActive' : 'rules.row.scheduleOver', { schedule: schedule.name })}</Text>}</Table.Td>
       {/* A rule the counters do not name has matched nothing since it was added. */}
       {counters && <Table.Td data-label={t('rules.column.traffic')}><CounterFigures count={counters[rule.id]} blocked={rule.action !== 'accept'} /></Table.Td>}
       {canWrite && (

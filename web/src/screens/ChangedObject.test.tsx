@@ -241,3 +241,11 @@ it('shows the times of a Schedule as a person says them, and the Schedule of a r
   expect(screen.getByRole('group', { name: /Schedule Night/ })).toHaveTextContent('Mon–Wed 21:00–06:00 the next day');
   expect(screen.getByRole('group', { name: /Rule Web/ })).toHaveTextContent('Night');
 });
+
+it('keeps the times of a Schedule apart, and shows other settings with weekdays as they are stored', () => {
+  const day = (ranges: unknown[]) => ({ id: 'sch_1', name: 'Day', ranges });
+  const morning = { weekdays: [1, 3], start: '08:00', end: '09:00' };
+  show({ schedules: [day([morning])], addons: [{ id: 'org.example.app', settings: { rows: [] } }] }, { schedules: [day([morning, { weekdays: [6], start: '10:00', end: '11:00' }])], addons: [{ id: 'org.example.app', settings: { rows: [{ weekdays: 'all' }] } }] }, ['schedules', 'sch_1'], ['addons', 'org.example.app']);
+  expect(screen.getByRole('group', { name: /Schedule Day/ })).toHaveTextContent('Mon, Wed 08:00–09:00; Sat 10:00–11:00');
+  expect(screen.getByRole('group', { name: /Add-on org.example.app/ })).toHaveTextContent('[{"weekdays":"all"}]');
+});

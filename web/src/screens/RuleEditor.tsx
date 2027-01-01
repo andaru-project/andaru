@@ -2,7 +2,7 @@ import { Alert, Anchor, Button, Drawer, Fieldset, Group, MultiSelect, SegmentedC
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
 import { ruleLists, useDynamicAliasTracker } from '../dynamicAlias';
-import { t } from '../i18n';
+import { locale, t } from '../i18n';
 import { firewallZone, isDynamicAddressAlias, type Rule, type RuleSide, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { AliasMultiSelect } from './AliasPicker';
@@ -35,6 +35,7 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
   const [ports, setPorts] = useState(rule?.ports ?? []);
   const [schedule, setSchedule] = useState(rule?.schedule ?? '');
   const [schedules, setSchedules] = useState(snapshot.value.schedules ?? []);
+  const byName = schedules.toSorted((a, b) => a.name.localeCompare(b.name, locale));
   const [cut, setCut] = useState(rule?.cutConnections ?? true);
   const [log, setLog] = useState(rule?.log ?? false);
   const [errors, setErrors] = useState(new Map<string, string>());
@@ -136,7 +137,7 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
           <AliasMultiSelect api={api} aliasType="ports" label={t('rules.column.ports')} description={t('rules.editor.ports.description')} placeholder={t('rules.editor.ports.placeholder')} initialOptions={portAliases} value={ports} error={errors.get('ports')} clearable onSessionLost={onSessionLost} onChange={setPorts} />
           <Text size="xs" c="dimmed">{t('rules.editor.aliasesHint.before')} <Anchor href="/firewall/aliases" target="_blank" rel="noopener noreferrer" size="xs">{t('rules.editor.aliasesHint.link')}</Anchor> {t('rules.editor.aliasesHint.after')}</Text>
           <Select label={t('rules.editor.schedule')} description={<>{t('rules.editor.schedule.help')} <Anchor href="/firewall/schedules" target="_blank" rel="noopener noreferrer" inherit>{t('rules.editor.schedule.link')}</Anchor></>} searchable allowDeselect={false} error={errors.get('schedule')}
-            data={[{ value: '', label: t('rules.editor.schedule.always') }, ...schedules.map(option)]} onDropdownOpen={readSchedules} value={schedule} onChange={(next) => setSchedule(next ?? '')} />
+            data={[{ value: '', label: t('rules.editor.schedule.always') }, ...byName.map(option)]} onDropdownOpen={readSchedules} value={schedule} onChange={(next) => setSchedule(next ?? '')} />
           {schedule && <Switch label={t('rules.editor.cut')} description={t(action === 'accept' ? 'rules.editor.cut.accept' : 'rules.editor.cut.refuse')} checked={cut} onChange={(event) => setCut(event.currentTarget.checked)} />}
           <Switch label={t('rules.editor.log')} checked={log} onChange={(event) => setLog(event.currentTarget.checked)} />
             </Stack>

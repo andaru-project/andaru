@@ -4915,6 +4915,7 @@ export interface CatalogArgs {
   "rules.row.enable": { title: string | number };
   "rules.row.logs": Record<never, never>;
   "rules.row.move": { title: string | number };
+  "rules.row.schedule": { schedule: string | number };
   "rules.row.scheduleActive": { schedule: string | number };
   "rules.row.scheduleOver": { schedule: string | number };
   "rules.row.title": { name: string | number; position: string | number };
@@ -4935,7 +4936,6 @@ export interface CatalogArgs {
   "schedules.editor.allDay": Record<never, never>;
   "schedules.editor.days": Record<never, never>;
   "schedules.editor.daysRequired": Record<never, never>;
-  "schedules.editor.edit": { name: string | number };
   "schedules.editor.end": Record<never, never>;
   "schedules.editor.namePlaceholder": Record<never, never>;
   "schedules.editor.nameRequired": Record<never, never>;
@@ -4961,6 +4961,7 @@ export interface CatalogArgs {
   "schedules.row.edit": { name: string | number };
   "schedules.saved": { name: string | number };
   "schedules.title": Record<never, never>;
+  "schedules.unknown": Record<never, never>;
   "schedules.unused": Record<never, never>;
   "schedules.usedBy": { count: number; names: string | number };
   "schedules.what": Record<never, never>;
@@ -4971,7 +4972,9 @@ export interface CatalogArgs {
   "schedules.zone.now": { day: string | number; time: string | number; zone: string | number };
   "schedules.zone.save": Record<never, never>;
   "schedules.zone.saved": { zone: string | number };
+  "schedules.zone.set": Record<never, never>;
   "schedules.zone.title": Record<never, never>;
+  "schedules.zone.unknown": { zone: string | number };
   "schedules.zone.unset": Record<never, never>;
   "schedules.zone.useBrowser": { zone: string | number };
   "session.account": Record<never, never>;
@@ -5305,6 +5308,7 @@ export interface CatalogArgs {
   "traffic.warning.redirectDynamic": { family: string | number; segment: string | number };
   "traffic.warning.scheduleActive": { name: string | number; number: string | number; schedule: string | number };
   "traffic.warning.scheduleOver": { name: string | number; number: string | number; schedule: string | number };
+  "traffic.warning.scheduleUnknown": { name: string | number; number: string | number; schedule: string | number; zone: string | number };
   "traffic.what": Record<never, never>;
   "updates.actionFailed": Record<never, never>;
   "updates.available.badge": Record<never, never>;
