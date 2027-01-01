@@ -363,6 +363,9 @@ func (s *Settings) on() bool {
 // CrowdSecID is what the rules of CrowdSec's two sets and their counters are known by, where a group has its ID.
 const CrowdSecID = "crowdsec"
 
+// CrowdSecTable is the set of CrowdSec's bans for a family, 4 or 6.
+func CrowdSecTable(family int) string { return fmt.Sprintf("crowdsec_v%d", family) }
+
 // CrowdSec says whether Core's CrowdSec bouncer is on.
 func (s *Settings) CrowdSec() bool {
 	return s.IPSettings != nil && s.IPSettings.CrowdSec != nil && s.IPSettings.CrowdSec.Enabled

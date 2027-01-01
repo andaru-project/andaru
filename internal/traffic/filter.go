@@ -444,8 +444,12 @@ func (sc *simContext) buildPfbRules(fam uint8, inbound, outbound, allowPermit bo
 			}
 
 			id := "pfb:" + s.ID + ":" + side.direction
+			collection := "pfblockerng.ipLists"
+			if s.ID == pfblockerng.CrowdSecID {
+				collection = "pfblockerng.crowdsec"
+			}
 			sc.meta[id] = ruleMeta{
-				ref:          &ObjectRef{Collection: "pfblockerng.ipLists", ID: s.ID, Name: s.Name},
+				ref:          &ObjectRef{Collection: collection, ID: s.ID, Name: s.Name},
 				pfbTable:     s.Table,
 				pfbListName:  s.Name,
 				pfbDirection: side.direction,

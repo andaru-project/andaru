@@ -85,7 +85,7 @@ func ListsOf(declaration json.RawMessage, report *pfblockerng.Report, failed err
 	// Permit lines come before every Deny line.
 	if s.CrowdSec() {
 		for _, family := range []int{4, 6} {
-			out.Sets = append(out.Sets, List{Name: fmt.Sprintf("crowdsec_v%d", family), Family: family, Action: ListDeny,
+			out.Sets = append(out.Sets, List{Name: pfblockerng.CrowdSecTable(family), Family: family, Action: ListDeny,
 				Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}, ID: pfblockerng.CrowdSecID})
 		}
 	}

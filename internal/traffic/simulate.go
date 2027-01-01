@@ -833,14 +833,19 @@ func (sc *simContext) filterStep(s fwsim.Step, meta ruleMeta, dstPort uint16, ic
 
 	// pfBlockerNG list rule decision.
 	if meta.pfbTable != "" {
-		code := "filter.pfbDenyInbound"
+		code := "filter.pfbDeny"
+		if meta.ref.ID == pfblockerng.CrowdSecID {
+			code = "filter.crowdsec"
+		}
 		switch {
 		case meta.pfbAction == render.ListPermit:
 			code = "filter.pfbPermit"
 		case meta.pfbDirection == "outbound" && s.Reset:
-			code = "filter.pfbDenyOutboundRst"
+			code += "OutboundRst"
 		case meta.pfbDirection == "outbound":
-			code = "filter.pfbDenyOutbound"
+			code += "Outbound"
+		default:
+			code += "Inbound"
 		}
 		params := map[string]any{
 			"name":      meta.pfbListName,

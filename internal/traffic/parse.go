@@ -531,12 +531,26 @@ type pfbSetSpec struct {
 	Outbound *pfblockerng.ListRule
 }
 
-// pfbSetsOf extracts the firewall sets that pfblockerng.Settings declares, in declaration order.
+// pfbSetsOf extracts the firewall sets that pfblockerng.Settings declares, CrowdSec's first, then in declaration order.
 func pfbSetsOf(s *pfblockerng.Settings) []pfbSetSpec {
 	if s == nil {
 		return nil
 	}
 	var out []pfbSetSpec
+	// CrowdSec's two sets are blocked in both directions ahead of the Deny groups, as render.ListsOf has them.
+	if s.CrowdSec() {
+		for _, fam := range []uint8{4, 6} {
+			out = append(out, pfbSetSpec{
+				Table:    pfblockerng.CrowdSecTable(int(fam)),
+				ID:       pfblockerng.CrowdSecID,
+				Name:     "CrowdSec",
+				Family:   fam,
+				Action:   render.ListDeny,
+				Inbound:  &pfblockerng.ListRule{},
+				Outbound: &pfblockerng.ListRule{},
+			})
+		}
+	}
 	for i := range s.IPLists {
 		l := &s.IPLists[i]
 		if !l.HasSet() {
