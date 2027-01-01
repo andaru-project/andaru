@@ -6766,6 +6766,7 @@
   "pfb.list.pick.needsCredentials": "{feed} (needs a credential set: add it on {place})",
   "pfb.list.pick.needsField": "{feed} (the credential set {credentials} has no field {fields}: add it on {place})",
   "pfb.list.pick.none": "No feed matches.",
+  "pfb.list.pick.sameName": "{feed} ({name})",
   "pfb.list.pickHelp": "Your feeds, and the predefined ones. A feed can be in any number of groups. Its switch turns it off in this group alone.",
   "pfb.list.place.text": "With the Firewall 'Auto' rule order chosen in IP › General, Deny groups do not filter forwarded ports or connections to the firewall's VPN servers.",
   "pfb.list.place.title": "Deny groups come after your own rules",

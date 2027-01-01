@@ -4651,6 +4651,7 @@ export interface CatalogArgs {
   "pfb.list.pick.needsCredentials": { feed: string | number; place: string | number };
   "pfb.list.pick.needsField": { credentials: string | number; feed: string | number; fields: string | number; place: string | number };
   "pfb.list.pick.none": Record<never, never>;
+  "pfb.list.pick.sameName": { feed: string | number; name: string | number };
   "pfb.list.pickHelp": Record<never, never>;
   "pfb.list.place.text": Record<never, never>;
   "pfb.list.place.title": Record<never, never>;

@@ -11,11 +11,14 @@ import type { Resource } from '../useResource';
 export function FeedPicker({ family, feeds, held, catalog, credentials, onPick }: {
   family: PfbKind; feeds: PfbFeed[]; held(id: string): boolean; catalog: Resource<PfbCatalog>; credentials: Array<SavedObject<PfbCredentials>>; onPick(id: string, known?: PfbCatalogFeed): void;
 }) {
-  const offered = catalogFeeds(catalog.data, family).flatMap((known) => {
+  const all = catalogFeeds(catalog.data, family);
+  // Feeds that share a name in the catalog are told apart by their short names.
+  const nameOf = (known: PfbCatalogFeed) => (all.some((f) => f.id !== known.id && f.name === known.name) ? t('pfb.list.pick.sameName', { feed: known.name, name: known.shortName }) : known.name);
+  const offered = all.flatMap((known) => {
     const back = heldBack(known, credentials);
     if (held(known.id) || back?.why === 'discontinued' || feeds.some((f) => f.id === known.id)) return [];
-    const label = back?.why === 'fields' ? t('pfb.list.pick.needsField', { feed: known.name, credentials: back.credentials, fields: back.fields.join(', '), place: t('pfb.page.feedsCredentials') })
-      : back ? t('pfb.list.pick.needsCredentials', { feed: known.name, place: t('pfb.page.feedsCredentials') }) : known.name;
+    const label = back?.why === 'fields' ? t('pfb.list.pick.needsField', { feed: nameOf(known), credentials: back.credentials, fields: back.fields.join(', '), place: t('pfb.page.feedsCredentials') })
+      : back ? t('pfb.list.pick.needsCredentials', { feed: nameOf(known), place: t('pfb.page.feedsCredentials') }) : nameOf(known);
     return [{ value: known.id, label, disabled: Boolean(back), known }];
   });
   return (

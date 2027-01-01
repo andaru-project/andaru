@@ -26,6 +26,8 @@ const catalog = {
   categories: { ip: [], dnsbl: [] }, ipv4: [], ipv6: [], credentials: {}, i18n: { en: {} },
   dnsbl: [
     { id: 'f-good', name: 'Good Names', shortName: 'Good', categories: [], permit: true, source: 'https://good.example/list.txt', every: '24h' },
+    { id: 'f-twin', name: 'Twin', shortName: 'Twin_A', categories: [], source: 'https://a.example/list.txt', every: '24h' },
+    { id: 'f-twin2', name: 'Twin', shortName: 'Twin_B', categories: [], source: 'https://b.example/list.txt', every: '24h' },
     { id: 'f-bad', name: 'Bad Names', shortName: 'Bad', categories: [], source: 'https://bad.example/list.txt', every: '24h' },
   ],
 };
@@ -91,8 +93,8 @@ describe('the DNS page of pfBlockerNG', () => {
     renderDns();
     fireEvent.click(await screen.findByRole('switch', { name: 'group 1, Ads enabled' }));
     await waitFor(() => expect(operations(mock)).toHaveLength(1));
-    const { id: _id, ...value } = ads;
-    expect(operations(mock)[0]).toEqual([{ op: 'replace', collection: 'pfblockerng.dnsLists', id: 'dnl_1', expectedVersion: '2', value: { ...value, enabled: false } }]);
+    const value = { ...ads, id: undefined };
+    expect(operations(mock)[0]).toEqual([{ op: 'replace', collection: 'pfblockerng.dnsLists', id: 'dnl_1', expectedVersion: '2', value: JSON.parse(JSON.stringify({ ...value, enabled: false })) }]);
   });
 
   it('adds a group with feeds of the catalog, which allow when the catalog says so', async () => {
@@ -104,6 +106,8 @@ describe('the DNS page of pfBlockerNG', () => {
       fireEvent.click(editor.getByRole('combobox', { name: 'Choose a feed' }));
       fireEvent.click(await screen.findByRole('option', { name: feed }));
     }
+    fireEvent.click(editor.getByRole('combobox', { name: 'Choose a feed' }));
+    expect(await screen.findByRole('option', { name: 'Twin (Twin_B)' })).toBeInTheDocument();
     expect(editor.getByRole('combobox', { name: 'Action of Good Names' })).toHaveValue('permit');
     expect(actions(editor, 'Bad Names')).toEqual(['Block', 'Allow']);
     fireEvent.click(editor.getByRole('button', { name: 'Add group' }));
