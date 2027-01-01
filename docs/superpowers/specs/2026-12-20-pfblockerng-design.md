@@ -386,8 +386,8 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. 
 - **TLD Allow always lets `arpa` and the last part of the local domain through,** as on pfSense: an unknown name of the box's own
   network would be answered as a blocked one. TLD Allow and TOP1M need at least one TLD, without which Core does nothing.
 - **No `dohServers` means all of Core's list,** also a server that a later version adds. On pfSense each is chosen. The engine
-  serves the list (`GET /api/v1/pfblockerng/dohServers`) from the image, and a save refuses another name, for which Core would
-  block nothing; while the list does not read, none is refused.
+  serves the list (`GET /api/v1/pfblockerng/dohServers`) from the image, and a save that adds another name is refused, as Core
+  would block nothing for it, unless the list does not read. A name that a later list lacks stays, and stops no apply.
 - **Left out:** the Global Application Mode, as a list without an answer of its own follows the settings; the group order
   Primary, as the lists have an order; Cloudflare as a source of TOP1M, which needs a token and comes later; the size of the
   decision cache; DNSBL Control, which is a command line of pfSense's; and DNSBL IPs, which need a set and a rule.

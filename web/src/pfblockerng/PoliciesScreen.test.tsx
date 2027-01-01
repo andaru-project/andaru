@@ -146,6 +146,15 @@ it('adds a policy with a setting of each kind', async () => {
   }]);
 });
 
+it('leaves it to the engine to refuse no domains at all', async () => {
+  const user = userEvent.setup();
+  const { fetch } = show({ [policies]: list({ ...school, top1m: true, top1mTlds: ['com'] }), [`PUT ${policies}/pol_school`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/top1mCount', message: 'At least 1.' }] } }) });
+  const panel = await edit(user, 'School nights');
+  await user.type(within(panel).getByRole('textbox', { name: 'Number of domains' }), '0{Enter}');
+  await waitFor(() => expect(within(panel).getByRole('textbox', { name: 'Number of domains' })).toHaveAccessibleDescription(/At least 1\./));
+  expect(sent(fetch, 'PUT').map(({ body }) => body.top1mCount)).toEqual([0]);
+});
+
 it('says that somebody else changed the policies, and shows what is saved', async () => {
   const user = userEvent.setup();
   let items = [school, guests];
@@ -277,8 +286,8 @@ it('offers the DNS over HTTPS servers that pfBlockerNG knows, and keeps one it d
   await user.type(servers, 'doh.example.net');
   expect(await screen.findByText('pfBlockerNG knows no such server')).toBeInTheDocument();
   await user.clear(servers);
-  await user.click(screen.getByRole('option', { name: 'old.example.net' }));
-  await waitFor(() => expect(screen.queryByText('old.example.net')).not.toBeInTheDocument());
+  await user.click(screen.getByRole('option', { name: 'old.example.net (unknown, not blocked)' }));
+  await waitFor(() => expect(screen.queryByText(/old\.example\.net/)).not.toBeInTheDocument());
   await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(sent(fetch, 'PUT').map(({ body }) => body.dohServers)).toEqual([['dns.quad9.net']]);
@@ -288,7 +297,8 @@ it('says why no DNS over HTTPS server is offered', async () => {
   const user = userEvent.setup();
   show({ [policies]: list({ ...school, blockDoh: true }), '/api/v1/pfblockerng/dohServers': () => jsonResponse(503, { error: { code: 'DOH_SERVERS_UNAVAILABLE', message: 'The list cannot be read.' } }) });
   const panel = await edit(user, 'School nights');
-  await waitFor(() => expect(within(panel).getByRole('combobox', { name: 'Servers to block' })).toHaveAccessibleDescription(/The list cannot be read\./));
+  await waitFor(() => expect(within(panel).getByRole('combobox', { name: 'Servers to block' })).toHaveAccessibleDescription('Leave empty to block all servers that pfBlockerNG knows. The list cannot be read.'));
+  expect(within(panel).getByRole('combobox', { name: 'Servers to block' })).not.toBeInvalid();
 });
 
 it('deletes a policy', async () => {

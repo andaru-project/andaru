@@ -249,7 +249,7 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
     if (!policy.bypass && policy.tldAllow && !policy.tlds?.length) missing.set('tlds', t('pfb.policies.tldsRequired'));
     if (!policy.bypass && policy.top1m && !policy.top1mTlds?.length) missing.set('top1mTlds', t('pfb.policies.tldsRequired'));
     if (missing.size > 0) return refuse(missing);
-    const value = written({ ...policy, top1mCount: Number(count) || undefined });
+    const value = written({ ...policy, top1mCount: count === '' ? undefined : Number(count) });
     void save(() => api.savePfbPolicy(value, saved), t('pfb.policies.saved', { name: value.name }));
   }
 
@@ -322,7 +322,9 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
 // DohServers offers the servers that pfBlockerNG knows, as it can block no others. One that it does not know any more can only be taken out.
 function DohServers({ api, value, error, onChange, onSessionLost }: { api: ApiClient; value: string[]; error: string; onChange(servers: string[]): void; onSessionLost(): void }) {
   const known = useResource(useCallback(() => api.pfbDohServers(), [api]), onSessionLost);
-  return <MultiSelect searchable clearable label={t('pfb.policies.dohServers')} description={t('pfb.policies.dohServers.help')} data={[...new Set([...(known.data ?? []), ...value])]} nothingFoundMessage={known.data && t('pfb.policies.dohServers.noneFound')} value={value} error={error || known.error} onChange={onChange} />;
+  const gone = known.data ? value.filter((server) => !known.data?.includes(server)) : [];
+  const data = [...new Set([...(known.data ?? []), ...value])].map((server) => ({ value: server, label: gone.includes(server) ? t('pfb.policies.dohServers.unknown', { server }) : server }));
+  return <MultiSelect searchable clearable label={t('pfb.policies.dohServers')} description={<>{t('pfb.policies.dohServers.help')}{known.error && <>{' '}<Text span inherit c="var(--mantine-color-error)">{known.error}</Text></>}</>} data={data} nothingFoundMessage={known.data && t('pfb.policies.dohServers.noneFound')} value={value} error={error} onChange={onChange} />;
 }
 
 function DeletePolicy({ saved, ...panel }: PanelProps & { saved: SavedPolicy }) {
