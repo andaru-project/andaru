@@ -774,6 +774,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		return empty, best
 	}
 	if !input.single && input.wire != nil {
+		trimBatch(input.wire, values)
 		if e := schema.changes.Validate(input.wire); e != nil {
 			f := boundaryFault(schemaErrors(e))
 			pick(f, len(input.Operations))

@@ -154,7 +154,7 @@ func TestChannelRefusals(t *testing.T) {
 		"email to duplicate":     {`["ops@example.com"]`, `["ops@example.com","ops@example.com"]`, "/email/to"},
 		"email to same address":  {`["ops@example.com"]`, `["ops@example.com","Ops <OPS@example.com>"]`, "/email/to/1"},
 		"email to bad":           {`["ops@example.com"]`, `["ops"]`, "/email/to/0"},
-		"email to CR":            {`["ops@example.com"]`, `["ops@example.com\r"]`, "/email/to/0"},
+		"email to CR":            {`["ops@example.com"]`, `["ops@exam\rple.com"]`, "/email/to/0"},
 		"email username CR":      {`"username":"a@example.com"`, `"username":"a\r@example.com"`, "/email/username"},
 		"email no password":      {`,"password":{"secret":"P","set":"pw","expectedVersion":"0"}`, "", "/email/password"},
 		"email no username":      {`"username":"a@example.com",`, "", "/email/username"},

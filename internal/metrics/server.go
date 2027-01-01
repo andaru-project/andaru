@@ -303,11 +303,12 @@ func authenticate(auth Auth, next http.Handler, log *slog.Logger) http.Handler {
 		var ok bool
 		if auth.Method == "basic" {
 			user, password, given := r.BasicAuth()
+			password = strings.TrimSpace(password) // as the saved one is
 			gotUser, gotPassword := sha256.Sum256([]byte(user)), sha256.Sum256([]byte(password))
 			// Both compared every time: a wrong username takes as long as a wrong password.
 			userOK := subtle.ConstantTimeCompare(gotUser[:], username[:])
 			passwordOK := subtle.ConstantTimeCompare(gotPassword[:], digest[:])
-			ok = given && userOK&passwordOK == 1
+			ok = given && password != "" && userOK&passwordOK == 1
 		} else {
 			scheme, token, given := strings.Cut(r.Header.Get("Authorization"), " ")
 			got := sha256.Sum256([]byte(strings.TrimLeft(token, " ")))

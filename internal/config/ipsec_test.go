@@ -227,7 +227,7 @@ func TestIPsecSecrets(t *testing.T) {
 	auth := `,"auth":{"localType":"psk","remoteType":"psk","localId":"gw","pskRef":{"secret":"IPSEC_A","set":" s3cret psk ","expectedVersion":"0"}}`
 	p := mustRun(t, &s, `{"operations":[`+ipsecCreate("a", auth)+`]}`)
 	id := p.Created["a"]
-	if !strings.HasPrefix(id, "ips_") || s.Secrets.Scopes["core"]["IPSEC_A"].Kind != "ipsec" || s.Secrets.Scopes["core"]["IPSEC_A"].Value != " s3cret psk " {
+	if !strings.HasPrefix(id, "ips_") || s.Secrets.Scopes["core"]["IPSEC_A"].Kind != "ipsec" || s.Secrets.Scopes["core"]["IPSEC_A"].Value != "s3cret psk" {
 		t.Fatalf("created %q: %+v", id, s.Secrets.Scopes["core"])
 	}
 	if bytes.Contains(p.ConfigBody, []byte("s3cret")) {
@@ -246,9 +246,9 @@ func TestIPsecSecrets(t *testing.T) {
 		return base + `,"auth":{"localType":"psk","remoteType":"eap-mschapv2","localId":"gw","pskRef":{},"eapUsers":[` + users + `]}}`
 	}
 	// {} keeps the pre-shared key; EAP passwords are set, then kept by username whatever their order.
-	mustRun(t, &s, ipsecReplace(s, id, eap(`{"username":"alice","passwordRef":{"secret":"IPSEC_ALICE","set":"a-pw","expectedVersion":"0"}},{"username":"bob","passwordRef":{"secret":"IPSEC_BOB","set":"b-pw","expectedVersion":"0"}}`)))
+	mustRun(t, &s, ipsecReplace(s, id, eap(`{"username":"alice","passwordRef":{"secret":"IPSEC_ALICE","set":"a-pw","expectedVersion":"0"}},{"username":"bob","passwordRef":{"secret":"IPSEC_BOB","set":" b-pw ","expectedVersion":"0"}}`)))
 	c := s.Config.VPN.IPsec[0]
-	if c.Auth.PSKRef == nil || c.Auth.PSKRef.Secret != "IPSEC_A" || s.Secrets.Scopes["core"]["IPSEC_BOB"].Kind != "ipsec" {
+	if c.Auth.PSKRef == nil || c.Auth.PSKRef.Secret != "IPSEC_A" || s.Secrets.Scopes["core"]["IPSEC_BOB"].Kind != "ipsec" || s.Secrets.Scopes["core"]["IPSEC_BOB"].Value != " b-pw " {
 		t.Fatalf("eap set: %+v", c.Auth)
 	}
 	mustRun(t, &s, ipsecReplace(s, id, eap(`{"username":"bob","passwordRef":{}},{"username":"alice","passwordRef":{}}`)))

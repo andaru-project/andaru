@@ -50,6 +50,12 @@ func TestMetricsFiles(t *testing.T) {
 	if conf.Mode != "0600" || !conf.Secret || !strings.Contains(conf.Content, `"digest":"<redacted>"`) {
 		t.Fatalf("metrics.json %+v", conf)
 	}
+	// One saved before written secrets were trimmed hashes as the trimmed one, which the exporter compares.
+	in := metricsInput(t, "openvpn", nil)
+	in.Secrets["METRICS_PW"] = " s3cret\n"
+	if older := metricsFile(t, render(t, in), MetricsConf); older.Real() != conf.Real() {
+		t.Fatalf("metrics.json with white space around the password %s", older.Real())
+	}
 	env := metricsFile(t, r, NodeExporterEnv)
 	if !strings.Contains(env.Content, "ARGS=--web.listen-address=127.0.0.1:9199 ") || !strings.Contains(env.Content, "|pfblockerng-core|pfblockerng-outpost") || !strings.Contains(env.Content, "--collector.textfile.directory=/run/andaru-textfile\n") {
 		t.Fatalf("node-exporter.env %s", env.Content)

@@ -166,6 +166,7 @@
             },
             "set": {
               "type": "string",
+              "minLength": 1,
               "maxLength": 8192
             },
             "expectedVersion": {

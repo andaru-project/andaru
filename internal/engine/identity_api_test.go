@@ -65,7 +65,7 @@ func TestIdentityAPICreationTargetsAndTokenReplay(t *testing.T) {
 		t.Fatalf("stale CAS status=%d body=%s", stale.Code, stale.Body)
 	}
 
-	userBody := `{"login":"worker","displayName":"Worker","kind":"service","enabled":true,"roleIds":["read-only"],"expectedRevision":1}`
+	userBody := `{"login":"worker","displayName":" Worker\t","kind":"service","enabled":true,"roleIds":["read-only"],"expectedRevision":1}`
 	created := identityRequest(handler, http.MethodPost, "/api/v1/users", userBody, "account-create-1")
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create status=%d body=%s", created.Code, created.Body)
@@ -88,7 +88,13 @@ func TestIdentityAPICreationTargetsAndTokenReplay(t *testing.T) {
 		t.Fatalf("bounded user list status=%d body=%s", list.Code, list.Body)
 	}
 
-	tokenBody := `{"accountId":"` + admin.ID + `","name":"automation","scope":["status.read"],"noExpiry":true}`
+	users := httptest.NewRecorder()
+	handler.ServeHTTP(users, rootRequest(http.MethodGet, "/api/v1/users"))
+	if !strings.Contains(users.Body.String(), `"displayName":"Worker"`) {
+		t.Fatalf("a display name keeps the white space around it: %s", users.Body)
+	}
+
+	tokenBody := `{"accountId":"` + admin.ID + `","name":" automation ","scope":["status.read"],"noExpiry":true}`
 	issued := identityRequest(handler, http.MethodPost, "/api/v1/tokens", tokenBody, "token-create-1")
 	if issued.Code != http.StatusCreated {
 		t.Fatalf("token issue status=%d body=%s", issued.Code, issued.Body)
@@ -99,7 +105,7 @@ func TestIdentityAPICreationTargetsAndTokenReplay(t *testing.T) {
 	}
 	tokenList := httptest.NewRecorder()
 	handler.ServeHTTP(tokenList, rootRequest(http.MethodGet, "/api/v1/tokens?accountId="+admin.ID))
-	if tokenList.Code != http.StatusOK || strings.Contains(tokenList.Body.String(), tokenResult.Secret) || !strings.Contains(tokenList.Body.String(), tokenResult.Selector) {
+	if tokenList.Code != http.StatusOK || strings.Contains(tokenList.Body.String(), tokenResult.Secret) || !strings.Contains(tokenList.Body.String(), tokenResult.Selector) || !strings.Contains(tokenList.Body.String(), `"name":"automation"`) {
 		t.Fatalf("credential-free token page status=%d body=%s", tokenList.Code, tokenList.Body)
 	}
 	replayed := identityRequest(handler, http.MethodPost, "/api/v1/tokens", tokenBody, "token-create-1")

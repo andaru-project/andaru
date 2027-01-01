@@ -238,8 +238,9 @@ do not break references. Secrets instead use simple scoped names such as
 The initial network API uses only the core scope. A reference is
 `{"secret":"WAN_PASSWORD"}`. A create/set command adds `set` and
 `expectedVersion`: `"0"` requires absence, otherwise the secret's current version.
-White space around a new value is removed, as it easily comes along with a pasted token. The secrets of VPNs, the PKI, the
-metrics listener, Netplane's devices and add-ons are kept as sent.
+White space around every text of a written object, a secret's new value included, is removed before any check, as it easily
+comes along with what is pasted. The exceptions, each with its reason, are in `internal/config/trim.go`: the passwords of
+IPsec's users, the settings of add-ons, PEM, texts of lines such as list scripts, and a few that are sent or compared exactly.
 Send secret-bearing JSON through stdin from protected storage, **never argv**.
 Read-back `isSet`, `updatedAt` and `version` are metadata, not write commands.
 Omitting a PPPoE password on replacement retains its reference.

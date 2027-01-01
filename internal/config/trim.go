@@ -1,0 +1,80 @@
+package config
+
+import "strings"
+
+// textAsTyped are the texts of written objects that keep the white space around them, by their paths (# is each item of a list),
+// each with the reason. All others are trimmed: TestWrittenTextsTrimmed goes through the schema, so a new field is trimmed unless it
+// is named here.
+var textAsTyped = map[Collection]map[string]string{
+	CollectionIPsec:  {"/auth/eapUsers/#/passwordRef/set": "strongSwan checks what the user types on a device, which Andaru cannot trim"},
+	CollectionAddons: {"/settings": "an add-on may check what its users type, and its settings may be files"},
+	CollectionCAs: {
+		"/certPem":    pemAsTyped,
+		"/crl/pem":    pemAsTyped,
+		"/keyRef/set": pemAsTyped,
+	},
+	CollectionCertificates: {
+		"/certPem":    pemAsTyped,
+		"/chainPem":   pemAsTyped,
+		"/keyRef/set": pemAsTyped,
+	},
+	CollectionTLSCryptKeys: {"/keyRef/set": pemAsTyped},
+	CollectionACMEAccounts: {"/accountKeyRef/set": pemAsTyped},
+	CollectionOIDC: {
+		"/caCertificate": pemAsTyped,
+		"/roles/#/group": "it has to equal the group's name at the provider, and another name must not get the role",
+	},
+	CollectionDHCP:  {"/options/#/data": optionAsTyped},
+	CollectionDHCP6: {"/options/#/data": optionAsTyped},
+	CollectionDDNS: {
+		"/settings/body":             "it is sent as it is",
+		"/settings/success/contains": "a space can be part of what the answer has to hold",
+		"/settings/success/regex":    "a space can be part of what the answer has to match",
+	},
+	CollectionPfBlockerNGIPFeeds:  {"/text": fileAsTyped},
+	CollectionPfBlockerNGDNSFeeds: {"/text": fileAsTyped},
+	CollectionPfBlockerNGScripts:  {"/content": fileAsTyped},
+	CollectionPfBlockerNGHooks:    {"/content": fileAsTyped},
+}
+
+const (
+	pemAsTyped    = "every reader skips white space around PEM, and files that join several need the last line break"
+	optionAsTyped = "it is sent as it is, and a space can be part of it"
+	fileAsTyped   = "it is a text of lines, in which indentation and the last line break belong"
+)
+
+// trimWritten removes the white space around the texts of a written object, before any check: it easily comes along with what is
+// pasted. What was saved earlier stays as it is until it is written again, as a saved configuration has to read back byte for byte.
+func trimWritten(collection Collection, value map[string]any) {
+	trimTexts(textAsTyped[collection], "", value)
+}
+
+func trimTexts(asTyped map[string]string, path string, value any) any {
+	if asTyped[path] != "" {
+		return value
+	}
+	switch v := value.(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case []any:
+		for i := range v {
+			v[i] = trimTexts(asTyped, path+"/#", v[i])
+		}
+	case map[string]any:
+		for name := range v {
+			v[name] = trimTexts(asTyped, path+"/"+name, v[name])
+		}
+	}
+	return value
+}
+
+// trimBatch puts the trimmed values in the batch as it was sent, for the check of its shape.
+func trimBatch(wire any, values []map[string]any) {
+	batch, _ := wire.(map[string]any)
+	operations, _ := batch["operations"].([]any)
+	for i, operation := range operations {
+		if o, ok := operation.(map[string]any); ok && i < len(values) && values[i] != nil {
+			o["value"] = values[i]
+		}
+	}
+}
