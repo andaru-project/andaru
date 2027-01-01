@@ -8,7 +8,7 @@ import type { ScheduleRange } from '../types';
 const wrap = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as const;
 const empty = (value: unknown) => value === '' || (Array.isArray(value) && value.length === 0);
 
-const isRange = (value: unknown): value is ScheduleRange => typeof value === 'object' && value !== null && 'weekdays' in value && Array.isArray(value.weekdays) && 'start' in value && 'end' in value;
+const isRange = (value: unknown): value is ScheduleRange => typeof value === 'object' && value !== null && 'weekdays' in value && Array.isArray(value.weekdays) && value.weekdays.every((day) => typeof day === 'number') && 'start' in value && 'end' in value;
 
 // words is a value as a person reads it: undefined for an object, which only JSON shows whole.
 function words(value: unknown): string | undefined {

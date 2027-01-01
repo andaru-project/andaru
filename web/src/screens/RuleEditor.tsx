@@ -75,7 +75,7 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
     const side = (value: RuleSide): RuleSide => ({ zones: value.zones, addresses: value.addresses, ...(value.not && value.addresses.length > 0 ? { not: true } : {}) });
     try {
       await onSave({ name: name.trim(), ...(description ? { description } : {}), enabled, action, from: side(from), to: side(to), ports, log,
-        ...(schedule ? { schedule, ...(cut ? {} : { cutConnections: false }) } : {}) });
+        ...(schedule ? { schedule, ...(cut && !rule?.cutConnections ? {} : { cutConnections: cut }) } : {}) });
       if (open.current) onClose();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();

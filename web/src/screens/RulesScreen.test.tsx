@@ -713,6 +713,15 @@ it('gives a rule a Schedule, keeps its connections, and takes the schedule away'
   expect(await edit('Always')).toEqual(plain);
 });
 
+it('keeps a stored choice to close connections, as a save that changes nothing else would wait for an apply', async () => {
+  const user = userEvent.setup();
+  const { fetch } = show({ '/api/v1/config': config({ schedules }), '/api/v1/config/rules': list([rule('rul_a', 'LAN out', { schedule: 'sch_night', cutConnections: true })]), 'PUT /api/v1/config/rules/rul_a': { value: rule('rul_a', 'LAN out'), version: '10' } });
+  await user.click(await screen.findByRole('button', { name: 'Edit rule 1, LAN out' }));
+  await user.click(within(await screen.findByRole('dialog', { name: 'Edit rule: LAN out' })).getByRole('button', { name: 'Save rule' }));
+  await waitFor(() => expect(sent(fetch, 'PUT')).toHaveLength(1));
+  expect(JSON.parse(String(sent(fetch, 'PUT')[0]![1]?.body))).toMatchObject({ schedule: 'sch_night', cutConnections: true });
+});
+
 it('offers a Schedule that was added while the rule is open', async () => {
   const user = userEvent.setup();
   show({ '/api/v1/config': config({ schedules }), '/api/v1/config/rules': list([rule('rul_a', 'LAN out')]), '/api/v1/config/schedules': scheduleList({ ...schedules[0]!, id: 'sch_new', name: 'Exam week' }) });

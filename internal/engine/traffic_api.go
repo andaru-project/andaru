@@ -126,6 +126,7 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var links []host.LinkStatus
+	now := leasesNow() // one time for the leases and the Schedules
 	var leases6 []generation.Lease6View
 	leasesAvailable := false
 	var prefixes *generation.PrefixView
@@ -145,7 +146,7 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			links = l
 		}
-		if lv, err := generation.ReadLeaseView(leasesRoot, leasesNow()); err == nil {
+		if lv, err := generation.ReadLeaseView(leasesRoot, now); err == nil {
 			leases6 = lv.V6
 			leasesAvailable = true
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -172,7 +173,7 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Leases6Available:     leasesAvailable,
 		LivePrefixes:         prefixes,
 		Core:                 a.core,
-		Now:                  leasesNow(),
+		Now:                  now,
 	}
 
 	res, err := trafficsim.Simulate(r.Context(), in, req)

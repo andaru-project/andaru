@@ -249,3 +249,9 @@ it('keeps the times of a Schedule apart, and shows other settings with weekdays 
   expect(screen.getByRole('group', { name: /Schedule Day/ })).toHaveTextContent('Mon, Wed 08:00–09:00; Sat 10:00–11:00');
   expect(screen.getByRole('group', { name: /Add-on org.example.app/ })).toHaveTextContent('[{"weekdays":"all"}]');
 });
+
+it('shows times of an add-on whose weekdays are words as they are stored', () => {
+  const app = (start: string) => ({ addons: [{ id: 'org.example.app', settings: { rows: [{ tag: 'a', weekdays: ['Mon'], start, end: '09:00' }] } }] });
+  show(app('07:00'), app('08:00'), ['addons', 'org.example.app']);
+  expect(screen.getByRole('group', { name: /Add-on org.example.app/ })).toHaveTextContent('"weekdays":["Mon"],"start":"08:00"');
+});

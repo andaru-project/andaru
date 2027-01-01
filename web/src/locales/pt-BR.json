@@ -6570,7 +6570,6 @@
   "rules.filter.noMatch": "Nenhuma regra corresponde ao filtro.",
   "rules.filter.placeholder": "Nome, zona, alias ou ação",
   "rules.fixed.antiLockout": "Anti-lockout:",
-  "rules.fixed.established": "O tráfego de uma conexão já permitida, e o que se relaciona a ela, é aceito. Pacotes inválidos são descartados silenciosamente.",
   "rules.fixed.forwards": "Redirecionamentos de porta que permitem seu próprio tráfego: {forwards}.",
   "rules.fixed.local": "Loopback e descoberta de vizinhos IPv6 são aceitos, assim como requisições DHCP nos segmentos atendidos por este firewall.",
   "rules.fixed.management": "SSH (TCP {port}) e a interface web (TCP 8443) neste firewall são sempre aceitos a partir do segmento de gerenciamento, {segment}.",
