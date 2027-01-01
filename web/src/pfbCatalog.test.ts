@@ -44,13 +44,13 @@ describe('pfBlockerNG catalog', () => {
   });
 
   it('shows a saved feed as the catalog has it now, with what is the person\'s own kept', () => {
-    const saved = own({ id: 'id-isc', name: 'Storm', state: 'hold', update: { every: '4h' }, source: 'https://old.example/', script: 'old.star', credential: 'fcr_old' });
+    const saved = own({ id: 'id-isc', name: 'Storm', state: 'hold', update: { every: '4h' }, source: 'https://old.example/', script: 'old.star', credential: 'fcr_old', mirrors: ['https://gone.example/'] });
     expect(feedPayload(feedDraftOf(followCatalog(saved, isc, []), 'ipv4'))).toEqual({ id: 'id-isc', name: 'Storm', family: 'ipv4', kind: 'download', state: 'hold', update: { every: '4h' }, source: isc.source, format: 'auto' });
   });
 
   it('keeps the address and sign-in of a saved feed whose key is part of the address', () => {
     const keyed = known('id-shun', 'Shun', 'Shun', 'https://shun.example/?api_key=_API_KEY_&format=csv', { script: 'ip_pre_shun.star' });
-    const mine = own({ id: 'id-shun', source: 'https://shun.example/?api_key={key}&format=csv', credential: 'fcr_mine', userField: 'user', headers: [{ name: 'X-Key', value: '{key}' }], script: 'old.star' });
+    const mine = own({ id: 'id-shun', source: 'https://shun.example/?api_key={key}&format=csv', credential: 'fcr_mine', userField: 'user', headers: [{ name: 'X-Key', value: '{key}' }], script: 'old.star', mirrors: ['https://mine.example/'] });
     expect(followCatalog(mine, keyed, [])).toEqual({ ...mine, script: 'ip_pre_shun.star' });
     expect(feedOfCatalog(keyed, 'ipv4', [], []).source).toBe(keyed.source);
   });
@@ -83,6 +83,9 @@ describe('pfBlockerNG catalog', () => {
     expect(knownAs(catalog, version)).toBe(isc);
     expect(knownAs(catalog, { ...version, source: 'https://mirror.example/block.txt' })).toBeUndefined();
     expect(knownAs(catalog, { ...version, script: 'ip_pre_mine.star' })).toBeUndefined();
+    expect(knownAs(catalog, { ...version, mirrors: ['https://mirror.example/block.txt'] })).toBeUndefined();
+    const mirrored = { ...isc, mirrors: ['https://mirror.example/block.txt'] };
+    expect(knownAs({ ...catalog, ipv4: [mirrored] }, { ...version, mirrors: [...mirrored.mirrors] })).toBe(mirrored);
     expect(knownAs(catalog, own({}))).toBeUndefined();
   });
 

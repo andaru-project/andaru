@@ -80,6 +80,83 @@ describe('PfbFeedEditor', () => {
     expect(operations[1].value.entries).toEqual([{ kind: 'feed', ref: 'id-drop', enabled: true }, { kind: 'feed', ref: 'id-new', enabled: true }]);
   });
 
+  it.each(['ipv4', 'ipv6', 'dns'] as const)('keeps the mirrors of a feed (%s) that is renamed, and saves those added and removed, without the blank ones', async (family) => {
+    const operations = saves();
+    const mirrors = ['https://one.example/drop.txt', 'https://two.example/drop.txt'];
+    const feed: PfbFeed = { ...drop, family, mirrors };
+    const { editor, onSaved } = await renderEditor({ feed, saved: item(feed), lists: [] });
+    const group = within(editor.getByRole('group', { name: 'Mirrors' }));
+    expect(editor.getByRole('group', { name: 'Mirrors' })).toHaveAccessibleDescription('Tried in order when the address above fails.');
+    fireEvent.change(editor.getByRole('textbox', { name: /^Name/ }), { target: { value: 'renamed' } });
+    save(editor);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(operations[0].value).toMatchObject({ name: 'renamed', mirrors });
+    fireEvent.click(group.getByRole('button', { name: 'Remove mirror 1' }));
+    fireEvent.click(group.getByRole('button', { name: 'Add mirror' }));
+    fireEvent.click(group.getByRole('button', { name: 'Add mirror' }));
+    fireEvent.change(group.getByRole('textbox', { name: 'Mirror 3' }), { target: { value: ' https://three.example/drop.txt ' } });
+    save(editor);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
+    expect(operations[1].value.mirrors).toEqual(['https://two.example/drop.txt', 'https://three.example/drop.txt']);
+  });
+
+  it('shows a refused mirror at its row, past the blank ones, until the rows change', async () => {
+    saves(refusal('/operations/0/value/mirrors/1', 'This address is there already.'));
+    const feed: PfbFeed = { ...drop, mirrors: ['https://one.example/drop.txt'] };
+    const { editor } = await renderEditor({ feed, saved: item(feed) });
+    for (let n = 0; n < 2; n++) fireEvent.click(editor.getByRole('button', { name: 'Add mirror' }));
+    fireEvent.change(editor.getByRole('textbox', { name: 'Mirror 3' }), { target: { value: 'https://one.example/drop.txt' } });
+    save(editor);
+    await waitFor(() => expect(editor.getByRole('textbox', { name: 'Mirror 3' })).toHaveAccessibleDescription('This address is there already.'));
+    expect(editor.getByRole('textbox', { name: 'Mirror 2' })).not.toBeInvalid();
+    // The blank row counts from now on, so the place that was refused is its own.
+    fireEvent.change(editor.getByRole('textbox', { name: 'Mirror 2' }), { target: { value: 'https://two.example/drop.txt' } });
+    expect(editor.queryByText('This address is there already.')).toBeNull();
+  });
+
+  it('takes at most 16 mirrors', async () => {
+    const feed: PfbFeed = { ...drop, mirrors: Array.from({ length: 15 }, (_, i) => `https://m${i}.example/drop.txt`) };
+    const { editor } = await renderEditor({ feed, saved: item(feed) });
+    fireEvent.click(editor.getByRole('button', { name: 'Add mirror' }));
+    expect(editor.getByText('A feed takes at most 16 mirrors.')).toBeInTheDocument();
+    expect(editor.queryByRole('button', { name: 'Add mirror' })).toBeNull();
+  });
+
+  it('saves no mirrors with Authentication on, and says so', async () => {
+    const operations = saves();
+    const feed: PfbFeed = { ...drop, mirrors: ['https://one.example/drop.txt'] };
+    const { editor, onSaved } = await renderEditor({ feed, saved: item(feed), credentials: [item({ id: 'pfc_1', name: 'mine', secrets: { key } })] });
+    const warning = 'A feed with Authentication on has no mirrors. Saving removes them.';
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
+    expect(editor.getByText(warning)).toBeInTheDocument();
+    expect(editor.queryByRole('group', { name: 'Mirrors' })).toBeNull();
+    // Without a mirror there is nothing to lose.
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
+    fireEvent.change(editor.getByRole('textbox', { name: 'Mirror 1' }), { target: { value: ' ' } });
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
+    expect(editor.queryByText(warning)).toBeNull();
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
+    fireEvent.change(editor.getByRole('textbox', { name: 'Mirror 1' }), { target: { value: 'https://one.example/drop.txt' } });
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
+    fireEvent.change(editor.getByRole('combobox', { name: 'Credential set' }), { target: { value: 'pfc_1' } });
+    save(editor);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(operations[0].value).not.toHaveProperty('mirrors');
+  });
+
+  it('shows the mirrors that the catalog has for its feed, and takes them over into a version of one\'s own', async () => {
+    const operations = saves();
+    const { editor, onSaved } = await renderEditor({ feed: isc, saved: item(isc), catalog: read(inCatalog({ mirrors: ['https://two.example/block.txt'] })) });
+    expect(editor.getByRole('textbox', { name: 'Mirror 1' })).toHaveValue('https://two.example/block.txt');
+    expect(editor.getByRole('textbox', { name: 'Mirror 1' })).toHaveAttribute('readonly');
+    expect(editor.queryByRole('button', { name: /mirror/ })).toBeNull();
+    fireEvent.click(editor.getByRole('button', { name: 'Make my own version' }));
+    expect(editor.getByRole('button', { name: 'Remove mirror 1' })).toBeInTheDocument();
+    save(editor);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(operations[0].value).toMatchObject({ catalogFeed: 'id-isc', mirrors: ['https://two.example/block.txt'] });
+  });
+
   // The editor on a page whose lists and catalog are read again while it is open.
   async function renderReread(first: Props, then: Props) {
     const done = { onSaved: vi.fn(), onConflict: vi.fn(), onAdded: vi.fn(), onClose: vi.fn(), onSessionLost: vi.fn() };
@@ -124,7 +201,7 @@ describe('PfbFeedEditor', () => {
   });
 
   it('takes what the catalog has now when that changes while it is open, but not in a version of one\'s own', async () => {
-    const variant = { source: 'https://new.example/block.txt', script: 'ip_pre_new.star' };
+    const variant = { source: 'https://new.example/block.txt', mirrors: ['https://mirror.example/block.txt'], script: 'ip_pre_new.star' };
     const newer = read(inCatalog(variant));
     const operations = saves();
     const first = await renderReread({ feed: isc, saved: item(isc) }, { catalog: newer });
@@ -133,7 +210,7 @@ describe('PfbFeedEditor', () => {
     expect(first.editor.getByRole('textbox', { name: 'Address' })).toHaveValue(variant.source);
     save(first.editor);
     await waitFor(() => expect(first.onSaved).toHaveBeenCalled());
-    expect(operations[0].value).toMatchObject({ description: 'mine', source: variant.source, script: variant.script });
+    expect(operations[0].value).toMatchObject({ description: 'mine', ...variant });
     cleanup();
     const second = await renderReread({ feed: isc, saved: item(isc) }, { catalog: newer });
     fireEvent.click(second.editor.getByRole('button', { name: 'Make my own version' }));

@@ -119,9 +119,10 @@ describe('pfblockerng', () => {
   });
 
   it('signs in only where the feed does: not from a local file, and not once sign-in is off', () => {
-    const d = feedDraftOf(feed, 'ipv4');
+    const d = feedDraftOf({ ...feed, mirrors: ['https://mirror.example/a.txt'] }, 'ipv4');
     for (const written of [feedPayload({ ...d, source: 'FILE:///var/lib/andaru/pfblockerng/feeds/a.txt' }), feedPayload({ ...d, format: 'rsync' }), feedPayload({ ...d, signIn: false })]) {
       for (const key of ['credential', 'userField', 'passwordField', 'headers']) expect(written).not.toHaveProperty(key);
+      expect(written.mirrors).toEqual(['https://mirror.example/a.txt']);
     }
   });
 

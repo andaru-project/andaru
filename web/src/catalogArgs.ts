@@ -4429,6 +4429,7 @@ export interface CatalogArgs {
   "pfb.feed.addCustomFamily": { family: string | number };
   "pfb.feed.addFamily": { family: string | number };
   "pfb.feed.addHeader": Record<never, never>;
+  "pfb.feed.addMirror": Record<never, never>;
   "pfb.feed.allowOldTls": Record<never, never>;
   "pfb.feed.allowOldTls.credentials": Record<never, never>;
   "pfb.feed.allowOldTls.help": Record<never, never>;
@@ -4464,6 +4465,11 @@ export interface CatalogArgs {
   "pfb.feed.local": Record<never, never>;
   "pfb.feed.lookups": Record<never, never>;
   "pfb.feed.lookupsHelp": Record<never, never>;
+  "pfb.feed.mirror": { number: string | number };
+  "pfb.feed.mirrors": Record<never, never>;
+  "pfb.feed.mirrorsFull": { count: number };
+  "pfb.feed.mirrorsHelp": Record<never, never>;
+  "pfb.feed.mirrorsSignIn": Record<never, never>;
   "pfb.feed.nameHelp": Record<never, never>;
   "pfb.feed.named": { family: string | number; name: string | number };
   "pfb.feed.never": Record<never, never>;
@@ -4474,6 +4480,7 @@ export interface CatalogArgs {
   "pfb.feed.passwordField": Record<never, never>;
   "pfb.feed.placeholders": { example: string | number };
   "pfb.feed.removeHeader": { number: string | number };
+  "pfb.feed.removeMirror": { number: string | number };
   "pfb.feed.save": Record<never, never>;
   "pfb.feed.script": Record<never, never>;
   "pfb.feed.script.file": Record<never, never>;

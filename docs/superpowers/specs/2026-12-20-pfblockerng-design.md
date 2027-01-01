@@ -207,7 +207,7 @@ feed by its name or its address:
 | `update` | `updateFrequency`, `ownTime` and its slot | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
 | `downloadFrom` | `bindAddress` | An IP address of the box, IPv4 or IPv6. `0.0.0.0` and `::` are refused. Core uses it for every download, of `rsync` too. `bindAddressV6`, a second one for the other family, is left out |
 | `source`, `format` | `url`, `format` | `auto`, `regex` or `rsync`. White space around an address (each mirror's too) or a header's value is removed when the feed is written, before any check |
-| `mirrors` | `mirrors` | Up to 16 addresses that Core tries in order when `source` fails, each checked as `source` is, but for `_API_KEY_`, which Core does not refuse in one. None may be there twice, `source` included. Refused with a `credential` ([pfBlockerNG#6713](https://github.com/pfBlockerNG/pfBlockerNG/issues/6713)) |
+| `mirrors` | `mirrors` | Up to 16 addresses that Core tries in order when `source` fails, each checked as `source` is, but for `_API_KEY_`, which Core does not refuse in one. None may be there twice, `source` included. `format` and `script` are those of the feed for every address, and a script that fails does not lead to the next one. Refused with a `credential` ([pfBlockerNG#6713](https://github.com/pfBlockerNG/pfBlockerNG/issues/6713)) |
 | `script` | `preScript` | What changes the download before it is read: the ID of a script of the administrator's own, whose file name is refused, or the file name of one that pfBlockerNG ships |
 | `credential`, `userField`, `passwordField`, `headers` | `credential`, `basicUser`, `basicPassword`, `headers` | How it uses a set of credentials. `{field}` in the source or in a header's value stands for one of the set's values. Core knows a set by its name, as the catalog's feeds ask for theirs by the name that the catalog has for it |
 | `text` | `text` | Of a Custom Source only: its content |
@@ -769,7 +769,7 @@ everything where they know it, and its documentation fits both. The look is Anda
   there. Above the catalog, the page shows the feeds that are there: what each is (of the catalog, a version of one's own, one's
   own, or a Custom Source), how often it updates, its last check or why it failed, and the lists that have it, each of which
   it opens. A feed is edited once for all its lists, in an editor that chooses them too, or from the editor of a list, which
-  names the other lists that the change acts on. Of a feed of the catalog, the address, the credentials and the script are
+  names the other lists that the change acts on. Of a feed of the catalog, the address, the mirrors, the credentials and the script are
   shown and not changed; "Make my own version" makes a feed that takes its place in the lists chosen. While the catalog
   is not there, a feed that may be the catalog's keeps those fields as they are and says why, and takes them from the
   catalog once it reads. A feed that lists have is not deleted: the dialog names them. The catalog's
