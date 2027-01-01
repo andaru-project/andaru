@@ -7,6 +7,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/addonscript"
+	"github.com/andaru-project/andaru/internal/aliasfeed"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/secret"
 )
@@ -113,6 +114,15 @@ type address struct {
 	ID, Kind, Address, Prefix, First, Last, URL string
 	Members, Names                              []string
 }
+
+// source is the hash of what an alias whose members are fetched or resolved is filled from, and "" for any other.
+func (a address) source() string {
+	if a.Kind != "url" && a.Kind != "hostnames" {
+		return ""
+	}
+	return aliasfeed.Hash(a.Kind, a.URL, a.Names)
+}
+
 type service struct {
 	ID, Protocol          string
 	Ports, Types, Members []string

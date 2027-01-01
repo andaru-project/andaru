@@ -12,11 +12,14 @@ import (
 // its ranges, each with its weekdays, 1 for Monday, and its times.
 const schedulePrefix = "# schedule "
 
+// zone is the time zone that Schedules follow.
+func (r *renderer) zone() string { return cmp.Or(r.d.Clock.TimeZone, "UTC") }
+
 // schedules declares a set for each Schedule an enabled rule names, and returns their comment lines. The set holds both
 // families while the Schedule is active and nothing otherwise; generation fills it, at each load and as time passes.
 func (f *filter) schedules() string {
 	d := f.R.d
-	zone := cmp.Or(d.Clock.TimeZone, "UTC")
+	zone := f.R.zone()
 	var lines strings.Builder
 	for _, s := range d.Schedules {
 		if !slices.ContainsFunc(d.Rules, func(r rule) bool { return r.Enabled && r.Schedule == s.ID }) {

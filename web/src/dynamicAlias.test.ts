@@ -86,8 +86,8 @@ describe('dynamicAlias', () => {
     expect(addressAliasesForFamily(aliases, 'ipv6', true).map((o) => o.value)).toEqual(['adr_v6']);
   });
 
-  it('offers a combined pfBlockerNG list while a list of either kind, or a DNS setting that blocks by itself, is on', () => {
-    const offered = (ip: boolean, dns: boolean, dnsSettings?: object) => ruleLists({ value: { pfblockerng: { ipSettings: { combined: ['deny'] }, dnsSettings,
+  it('offers a combined pfBlockerNG list while a list of either kind, or a DNS setting or policy that blocks by itself, is on', () => {
+    const offered = (ip: boolean, dns: boolean, dnsSettings?: object, policies?: object[]) => ruleLists({ value: { pfblockerng: { ipSettings: { combined: ['deny'] }, dnsSettings, policies,
       ipLists: [{ id: 'ipl_1', name: 'A', enabled: ip, family: 'ipv4', action: 'deny' }], dnsLists: [{ id: 'dnl_1', name: 'B', enabled: dns }] } } as unknown as Snapshot['value'] })
       .filter((l) => l.offered).map((l) => l.id);
     expect(offered(true, false)).toEqual(['combined:deny']);
@@ -96,6 +96,10 @@ describe('dynamicAlias', () => {
     const off = { tldAllow: false, idn: 'off', safeSearch: false, youtube: 'off', blockDoh: false, top1m: true };
     expect(offered(false, false, {})).toEqual([]);
     expect(offered(false, false, off)).toEqual([]);
-    for (const on of [{ tldAllow: true }, { idn: 'all' }, { safeSearch: true }, { youtube: 'strict' }, { blockDoh: true }]) expect(offered(false, false, { ...off, ...on })).toEqual(['combined:deny']);
+    for (const on of [{ tldAllow: true }, { idn: 'all' }, { safeSearch: true }, { youtube: 'strict' }, { blockDoh: true }]) {
+      expect(offered(false, false, { ...off, ...on })).toEqual(['combined:deny']);
+      expect(offered(false, false, off, [{ enabled: true, ...on }])).toEqual(['combined:deny']);
+      expect(offered(false, false, off, [{ enabled: false, ...on }])).toEqual([]);
+    }
   });
 });

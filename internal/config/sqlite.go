@@ -111,7 +111,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS schedule_creation_identity ON schedule_changes
 
 // pfblockerngDDL holds the versions of pfBlockerNG's feeds, lists, scripts, hooks, credentials and settings, added beside the others as
 // metricsDDL was. A feed of the catalog has the catalog's ID each time it is added, as an add-on has.
-const pfblockerngDDL = `CREATE TABLE IF NOT EXISTS pfblockerng_changes(collection TEXT NOT NULL CHECK(collection IN ('pfblockerng.ipFeeds','pfblockerng.ipLists','pfblockerng.dnsFeeds','pfblockerng.dnsLists','pfblockerng.scripts','pfblockerng.hooks','pfblockerng.credentials','pfblockerng.ipSettings','pfblockerng.dnsSettings')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+const pfblockerngDDL = `CREATE TABLE IF NOT EXISTS pfblockerng_changes(collection TEXT NOT NULL CHECK(collection IN ('pfblockerng.ipFeeds','pfblockerng.ipLists','pfblockerng.dnsFeeds','pfblockerng.dnsLists','pfblockerng.users','pfblockerng.userGroups','pfblockerng.policies','pfblockerng.scripts','pfblockerng.hooks','pfblockerng.credentials','pfblockerng.ipSettings','pfblockerng.dnsSettings')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS pfblockerng_creation_identity ON pfblockerng_changes(object_id) WHERE created=1 AND collection NOT IN ('pfblockerng.ipFeeds','pfblockerng.dnsFeeds');`
 
 // netplaneDDL holds the versions of the devices Netplane polls. Their IDs are their callers', so a removed one can be
@@ -218,7 +218,7 @@ func changeTable(collection Collection) string {
 	switch collection {
 	case CollectionSchedules, CollectionClock:
 		return "schedule_changes"
-	case CollectionPfBlockerNGIPFeeds, CollectionPfBlockerNGIPLists, CollectionPfBlockerNGDNSFeeds, CollectionPfBlockerNGDNSLists, CollectionPfBlockerNGScripts, CollectionPfBlockerNGHooks, CollectionPfBlockerNGCredentials, CollectionPfBlockerNGIPSettings, CollectionPfBlockerNGDNSSettings:
+	case CollectionPfBlockerNGIPFeeds, CollectionPfBlockerNGIPLists, CollectionPfBlockerNGDNSFeeds, CollectionPfBlockerNGDNSLists, CollectionPfBlockerNGUsers, CollectionPfBlockerNGUserGroups, CollectionPfBlockerNGPolicies, CollectionPfBlockerNGScripts, CollectionPfBlockerNGHooks, CollectionPfBlockerNGCredentials, CollectionPfBlockerNGIPSettings, CollectionPfBlockerNGDNSSettings:
 		return "pfblockerng_changes"
 	case CollectionNetplaneDevices:
 		return "netplane_changes"

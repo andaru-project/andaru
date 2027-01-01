@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/pfBlockerNG/pfBlockerNG/go/pfb_core/clientpolicy"
 )
 
@@ -40,22 +41,17 @@ func ScheduleActive(ranges, zone string, now time.Time) (bool, error) {
 	return err == nil && clientpolicy.ScheduleActive(platformRanges(ranges), now, loc), err
 }
 
-// platformRanges reads ranges such as "57@22:00-06:00" into pfBlockerNG's, which end on the day they start: one that
-// goes past midnight becomes two.
+// platformRanges reads ranges such as "57@22:00-06:00" into pfBlockerNG's.
 func platformRanges(ranges string) []clientpolicy.PlatformRange {
 	var out []clientpolicy.PlatformRange
 	for field := range strings.FieldsSeq(ranges) {
 		days, hours, _ := strings.Cut(field, "@")
 		start, end, _ := strings.Cut(hours, "-")
+		var weekdays []int
 		for _, day := range days {
-			n := int(day - '0')
-			if end > start {
-				out = append(out, clientpolicy.PlatformRange{Position: strconv.Itoa(n), Hour: hours})
-				continue
-			}
-			out = append(out, clientpolicy.PlatformRange{Position: strconv.Itoa(n), Hour: start + "-24:00"},
-				clientpolicy.PlatformRange{Position: strconv.Itoa(n%7 + 1), Hour: "0:00-" + end})
+			weekdays = append(weekdays, int(day-'0'))
 		}
+		out = append(out, pfblockerng.ScheduleRanges(weekdays, start, end)...)
 	}
 	return out
 }

@@ -121,9 +121,9 @@ func readMembers(stateDir, id, hash string) (v4, v6 []string) {
 
 // FillAliases loads the last good members of each address alias fed from a URL or from host names into the live
 // filter's sets, in one transaction. Unless the live generation's filter is the one loaded (not a deny-all or factory
-// filter standing in for it), there is nothing to fill.
+// filter standing in for it), there is nothing to fill there. The policies for DNS clients follow the same lists.
 func (r Realizer) FillAliases(ctx context.Context) error {
-	return r.fillLive(ctx, func(script []byte) []byte { return aliasFill(r.StateDir, script) })
+	return errors.Join(r.fillLive(ctx, func(script []byte) []byte { return aliasFill(r.StateDir, script) }), r.followPlatform(ctx))
 }
 
 // fillLive loads what fill returns for the live generation's filter, if that filter is the one loaded.

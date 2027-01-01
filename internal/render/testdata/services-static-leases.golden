@@ -87,7 +87,7 @@ ANDARU_WEB_ARGS=--listen 192.168.40.1:8443 --origin https://192.168.40.1:8443
 ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt
 ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
 
-### /run/pfblockerng/dns_platform.json 0640 owner=root:pfb-core secret=false sources=/dhcp,/dhcp6,/dns
+### /run/pfblockerng/dns_platform.json 0640 owner=root:pfb-core secret=false sources=/dhcp,/dhcp6,/dns,/pfblockerng,/aliases,/schedules
 {
   "version": 1,
   "dns": {
@@ -186,6 +186,9 @@ ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
 }
 
 ### /run/pfblockerng/settings.json 0640 owner=root:pfb-core secret=true sources=/dns
+### /run/pfblockerng/zoneinfo 0640 owner=root:pfb-core secret=false sources=/clock
+UTC
+
 ### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0
 [Match]
 PermanentMACAddress=52:54:00:aa:bb:01

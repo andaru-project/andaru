@@ -310,17 +310,23 @@ feeds that they hold are pfblockerng/ipFeeds. Those that block names in DNS are
 pfblockerng/dnsLists and pfblockerng/dnsFeeds. They need the DNS service, as do
 the settings in pfblockerng/dnsSettings, of which some block without a group:
 tldAllow, idn, safeSearch, youtube and blockDoh. The JSON calls the groups
-lists. The hooks, pfblockerng/hooks, are Starlark scripts that pfBlockerNG
-runs, in order and not as root, before an Update builds the lists
-(hook_pre_*.star) and after it applies them (hook_post_*.star). They run only
-while a group or such a setting is on: pre hooks when an Update builds
-something, post hooks after an apply that put them in place, so none runs when
-the lists were not applied. One that fails or runs out of time does not fail
-the Update. A hook can make web requests with http, which refuses a redirect
-unless follow_redirects = True is given; it cannot start programs.
-Keep secrets out of a hook's text: whoever may read the configuration reads
-it, and history and backups keep it. A secret written into a hook is the
-administrator's own responsibility.
+lists. The policies, pfblockerng/policies, have DNS answer some clients in
+another way, always or while a schedule is active, and the same five settings
+of theirs block without a group too. They are in order, and the first decides,
+but a DNS group of your own text comes before TLD Allow and IDN Blocking of any
+policy, and those before feeds. Whom they are for are pfblockerng/userGroups,
+of pfblockerng/users, networks and address aliases. A DNS group with policyOnly
+blocks only for the clients of the policies that name it. The hooks,
+pfblockerng/hooks, are Starlark scripts that pfBlockerNG runs, in order and not
+as root, before an Update builds the lists (hook_pre_*.star) and after it
+applies them (hook_post_*.star). They run only while a group or such a setting
+is on: pre hooks when an Update builds something, post hooks after an apply
+that put them in place, so none runs when the lists were not applied. One that
+fails or runs out of time does not fail the Update. A hook can make web
+requests with http, which refuses a redirect unless follow_redirects = True is
+given; it cannot start programs. Keep secrets out of a hook's text: whoever may
+read the configuration reads it, and history and backups keep it. A secret
+written into a hook is the administrator's own responsibility.
 
 Commands:
   update  Make the lists from the running configuration now instead of at
@@ -336,7 +342,8 @@ Commands:
           all        every feed, and the country data
           Refused while an Update runs (UPDATE_RUNS), while an apply awaits
           its confirmation (APPLY_PENDING) and while no group, and no DNS
-          setting that blocks by itself, is on (PFBLOCKERNG_OFF)
+          setting or policy that blocks by itself, is on
+          (PFBLOCKERNG_OFF)
   unlocks Print as JSON the addresses that a group blocks and that are let
           through for a while, each with the groups and its end. queued says
           that the last change is not carried out yet: it takes seconds with
@@ -380,12 +387,13 @@ Collections: links, segments, zones, aliases/addresses, aliases/ports, dhcp,
   dhcp6, virtualAddresses, notifications/channels, rules, nat/port-forwards,
   nat/one-to-one, routes, schedules, vpn/wireguard, vpn/ipsec, vpn/openvpn,
   ddns, pfblockerng/ipLists, pfblockerng/ipFeeds, pfblockerng/dnsLists,
-  pfblockerng/dnsFeeds, pfblockerng/scripts, pfblockerng/hooks,
+  pfblockerng/dnsFeeds, pfblockerng/users, pfblockerng/userGroups,
+  pfblockerng/policies, pfblockerng/scripts, pfblockerng/hooks,
   pfblockerng/credentials
 Singletons: management, nat/outbound, dns, upnp, metrics, logs, system,
   oidc, clock, pfblockerng/ipSettings, pfblockerng/dnsSettings
 Lists: rules, nat/port-forwards, nat/one-to-one, pfblockerng/ipLists,
-  pfblockerng/dnsLists, pfblockerng/hooks
+  pfblockerng/dnsLists, pfblockerng/policies, pfblockerng/hooks
 
 Options:
   --version V  the version your last read returned; 0 sets a singleton

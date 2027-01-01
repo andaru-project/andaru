@@ -416,6 +416,14 @@
         "ztaMode": "off"
       }
     },
+    "policy/clients": {
+      "values": {
+        "policies": [],
+        "policyOnlyGroups": [],
+        "userGroups": [],
+        "users": []
+      }
+    },
     "policy/dnsbl": {
       "values": {
         "blockResponse": "null",
@@ -485,5 +493,5 @@
       }
     }
   },
-  "revision": 986087825372976
+  "revision": 4479841806591532
 }

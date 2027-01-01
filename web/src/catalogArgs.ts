@@ -520,10 +520,12 @@ export interface CatalogArgs {
   "aliases.url.required": Record<never, never>;
   "aliases.url.tooLong": { limit: string | number };
   "aliases.use.alias": { name: string | number };
+  "aliases.use.ipList": { name: string | number };
   "aliases.use.management": Record<never, never>;
   "aliases.use.oneToOne": { name: string | number };
   "aliases.use.portForward": { name: string | number };
   "aliases.use.rule": { name: string | number; position: string | number };
+  "aliases.use.userGroup": { name: string | number };
   "aliases.usedBy.count": { count: number };
   "aliases.usedBy.nothing": Record<never, never>;
   "aliases.what": Record<never, never>;
@@ -1194,7 +1196,10 @@ export interface CatalogArgs {
   "changes.object.pfblockerng.ipFeeds": { family: string | number };
   "changes.object.pfblockerng.ipLists": { family: string | number };
   "changes.object.pfblockerng.ipSettings": Record<never, never>;
+  "changes.object.pfblockerng.policies": Record<never, never>;
   "changes.object.pfblockerng.scripts": Record<never, never>;
+  "changes.object.pfblockerng.userGroups": Record<never, never>;
+  "changes.object.pfblockerng.users": Record<never, never>;
   "changes.object.pki.cas": Record<never, never>;
   "changes.object.pki.certificates": Record<never, never>;
   "changes.object.pki.tlsCryptKeys": Record<never, never>;
@@ -1215,6 +1220,7 @@ export interface CatalogArgs {
   "changes.order.pfblockerng.dnsLists": Record<never, never>;
   "changes.order.pfblockerng.hooks": Record<never, never>;
   "changes.order.pfblockerng.ipLists": Record<never, never>;
+  "changes.order.pfblockerng.policies": Record<never, never>;
   "changes.order.rules": Record<never, never>;
   "changes.preview.clean": { version: string | number };
   "changes.preview.errors": Record<never, never>;

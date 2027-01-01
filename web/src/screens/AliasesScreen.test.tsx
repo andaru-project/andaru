@@ -28,6 +28,7 @@ const list = (items: unknown[]) => ({ state: 'saved', savedVersion: '9', items: 
 const config = { state: 'saved', savedVersion: '9', value: {
   segments: [], rules, management: { segment: 'seg_lan', allowedSources: ['adr_pool'] },
   nat: { portForwards: [{ id: 'pfw_a', name: 'web in', enabled: true, from: ['adr_lab'], to: { address: 'adr_nas' } }], oneToOne: [{ id: 'oto_a', name: 'mail', destination: ['adr_lab'] }] },
+  pfblockerng: { ipLists: [{ id: 'ipl_a', name: 'Office', enabled: true, family: 'ipv4', action: 'permit', inbound: { addresses: ['adr_lab'] } }], userGroups: [{ id: 'pug_a', name: 'Children', aliases: ['adr_lab'] }] },
 } };
 
 function show(routes: Parameters<typeof fetchRoutes>[0] = {}, capabilities = ['configuration.read', 'configuration.write']) {
@@ -62,7 +63,7 @@ it('says where each alias is used: rules by their place, groups, the management 
   await screen.findByText('nas');
   expect(cells('nas')[3]).toHaveTextContent('3 uses');
   expect(within(cells('nas')[3]).getAllByRole('listitem', { hidden: true }).map((item) => item.textContent)).toEqual(['Rule 1, Web to the NAS', 'Alias servers', 'Port forward web in']);
-  expect(within(cells('lab')[3]).getAllByRole('listitem', { hidden: true }).map((item) => item.textContent)).toEqual(['Rule 2, Lab out', 'Alias servers', 'Port forward web in', 'One-to-one NAT mail']);
+  expect(within(cells('lab')[3]).getAllByRole('listitem', { hidden: true }).map((item) => item.textContent)).toEqual(['Rule 2, Lab out', 'Alias servers', 'Port forward web in', 'One-to-one NAT mail', 'pfBlockerNG IP group Office', 'pfBlockerNG user group Children']);
   expect(cells('pool')[3]).toHaveTextContent('1 use');
   expect(cells('web')[3]).toHaveTextContent('2 uses');
   expect(cells('usual')[3]).toHaveTextContent('nothing');

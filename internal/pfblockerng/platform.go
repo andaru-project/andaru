@@ -16,6 +16,10 @@ const PlatformFile = "/run/pfblockerng/dns_platform.json"
 // told of a change.
 const DNSCertificateFile = "/run/pfblockerng/dns_tls.pem"
 
+// ZoneFile is the time zone that Core reads the times of Schedules and of its own Updates in, a file as of the time zone
+// database. A generation has the zone's name in its place.
+const ZoneFile = "/run/pfblockerng/zoneinfo"
+
 const (
 	// DNSPort is the port that clients ask on.
 	DNSPort = 53
@@ -43,6 +47,16 @@ type Platform struct {
 	// Upstreams are the servers to forward to, all over one protocol; no server is recursive mode, which asks Unbound.
 	Upstreams []Upstream
 	Static    []Name // the static leases' names
+	// Aliases and Schedules are those that a policy may refer to, by their IDs.
+	Aliases   map[string]Alias
+	Schedules map[string][]PlatformRange
+}
+
+// Alias is an address alias: its networks, or for one whose members are fetched or resolved, which no generation knows, the hash
+// of its source.
+type Alias struct {
+	Networks []string
+	Feed     string
 }
 
 // Upstream is a DNS server: its address with the port, without which Core takes one of the box's own addresses for pfB-DNS itself
@@ -143,8 +157,17 @@ type document struct {
 		docSection
 		Clients map[string]string `json:"clients"`
 	} `json:"firewall"`
-	Aliases   docSection `json:"aliases"`
-	Schedules docSection `json:"schedules"`
+	Aliases struct {
+		docSection
+		Aliases map[string][]string `json:"aliases,omitempty"`
+	} `json:"aliases"`
+	Schedules struct {
+		docSection
+		Schedules map[string][]PlatformRange `json:"schedules,omitempty"`
+	} `json:"schedules"`
+	// Feeds are the hashes of the sources of Aliases whose members are fetched or resolved. Only a generation's document has
+	// them: Placed fills those aliases.
+	Feeds map[string]string `json:"andaruFeeds,omitempty"`
 }
 
 // Document is p as Core's platform document, without a DHCP client's name.
@@ -178,8 +201,19 @@ func (p Platform) Document() []byte {
 	dns.DHCP.Static.docSection = loaded
 	dns.DHCP.Static.Maps = append([]Name{}, p.Static...)
 	d.setClients(nil)
-	// What a policy for a client refers to: Andaru has Core judge none.
-	d.Aliases, d.Schedules = absent, absent
+	d.Aliases.docSection, d.Schedules.docSection = absent, absent
+	if len(p.Aliases) > 0 {
+		d.Aliases.docSection, d.Aliases.Aliases, d.Feeds = loaded, map[string][]string{}, map[string]string{}
+		for id, a := range p.Aliases {
+			d.Aliases.Aliases[id] = append([]string{}, a.Networks...)
+			if a.Feed != "" {
+				d.Feeds[id] = a.Feed
+			}
+		}
+	}
+	if len(p.Schedules) > 0 {
+		d.Schedules.docSection, d.Schedules.Schedules = loaded, p.Schedules
+	}
 	return d.encode()
 }
 
@@ -234,14 +268,18 @@ func (d *document) setClients(names []Name) {
 	}
 }
 
-// WithLeases is raw, a document as Document makes it, with the names of DHCP clients, and with the static names whose
-// addresses no generation knows: those in a delegated prefix.
-func WithLeases(raw []byte, static, clients []Name) ([]byte, error) {
+// Placed is raw, a document as Document makes it, with what no generation knows: the names of DHCP clients, the static names
+// whose addresses are in a delegated prefix, and the members of each alias that a source fills.
+func Placed(raw []byte, static, clients []Name, members func(alias, source string) []string) ([]byte, error) {
 	var d document
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return nil, fmt.Errorf("read the platform document: %w", err)
 	}
 	d.DNS.DHCP.Static.Maps = append(d.DNS.DHCP.Static.Maps, static...)
 	d.setClients(clients)
+	for id, source := range d.Feeds {
+		d.Aliases.Aliases[id] = Networks(members(id, source))
+	}
+	d.Feeds = nil
 	return d.encode(), nil
 }

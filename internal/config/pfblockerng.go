@@ -59,8 +59,12 @@ type pfbSettings struct {
 	// DNSFeeds have no family.
 	DNSFeeds []pfbFeed `json:"dnsFeeds,omitempty"`
 	// DNSLists are in order: Core names the first list that blocks a name.
-	DNSLists []pfbDNSList `json:"dnsLists,omitempty"`
-	Scripts  []pfbScript  `json:"scripts,omitempty"`
+	DNSLists   []pfbDNSList   `json:"dnsLists,omitempty"`
+	Users      []pfbUser      `json:"users,omitempty"`
+	UserGroups []pfbUserGroup `json:"userGroups,omitempty"`
+	// Policies are in order: of rules of the same strength for a name, that of the first decides.
+	Policies []pfbPolicy `json:"policies,omitempty"`
+	Scripts  []pfbScript `json:"scripts,omitempty"`
 	// Hooks run in this order, each at the point in time its name says.
 	Hooks       []pfbHook        `json:"hooks,omitempty"`
 	Credentials []pfbCredentials `json:"credentials,omitempty"`
@@ -98,6 +102,8 @@ type pfbDNSList struct {
 	Response string `json:"response,omitempty"`
 	// Top1M has the list block no name that the settings' TOP1M has.
 	Top1M bool `json:"top1m,omitempty"`
+	// PolicyOnly has the list block only for the clients of the policies that name it.
+	PolicyOnly bool `json:"policyOnly,omitempty"`
 }
 
 // pfbDNSEntry is one feed of a DNS list, by its ID, and what is done with the names in it: deny, permit, which wins over deny,
@@ -344,7 +350,7 @@ func (p *pfbSettings) listOn() bool {
 
 // realized says whether Core has the section: a list or CrowdSec is on, or a setting that blocks by itself. Core may run without, for DNS alone.
 func (p *pfbSettings) realized() bool {
-	return p.DNSSettings.blocks() || p.listOn() || slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled }) ||
+	return pfbBlocksAlone(p.DNSSettings, p.Policies) || p.listOn() || slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled }) ||
 		p.IPSettings != nil && p.IPSettings.CrowdSec != nil && p.IPSettings.CrowdSec.Enabled
 }
 
@@ -572,6 +578,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			held[e.Ref] = true
 		}
 	}
+	validatePfbPolicies(d, seen, unique, bad)
 	if d := s.DNSSettings; d != nil {
 		if d.TLDAllow && len(d.TLDs) == 0 {
 			bad("/pfblockerng/dnsSettings/tlds", msg.New(pfblockerngTLDsEmpty))
@@ -718,6 +725,16 @@ func normalizePfBlockerNG(s *pfbSettings) {
 	if len(s.Credentials) == 0 {
 		s.Credentials = nil
 	}
+	if len(s.Users) == 0 {
+		s.Users = nil
+	}
+	if len(s.UserGroups) == 0 {
+		s.UserGroups = nil
+	}
+	if len(s.Policies) == 0 {
+		s.Policies = nil
+	}
+	normalizePfbPolicies(s)
 	if len(s.Scripts) == 0 {
 		s.Scripts = nil
 	}

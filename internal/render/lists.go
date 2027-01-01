@@ -127,6 +127,8 @@ func (r *renderer) pfblockerng() error {
 			r.find("warning", "DNS_LISTS_WITHOUT_DNS", fmt.Sprintf("/pfblockerng/dnsLists/%d", i), msg.New(listsNamesUnblocked))
 		} else if s.DNSSettings.Blocks() {
 			r.find("warning", "DNS_LISTS_WITHOUT_DNS", "/pfblockerng/dnsSettings", msg.New(listsNamesUnblocked))
+		} else if i := slices.IndexFunc(s.Policies, func(p pfblockerng.Policy) bool { return p.Blocks() }); i >= 0 {
+			r.find("warning", "DNS_LISTS_WITHOUT_DNS", fmt.Sprintf("/pfblockerng/policies/%d", i), msg.New(listsNamesUnblocked))
 		}
 	}
 	refs := s.Refs()
@@ -139,6 +141,8 @@ func (r *renderer) pfblockerng() error {
 	content, shown := s.File(r.In.Secrets, r.pfbDNS())
 	r.result.Files = append(r.result.Files, File{Path: pfblockerng.SettingsFile, Mode: "0640", Owner: "root:pfb-core", Secret: true,
 		Content: shown, real: content, Sources: sources})
+	r.result.Files = append(r.result.Files, File{Path: pfblockerng.ZoneFile, Mode: "0640", Owner: "root:pfb-core",
+		Content: r.zone() + "\n", Sources: []string{"/clock"}})
 	// Root's, so that Core reads them and changes none. Each runs as Core's user.
 	for i, h := range s.Hooks {
 		r.result.Files = append(r.result.Files, File{Path: pfblockerng.HookDir + "/" + h.Name, Mode: "0640", Owner: "root:pfb-core", Content: h.Content,
@@ -331,4 +335,22 @@ func (f *filter) listsOutput(tag string) []string {
 		out = append(out, tag)
 	}
 	return append(out, before...)
+}
+
+// policyRefs gives p the address aliases and the Schedules, which the policies for DNS clients refer to. They are all there, in use or
+// not: until the next Update is done Core goes by the policies it has, and leaves one out whose alias or Schedule is missing.
+func (r *renderer) policyRefs(p *pfblockerng.Platform) {
+	if s, err := pfblockerng.Read(r.In.Declaration); err != nil || s == nil || len(s.Policies) == 0 {
+		return // pfblockerng has said why it does not read
+	}
+	p.Aliases, p.Schedules = map[string]pfblockerng.Alias{}, map[string][]pfblockerng.PlatformRange{}
+	for _, a := range r.d.Aliases.Addresses {
+		elements := r.aliasElements(a)
+		p.Aliases[a.ID] = pfblockerng.Alias{Networks: pfblockerng.Networks(slices.Concat(elements[4], elements[6])), Feed: a.source()}
+	}
+	for _, x := range r.d.Schedules {
+		for _, t := range x.Ranges {
+			p.Schedules[x.ID] = append(p.Schedules[x.ID], pfblockerng.ScheduleRanges(t.Weekdays, t.Start, t.End)...)
+		}
+	}
 }
