@@ -190,7 +190,7 @@ func TestClientFailures(t *testing.T) {
 	}
 }
 
-// A text names the source that the settings have.
+// A text names the source that it is about: the one that the settings have, or the one that failed.
 func TestClientFailuresNameTheSource(t *testing.T) {
 	core := pfbtest.New(t)
 	settings, err := pfblockerng.Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"One","enabled":true,"family":"ipv4","entries":[{"kind":"country","ref":"XK","enabled":true}]}],
@@ -211,7 +211,9 @@ func TestClientFailuresNameTheSource(t *testing.T) {
 		{"extra/geoip", "country_data_old", map[string]any{"reason": "http_status", "status": 401, "provider": "ipinfo"}, "IPinfo"},
 		{"extra/geoip", "country_data_old", map[string]any{"reason": "http_status", "status": 503}, "MaxMind"},
 	} {
+		core.Mu.Lock()
 		core.Failures = []map[string]any{{"resource": f.resource, "stage": "download", "code": f.code, "params": f.params, "since": 1}}
+		core.Mu.Unlock()
 		failures, err := pfblockerng.Client{Socket: core.Socket}.Failures(t.Context())
 		if err != nil {
 			t.Fatal(err)

@@ -348,6 +348,17 @@ func section(declaration json.RawMessage) (*Settings, error) {
 		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, ReservedFilter: true,
 			CIDRLimitV4: 8, CIDRLimitV6: 32}
 	}
+	// Core gets the access of the chosen sources only: that of another stays stored, and its change is nothing to Core.
+	sources := []Source{s.IPSettings.countries(), s.IPSettings.asns()}
+	if !slices.Contains(sources, SourceMaxMind) {
+		s.IPSettings.MaxMind = nil
+	}
+	if !slices.Contains(sources, SourceIPinfo) {
+		s.IPSettings.IPinfoToken = nil
+	}
+	if !slices.Contains(sources, SourceIP2Location) {
+		s.IPSettings.IP2LocationToken = nil
+	}
 	s.localDomain = d.DNS.LocalDomain
 	if s.DNSSettings == nil { // those of a fresh install on pfSense
 		s.DNSSettings = &DNSSettings{Response: "null", Top1MSource: "tranco", Top1MCount: 1000, IDN: "off", IDNMalicious: true, YouTube: "off", Parsing: "ports",
