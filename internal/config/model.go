@@ -486,6 +486,10 @@ type addonConfig struct {
 	BusGrants  addonBusGrants   `json:"busGrants,omitzero"`
 	// Ports are the manifest's, placed, and the administrator's own.
 	Ports []addonPort `json:"ports,omitempty"`
+	// ConfirmedGrants are the grants (addon.GrantNames) that an administrator confirmed for the add-on. Only the store
+	// writes them, at a confirmed install or update (Changes.ConfirmAddon); what a client sends is replaced. A backup
+	// carries them, so a restore pins a catalog entry that asks for no more without asking again.
+	ConfirmedGrants []string `json:"confirmedGrants,omitempty"`
 }
 
 // addonPort is a port, or the range from Port to LastPort, and where it listens: interfaces (segments and WireGuard

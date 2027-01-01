@@ -123,6 +123,7 @@ export interface CatalogArgs {
   "acme.what.configuration": Record<never, never>;
   "acme.what.order": Record<never, never>;
   "acme.what.resource": Record<never, never>;
+  "addons.accessNotConfirmed": Record<never, never>;
   "addons.action.failed": Record<never, never>;
   "addons.busToReview": { count: number };
   "addons.catalog": { date: string | number };
@@ -204,6 +205,7 @@ export interface CatalogArgs {
   "addons.detail.unit": { state: string | number };
   "addons.detail.unit.sub": { state: string | number; sub: string | number };
   "addons.detail.update.download": { version: string | number };
+  "addons.detail.update.grantsUnconfirmed": Record<never, never>;
   "addons.detail.update.line": { version: string | number };
   "addons.detail.update.line.downloaded": { version: string | number };
   "addons.detail.update.line.downloading": { version: string | number };

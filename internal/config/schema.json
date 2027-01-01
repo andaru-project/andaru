@@ -92,7 +92,8 @@
           "items": { "$ref": "#/$defs/addonInterface" }
         },
         "busGrants": { "$ref": "#/$defs/addonBusGrants" },
-        "ports": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/addonPort" } }
+        "ports": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/addonPort" } },
+        "confirmedGrants": { "type": "array", "maxItems": 3, "uniqueItems": true, "items": { "enum": ["systemAccess", "journalAccess", "pfblockerngAccess"] } }
       },
       "required": ["id", "enabled"],
       "additionalProperties": false
@@ -110,7 +111,8 @@
           "items": { "$ref": "#/$defs/addonInterface" }
         },
         "busGrants": { "$ref": "#/$defs/addonBusGrants" },
-        "ports": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/addonPort" } }
+        "ports": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/addonPort" } },
+        "confirmedGrants": { "type": "array", "maxItems": 3, "uniqueItems": true, "items": { "enum": ["systemAccess", "journalAccess", "pfblockerngAccess"] } }
       },
       "required": ["enabled"],
       "additionalProperties": false

@@ -167,8 +167,14 @@ func ResolveManifest(stateDir, slug, digest string) (*Manifest, error) {
 // entry, so the add-on can be updated to it, but PinUnavailable tells render and the syncs to fail closed. A live
 // entry whose slug a pinned one holds is left out.
 func ComposeCatalog(pins map[string]*Manifest, unavailable map[string]bool, live *Catalog) *Catalog {
+	return ComposeCatalogWaiting(pins, unavailable, nil, live)
+}
+
+// ComposeCatalogWaiting is ComposeCatalog where the add-ons in unconfirmed, which have no pin, wait for the grants
+// named (GrantsUnconfirmed): they fail closed as those in unavailable do.
+func ComposeCatalogWaiting(pins map[string]*Manifest, unavailable map[string]bool, unconfirmed map[string][]string, live *Catalog) *Catalog {
 	cat := EmptyCatalog()
-	cat.unavailable = unavailable
+	cat.unavailable, cat.unconfirmed = unavailable, unconfirmed
 	add := func(m *Manifest) {
 		if _, dup := cat.bySlug[m.Slug]; dup {
 			return
@@ -191,4 +197,15 @@ func ComposeCatalog(pins map[string]*Manifest, unavailable map[string]bool, live
 
 // PinUnavailable reports an add-on pinned to a manifest that does not load: it may not render with the entry the
 // catalog lists for it until an update pins that entry.
-func (c *Catalog) PinUnavailable(id string) bool { return c != nil && c.unavailable[id] }
+func (c *Catalog) PinUnavailable(id string) bool {
+	return c != nil && (c.unavailable[id] || len(c.unconfirmed[id]) > 0)
+}
+
+// GrantsUnconfirmed are the grants that the catalog's entry of an installed add-on without a pin declares and that
+// nobody confirmed for it: the add-on fails closed, as PinUnavailable says too, until a confirmed update pins that entry.
+func (c *Catalog) GrantsUnconfirmed(id string) []string {
+	if c == nil {
+		return nil
+	}
+	return c.unconfirmed[id]
+}

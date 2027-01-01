@@ -32,6 +32,7 @@ const (
 	addonsNamedCertificateKeyUnresolved msg.Key = "render.addons.namedCertificateKeyUnresolved"
 	addonsNotInCatalog                  msg.Key = "render.addons.notInCatalog"
 	addonsPinUnavailable                msg.Key = "render.addons.pinUnavailable"
+	addonsGrantsUnconfirmed             msg.Key = "render.addons.grantsUnconfirmed"
 	addonsPodmanMissing                 msg.Key = "render.addons.podmanMissing"
 	addonsSecretReferenceInvalid        msg.Key = "render.addons.secretReferenceInvalid"
 	addonsSecretUnresolved              msg.Key = "render.addons.secretUnresolved"
@@ -261,6 +262,11 @@ func (r *renderer) addons() {
 		basePath := fmt.Sprintf("/addons/%d", i)
 		if r.In.Catalog == nil {
 			r.find("error", "ADDON_NOT_IN_CATALOG", basePath+"/id", msg.New(addonsCatalogUnavailable).With(map[string]any{"id": a.ID}))
+			continue
+		}
+		// A restored add-on that waits for its grants does not run, and stops nothing else (#1167).
+		if waits := r.In.Catalog.GrantsUnconfirmed(a.ID); len(waits) > 0 {
+			r.find("warning", "ADDON_GRANTS_UNCONFIRMED", basePath+"/id", msg.New(addonsGrantsUnconfirmed).With(map[string]any{"id": a.ID, "grants": strings.Join(waits, ", ")}))
 			continue
 		}
 		if r.In.Catalog.PinUnavailable(a.ID) {

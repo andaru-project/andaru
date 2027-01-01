@@ -628,7 +628,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                 <AddonIcon item={detail} size="md" />
                 <Title order={2}>{detail.name}</Title>
                 <Text size="sm" c="dimmed" className="tabular">
-                  {detail.pinUnavailable ? t('addons.versionUnavailable') : versionLabel(detail.name, detail.application, detail.version)}
+                  {detail.grantsUnconfirmed?.length ? t('addons.accessNotConfirmed') : detail.pinUnavailable ? t('addons.versionUnavailable') : versionLabel(detail.name, detail.application, detail.version)}
                 </Text>
                 {detail.hasChangelog && (
                   <AddonReleaseNotes key={detail.slug} api={api} slug={detail.slug} name={detail.name} onSessionLost={onSessionLost} />
@@ -688,9 +688,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                             : canManage
                               ? t('addons.detail.update.download', { version: versionLabel(detail.name, update.application, update.version) })
                               : t('addons.detail.update.needsManager', { version: versionLabel(detail.name, update.application, update.version) })
-                          : detail.pinUnavailable
-                            ? t('addons.detail.update.pinUnavailable')
-                            : t('addons.detail.update.pending', { version: versionLabel(detail.name, detail.application, detail.version) })}
+                          : detail.grantsUnconfirmed?.length
+                            ? t('addons.detail.update.grantsUnconfirmed')
+                            : detail.pinUnavailable
+                              ? t('addons.detail.update.pinUnavailable')
+                              : t('addons.detail.update.pending', { version: versionLabel(detail.name, detail.application, detail.version) })}
                       </Text>
                       <Text size="sm" className="tabular">
                         {(() => {

@@ -75,3 +75,5 @@ The HAProxy add-on can ask pfBlockerNG about each client and refuse one that is 
 Spaces and line breaks around what you type or paste into a setting are now removed when it is saved, also around keys, tokens and passwords of services and VPNs. The password of an account of Andaru and of an IPsec user, and the settings of an add-on, are kept as typed.
 
 An add-on that asks for access to the system, to the logs or to pfBlockerNG can be installed and updated only on System > Add-ons, where you confirm that access. `andaru ctl config` and an API client that sends no confirmation are refused.
+
+After a backup is restored, or settings arrive by sync, an add-on that asks for such access does not run until you confirm the access on that firewall, on System > Add-ons. The rest of the restore is applied as usual.

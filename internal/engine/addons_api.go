@@ -205,7 +205,10 @@ type addonSummary struct {
 	NotInCatalog bool `json:"notInCatalog,omitempty"`
 	// PinUnavailable is an installed add-on whose pinned manifest no longer loads: it lists with the catalog's
 	// entry, so its version is not the installed one, and only saving its update lets it be applied again.
-	PinUnavailable     bool             `json:"pinUnavailable,omitempty"`
+	PinUnavailable bool `json:"pinUnavailable,omitempty"`
+	// GrantsUnconfirmed are the grants that a restored add-on waits for: its catalog entry declares them and nobody
+	// confirmed them on this firewall. It lists as one whose pin does not load, and the update confirms them.
+	GrantsUnconfirmed  []string         `json:"grantsUnconfirmed,omitempty"`
 	HasWebUI           bool             `json:"hasWebUI"`
 	HasChangelog       bool             `json:"hasChangelog"`
 	HasIcon            bool             `json:"hasIcon"`
@@ -311,7 +314,7 @@ func (a *addonsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		a.handleDetail(w, r, m, live, cat.PinUnavailable(m.ID))
+		a.handleDetail(w, r, m, live, cat.PinUnavailable(m.ID), cat.GrantsUnconfirmed(m.ID))
 	case len(parts) == 2 && parts[1] == "stage":
 		switch r.Method {
 		case http.MethodPost:
@@ -767,7 +770,9 @@ func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request, cat, live
 	items := []addonSummary{}
 	if cat != nil {
 		for _, m := range cat.All() {
-			items = append(items, a.buildSummary(r.Context(), m, live, cat.PinUnavailable(m.ID), false, canReadConfig, savedMap, snap, appliedImages, safeMode))
+			item := a.buildSummary(r.Context(), m, live, cat.PinUnavailable(m.ID), false, canReadConfig, savedMap, snap, appliedImages, safeMode)
+			item.GrantsUnconfirmed = cat.GrantsUnconfirmed(m.ID)
+			items = append(items, item)
 		}
 	}
 	// A saved entry with no manifest at all still lists, to configuration readers, so it can be uninstalled or its
@@ -795,7 +800,7 @@ func (a *addonsAPI) handleList(w http.ResponseWriter, r *http.Request, cat, live
 	writeJSON(w, r, http.StatusOK, addonListResponse{Items: items, SafeMode: safeMode})
 }
 
-func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addon.Manifest, live *addon.Catalog, pinUnavailable bool) {
+func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addon.Manifest, live *addon.Catalog, pinUnavailable bool, waits []string) {
 	actor, _ := actorFromRequest(r)
 	canReadConfig := hasCapability(actor, authz.ConfigurationRead)
 	safeMode := generation.ReadSafeMode(a.systemRoot, a.stateDir)
@@ -808,6 +813,7 @@ func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addo
 	snap := a.readStagedSnapshot()
 	appliedImages := a.readLiveAppliedImages()
 	summary := a.buildSummary(r.Context(), m, live, pinUnavailable, true, canReadConfig, savedMap, snap, appliedImages, safeMode)
+	summary.GrantsUnconfirmed = waits
 	saved, installed := savedInstalled(savedMap, m.ID)
 	var deprecations []addon.Deprecation
 	if summary.Saved != nil {

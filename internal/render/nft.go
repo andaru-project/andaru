@@ -211,7 +211,7 @@ func (r *renderer) filterChains() {
 			continue
 		}
 		m, ok := r.In.Catalog.ByID(a.ID)
-		if !ok {
+		if !ok || r.In.Catalog.PinUnavailable(a.ID) { // one without a manifest to run with has no part in the rules
 			continue
 		}
 		for j, ifc := range a.Interfaces {
@@ -1241,7 +1241,7 @@ func (r *renderer) addonOutput() []string {
 			continue
 		}
 		m, ok := r.In.Catalog.ByID(a.ID)
-		if !ok || m.SystemAccess != nil {
+		if !ok || m.SystemAccess != nil || r.In.Catalog.PinUnavailable(a.ID) {
 			continue
 		}
 		units, _ := r.addonSocketUnits(i, a, m)
