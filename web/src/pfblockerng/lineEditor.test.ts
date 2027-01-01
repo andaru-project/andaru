@@ -31,8 +31,13 @@ describe('the parts of a Custom List', () => {
   });
 
   it('tells an entry from a comment in the other lists', () => {
-    expect(parts('^ads#1\\. # note', 'regex')).toEqual([['^ads#1\\.', 'regex'], ['# note', 'comment']]);
+    expect(parts('^ads\\#1\\. # note', 'regex')).toEqual([['^ads\\#1\\.', 'regex'], ['# note', 'comment']]);
+    expect(parts('^ads#1\\.\nads\\\\#2\\', 'regex')).toEqual([['^ads', 'regex'], ['#1\\.', 'comment'], ['ads\\\\', 'regex'], ['#2\\', 'comment']]);
     expect(parts('zip\n# note', 'tlds')).toEqual([['zip', 'name'], ['# note', 'comment']]);
-    expect(parts('192.0.2.0/24 # net')).toEqual([['192.0.2.0/24', 'name'], ['# net', 'comment']]);
+    expect(parts('192.0.2.0/24#net')).toEqual([['192.0.2.0/24', 'name'], ['#net', 'comment']]);
+  });
+
+  it('gives a line that is longer than any entry no colours', () => {
+    expect(parts(`/${'a'.repeat(2000)}\nexample.com`, 'domains')).toEqual([['example.com', 'name']]);
   });
 });

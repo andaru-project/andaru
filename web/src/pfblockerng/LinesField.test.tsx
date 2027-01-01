@@ -88,6 +88,23 @@ describe('the text of a Custom List', () => {
     expect(screen.queryByText('Line 1 is wrong.')).toBeNull();
   });
 
+  it('marks nothing in a new text from the answer about the text before', async () => {
+    vi.useFakeTimers();
+    let answer = (_: object) => {};
+    answers.mockReturnValueOnce(refused(1)).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; })).mockReturnValue(new Promise(() => {}));
+    const { container, rerender } = render(<Field start="0.0.0.0/1" />);
+    const view = await lineEditorIn(container);
+    await pause();
+    expect(marks()).toEqual(['0.0.0.0/1']);
+    enterText(view, 'a');
+    await pause();
+    rerender(<Field lists={[]} />);
+    await pause();
+    expect(answers).toHaveBeenCalledTimes(3);
+    await act(async () => answer(refused(1)));
+    expect(marks()).toEqual([]);
+  });
+
   it('leaves a very long text to the save', async () => {
     vi.useFakeTimers();
     const { container } = render(<Field start={'ü'.repeat(128 * 1024 + 1)} />);
@@ -110,7 +127,11 @@ describe('the text of a Custom List', () => {
     expect(screen.getByRole('textbox')).toHaveAccessibleDescription(/The text is too long\./);
   });
 
-  it('takes no text while a save runs', async () => {
+  it('takes no text while a save runs, also when it is loaded only then', async () => {
+    const early = render(<Field start="a.example" disabled />);
+    await lineEditorIn(early.container);
+    expect(early.container.querySelector('.cm-content')).toHaveAttribute('contenteditable', 'false');
+    early.unmount();
     const { container, rerender } = render(<Field start="a.example" />);
     await lineEditorIn(container);
     rerender(<Field disabled />);
@@ -122,7 +143,7 @@ describe('the text of a Custom List', () => {
   it('says five messages, and that there are more', async () => {
     answers.mockReturnValue(refused(1, 2, 3, 4, 5, 6));
     render(<Field start={'x\nx\nx\nx\nx\nx'} />);
-    expect(await screen.findByText('More lines are wrong. They are marked in the list.')).toBeInTheDocument();
+    expect(await screen.findByText('More lines are wrong. The list marks up to 20 at a time.')).toBeInTheDocument();
     expect(screen.getByText('Line 5 is wrong.')).toBeInTheDocument();
     expect(screen.queryByText('Line 6 is wrong.')).toBeNull();
   });

@@ -1,7 +1,7 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { StreamLanguage, syntaxHighlighting, type StringStream } from '@codemirror/language';
 import { linter, lintGutter, nextDiagnostic, type Diagnostic } from '@codemirror/lint';
-import { Compartment, EditorState, StateEffect } from '@codemirror/state';
+import { Compartment, EditorState, StateEffect, type Text } from '@codemirror/state';
 import { drawSelection, EditorView, keymap, lineNumbers, placeholder } from '@codemirror/view';
 import { tagHighlighter, tags } from '@lezer/highlight';
 import { getNonce } from 'get-nonce';
@@ -39,21 +39,27 @@ function domainToken(stream: StringStream): string | null {
   return NAME;
 }
 
-// In the other lists, a # at the start or after a space begins a comment, and the rest is the entry.
-const entryToken = (entry: string) => (stream: StringStream): string | null => {
+// In the other lists the first # begins a comment, in a regular expression one without a backslash before it, and the rest is
+// the entry.
+const entryToken = (entry: string, text: RegExp) => (stream: StringStream): string | null => {
   if (stream.eatSpace()) return null;
-  if (stream.peek() === '#' && /(^|\s)$/.test(stream.string.slice(0, stream.pos))) {
-    stream.skipToEnd();
-    return COMMENT;
-  }
-  stream.match(/^\S+/);
-  return entry;
+  if (stream.match(text)) return entry;
+  stream.skipToEnd();
+  return COMMENT;
+};
+
+// Longer lines have no colours: no entry is as long, and the patterns take ever longer with the length.
+const maxColoured = 2000;
+const upToLength = (token: (stream: StringStream) => string | null) => (stream: StringStream): string | null => {
+  if (stream.string.length <= maxColoured) return token(stream);
+  stream.skipToEnd();
+  return null;
 };
 
 const languages = {
-  domains: StreamLanguage.define({ token: domainToken }),
-  regex: StreamLanguage.define({ token: entryToken(REGEX) }),
-  tlds: StreamLanguage.define({ token: entryToken(NAME) }),
+  domains: StreamLanguage.define({ token: upToLength(domainToken) }),
+  regex: StreamLanguage.define({ token: upToLength(entryToken(REGEX, /^(?:\\.|[^\s#\\]|\\$)+/)) }),
+  tlds: StreamLanguage.define({ token: upToLength(entryToken(NAME, /^[^\s#]+/)) }),
 };
 export const languageOf = (content: PfbContent | undefined) => languages[content ?? 'tlds'];
 
@@ -91,7 +97,8 @@ export interface LineEditor {
 
 export function createLineEditor({ parent, text, content, placeholder: example, attributes, onChange, check }: LineEditorOptions): LineEditor {
   const editable = new Compartment();
-  let marked: Diagnostic[] = [];
+  // The marks, and the text that they are of: another text has other lines.
+  let marked: { doc?: Text; lines: Diagnostic[] } = { lines: [] };
   const view = new EditorView({
     parent,
     state: EditorState.create({
@@ -106,12 +113,13 @@ export function createLineEditor({ parent, text, content, placeholder: example, 
         linter(async ({ state: { doc } }) => {
           const found = await check(doc.toString());
           if (found) {
-            marked = found.filter(({ line }) => line >= 1 && line <= doc.lines).map(({ line, message }) => {
+            const lines = found.filter(({ line }) => line >= 1 && line <= doc.lines).map(({ line, message }) => {
               const { from, to } = doc.line(line);
-              return { from, to, severity: 'error', message };
+              return { from, to, severity: 'error' as const, message };
             });
+            marked = { doc, lines };
           }
-          return marked;
+          return marked.doc === doc ? marked.lines : [];
         }, { delay: checkDelay, needsRefresh: (update) => update.transactions.some((tr) => tr.effects.some((e) => e.is(checkAgain))) }),
       ],
     }),

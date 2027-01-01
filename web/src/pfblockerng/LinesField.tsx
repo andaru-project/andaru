@@ -78,7 +78,7 @@ export function LinesField({ api, label, description, example, error, value, onC
   const grouped = lists.join();
   useEffect(() => { editor.current?.check(); }, [grouped]);
   useEffect(() => { editor.current?.refresh(); }, [error]);
-  useEffect(() => { editor.current?.disable(disabled); }, [disabled]);
+  useEffect(() => { editor.current?.disable(disabled); }, [disabled, ready]);
   // What a save said is not said twice.
   const said = typeof error === 'string' && wrong.length > 0 && wrong.reduce((rest, { message }) => rest.replace(message, ''), error).trim() === '';
 
