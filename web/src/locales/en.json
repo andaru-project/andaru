@@ -6800,7 +6800,7 @@
   "pfb.groups.title": "User groups",
   "pfb.groups.usedBy": "Policies",
   "pfb.haproxy.addon": "Also turn on “Ask pfBlockerNG about each client” for each frontend that should ask, in the settings of the HAProxy add-on.",
-  "pfb.haproxy.denyOnly": "HAProxy refuses every client that is in a Deny group, even if the group is limited to some traffic or a Permit group has the address too.",
+  "pfb.haproxy.denyOnly": "HAProxy refuses every client that is in a Deny group, even if the group is limited to some traffic or a Permit group has the address too. To let such a client through, add its address to an Exempt group.",
   "pfb.haproxy.failOpen": "While pfBlockerNG does not answer, HAProxy lets requests pass.",
   "pfb.haproxy.intro": "The HAProxy add-on can ask pfBlockerNG about each client and refuse one that pfBlockerNG blocks: a client in a Deny group, or one that CrowdSec bans.",
   "pfb.haproxy.on": "Let HAProxy ask pfBlockerNG",
