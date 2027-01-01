@@ -722,3 +722,17 @@ it('offers a Schedule that was added while the rule is open', async () => {
   await user.click(screen.getByRole('option', { name: 'Exam week' }));
   expect(within(panel).getByRole('switch', { name: /^Close open connections too/ })).toBeChecked();
 });
+
+it('says which connections close for each action, and shows a refused schedule beside its field', async () => {
+  const user = userEvent.setup();
+  show({ '/api/v1/config': config({ schedules }), '/api/v1/config/schedules': scheduleList(), '/api/v1/config/rules': list([rule('rul_a', 'LAN out', { schedule: 'sch_night' })]),
+    'PUT /api/v1/config/rules/rul_a': () => jsonResponse(400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/schedule', message: 'Expected an existing schedule.' }] } }) });
+  await user.click(await screen.findByRole('button', { name: 'Edit rule 1, LAN out' }));
+  const panel = await screen.findByRole('dialog', { name: 'Edit rule: LAN out' });
+  const close = within(panel).getByRole('switch', { name: /^Close open connections too/ });
+  expect(close).toHaveAccessibleDescription(/^When the schedule ends, connections that this rule let through are closed/);
+  await user.click(within(panel).getByRole('radio', { name: /drop/i }));
+  expect(close).toHaveAccessibleDescription(/^When the schedule starts, connections that are already open and that this rule blocks are closed/);
+  await user.click(within(panel).getByRole('button', { name: 'Save rule' }));
+  await waitFor(() => expect(within(panel).getByRole('combobox', { name: 'Schedule' })).toHaveAccessibleDescription(/Expected an existing schedule\./));
+});

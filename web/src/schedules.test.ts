@@ -5,7 +5,7 @@ const night = { weekdays: [5, 7], start: '22:00', end: '06:00' };
 const sunday = { weekdays: [7], start: '00:00', end: '00:00' };
 const morning = { weekdays: [1], start: '09:00', end: '17:00' };
 
-// The same instants as internal/generation's TestScheduleStates, which the packet filter follows.
+// Instants like those of internal/generation's TestScheduleStates, which the packet filter follows.
 it.each([
   ['2026-12-18T20:59:59Z', [night, morning], false], // Friday 21:59:59 in Amsterdam
   ['2026-12-18T21:00:00Z', [night, morning], true], // Friday 22:00
