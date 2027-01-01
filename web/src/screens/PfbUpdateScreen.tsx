@@ -11,6 +11,7 @@ import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
+import { CrowdSecOn } from './PfbSettingsForm';
 
 interface PfbUpdateScreenProps { api: ApiClient; session: Session; changes?: ChangeState; onSessionLost(): void }
 
@@ -145,7 +146,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
             return (
             <Stack>
               {!s.enabled ? (
-                <Alert role="status" title={t('pfb.update.off.title')}>{t('pfb.update.off.text')} {canReadConfig && <Anchor component={Link} to="/pfblockerng/ip">{t('pfb.update.off.link')}</Anchor>}</Alert>
+                <Alert role="status" title={t('pfb.update.off.title')}>{t('pfb.update.off.text')} {canReadConfig && <Anchor component={Link} to="/pfblockerng/ip">{t('pfb.update.off.link')}</Anchor>}{s.crowdsec && <Text size="sm" mt="xs"><CrowdSecOn link={canReadConfig} /></Text>}</Alert>
               ) : (
                 <Paper withBorder p="md" component="section" aria-label={t('pfb.update.state.title')}>
                   <Stack gap="xs">

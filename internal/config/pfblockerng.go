@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -34,6 +35,7 @@ const (
 	pfblockerngFeedUnknown        msg.Key = "config.pfblockerng.feedUnknown"
 	pfblockerngHeadersNotTaken    msg.Key = "config.pfblockerng.headersNotTaken"
 	pfblockerngHostsExpected      msg.Key = "config.pfblockerng.hostsExpected"
+	pfblockerngCrowdSecURL        msg.Key = "config.pfblockerng.crowdsecURL"
 	pfblockerngLimitIPv4Only      msg.Key = "config.pfblockerng.limitIPv4Only"
 	pfblockerngListEmpty          msg.Key = "config.pfblockerng.listEmpty"
 	pfblockerngPlaceholder        msg.Key = "config.pfblockerng.placeholderNotTaken"
@@ -222,6 +224,7 @@ type pfbIPSettings struct {
 	Proxy             *pfbProxy        `json:"proxy,omitempty"`
 	IPinfoToken       *secretReference `json:"ipinfoToken,omitempty"`
 	MaxMind           *pfbMaxMind      `json:"maxmind,omitempty"`
+	CrowdSec          *pfbCrowdSec     `json:"crowdsec,omitempty"`
 	// ReservedFilter keeps private and reserved addresses out of every list's feeds, and holds feeds to the limits: a wider
 	// network becomes the address it was written with. 0 is no limit.
 	ReservedFilter bool           `json:"reservedFilter"`
@@ -247,6 +250,16 @@ type pfbReputation struct {
 type pfbMaxMind struct {
 	Account    string           `json:"account"`
 	LicenseKey *secretReference `json:"licenseKey"`
+}
+
+// crowdSecKeyPath is where the bouncer's key is in the settings.
+const crowdSecKeyPath = "/crowdsec/key"
+
+// pfbCrowdSec is the access to a CrowdSec server, whose decisions Core's bouncer keeps in two sets of their own.
+type pfbCrowdSec struct {
+	Enabled bool             `json:"enabled"`
+	URL     string           `json:"url"`
+	Key     *secretReference `json:"key"`
 }
 
 type pfbProxy struct {
@@ -311,13 +324,21 @@ func (s *pfbIPSettings) secrets() []channelSecret {
 	if s != nil && s.Proxy != nil && s.Proxy.Password != nil {
 		out = append(out, channelSecret{"/proxy/password", s.Proxy.Password})
 	}
+	if s != nil && s.CrowdSec != nil && s.CrowdSec.Key != nil {
+		out = append(out, channelSecret{crowdSecKeyPath, s.CrowdSec.Key})
+	}
 	return out
 }
 
-// realized says whether Core has the section: a list is on, or a setting that blocks by itself. Core may run without, for DNS alone.
+// listOn says whether an IP list is on. Only then does an Update fill the combined sets.
+func (p *pfbSettings) listOn() bool {
+	return slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled })
+}
+
+// realized says whether Core has the section: a list or CrowdSec is on, or a setting that blocks by itself. Core may run without, for DNS alone.
 func (p *pfbSettings) realized() bool {
-	return p.DNSSettings.blocks() || slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled }) ||
-		slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled })
+	return p.DNSSettings.blocks() || p.listOn() || slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled }) ||
+		p.IPSettings != nil && p.IPSettings.CrowdSec != nil && p.IPSettings.CrowdSec.Enabled
 }
 
 // pfbFeeds says whether c holds feeds, whose IDs their creator may give.
@@ -345,6 +366,9 @@ func (p *pfbSettings) coreSecrets() []heldSecret {
 		}
 	}
 	for _, s := range p.IPSettings.secrets() {
+		if s.path == crowdSecKeyPath && !p.IPSettings.CrowdSec.Enabled {
+			continue // Core is given no key of a CrowdSec that is off
+		}
 		out = append(out, heldSecret{path: "/pfblockerng/ipSettings" + s.path, ref: s.ref})
 	}
 	return out
@@ -359,7 +383,7 @@ func (p *pfbSettings) listAddresses() map[string][]int {
 			out[l.ID] = []int{l.family()}
 		}
 	}
-	if p.IPSettings != nil && p.realized() {
+	if p.IPSettings != nil && p.listOn() {
 		for _, class := range p.IPSettings.Combined {
 			out["combined:"+class] = []int{4, 6}
 		}
@@ -376,7 +400,7 @@ func (p *pfbSettings) searchable(family string) []address {
 		}
 	}
 	// A combined list holds both families. Its name is only searched by: the web UI names it by its ID, native as Alias Native.
-	if p.IPSettings != nil && p.realized() {
+	if p.IPSettings != nil && p.listOn() {
 		for _, class := range p.IPSettings.Combined {
 			name := "pfBlockerNG " + class
 			if class == "native" {
@@ -551,6 +575,12 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			_, e1 := netip.ParsePrefix(h)
 			if a, e2 := netip.ParseAddr(h); e1 != nil && (e2 != nil || a.Zone() != "") {
 				bad(fmt.Sprintf("/pfblockerng/ipSettings/allowedHosts/%d", j), msg.New(pfblockerngHostsExpected))
+			}
+		}
+		// Core's bouncer takes no address with a query or a fragment, and Core's check does not look at it.
+		if c := s.IPSettings.CrowdSec; c != nil {
+			if u, err := url.Parse(c.URL); err != nil || !aliasURL(c.URL) || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+				bad("/pfblockerng/ipSettings/crowdsec/url", msg.New(pfblockerngCrowdSecURL))
 			}
 		}
 	}

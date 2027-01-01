@@ -38,7 +38,7 @@ var (
 type pfbLive struct {
 	// pending says that an apply or a rollback has not ended.
 	pending bool
-	// id is the generation that runs, and settings its own, nil while no list and no DNS setting that blocks by itself is on.
+	// id is the generation that runs, and settings its own, nil while no list, no CrowdSec and no DNS setting that blocks by itself is on.
 	id       int
 	settings *pfblockerng.Settings
 	// damaged is the last generation, when it failed on a list's file that does not read, else 0.
@@ -84,7 +84,7 @@ type pfbUpdates struct {
 	// failing is the last look's error, logged once.
 	failing string
 	// An open page repeats these reads, any number of them at once. Their errors are logged once too.
-	noStatus, noSchedule, noUnlocks lastError
+	noStatus, noSchedule, noUnlocks, noCrowdSec lastError
 }
 
 // lastError is how a read that is repeated failed last, so that the same error is not logged each time.

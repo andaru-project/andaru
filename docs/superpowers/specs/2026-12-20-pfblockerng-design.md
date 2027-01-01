@@ -306,7 +306,7 @@ Without this object each of these fields has Core's own default, and the lists c
   address of the box's own networks, a private or reserved address, one of an Exempt list, or one typed in a Custom Source of
   a Permit list, even when a Deny list holds it. The countries and feeds of a Permit list exempt nothing. It never
   includes an `Alias_Deny`, an Alias, a Permit, a Match or a combined list (tried with Core).
-- **The document is there only while a list is on, or pfB-DNS answers DNS.** Without a list on it holds no list and
+- **The document is there only while a list or CrowdSec is on, or pfB-DNS answers DNS.** Without a list on it holds no list that is on and
   starts no Update. Lists that are off beside one that is on are in it too, as `Disabled`.
 - **The revision is made from the document without its secrets, and their names and versions,** so the same
   configuration gives the same file, and another value of a secret another revision. The values themselves are not in
@@ -589,6 +589,14 @@ the script.
 
 **CrowdSec** uses the same files, lock, counters and kind of rule as the lists. Two things differ: Core changes its sets as
 decisions arrive, without an Update, and `--check-settings` does not name them, so Andaru declares them when CrowdSec is on.
+Its rules stand where the groups' rules stand, after the Match and Permit groups and ahead of the Deny groups, so a Permit
+group wins over CrowdSec. An Exempt group does not: Core takes its addresses out of the Deny groups' files, and not out of
+CrowdSec's sets. The rules and their counters are known by `list:crowdsec`, where a group's have its ID. The settings are
+`ipSettings.crowdsec`: on or off, the server's address and the bouncer key. They are not part of the revision that starts
+an Update, as Core follows them when an apply tells it of the file, and Core is given nothing of a CrowdSec that is saved
+and off. Core runs with CrowdSec alone; that is not "a list is on": no Update builds a list then, and a rule cannot name a
+combined list. CrowdSec's bouncer ends the open connections
+of a single address it newly bans (not of a range), whatever a Permit group or Kill States says, as it does in pfBlockerNG.
 
 **Their place** is a setting, as it is in pfBlockerNG today (owner, 2026-12-20). It always comes after established
 connections, the fixed protocol rules and every line about management access, its allowed sources and recovery included.
@@ -683,7 +691,7 @@ everything where they know it, and its documentation fits both. The look is Anda
 - **Firewall > Rules** shows the lists' rules in their place and links to pfBlockerNG. Schedules and aliases stay under
   Firewall, as the administrator's own rules use them too.
 - **Feeds** shows pfBlockerNG's catalog of known feeds, which its feeds bundle holds. The engine asks Core for it
-  (`GetFeedCatalog`), which may use a newer bundle than the image's; while Core does not run, as no list is on, or gives
+  (`GetFeedCatalog`), which may use a newer bundle than the image's; while Core does not run, as nothing of pfBlockerNG is on, or gives
   none that reads, it takes the bundle in the image (`share/feeds.bundle`), as pfSense's page does. It serves the
   IPv4, IPv6 and DNSBL feeds, each a flat list with the alternatives beside the feeds they are of, the categories, and the credentials
   they need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. Without either catalog the answer is a
@@ -863,7 +871,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
   engine asks Core on each scrape. When Core does not answer, node_exporter's are served alone, and with node
   metrics off the answer is 502. The unit list of node_exporter's systemd collector gets both services then: it is a
   text of its own in the rendered files.
-- A program that a check finds down, and another at least 30 s later still does, although a list is on or pfB-DNS answers DNS, and an Update that fails as a whole or that Core does not take, are notifications, each
+- A program that a check finds down, and another at least 30 s later still does, although a list or CrowdSec is on or pfB-DNS answers DNS, and an Update that fails as a whole or that Core does not take, are notifications, each
   raised once and cleared when it is right again. Neither says why: that is in the journal.
 - **Lists and feeds that fail** are one notification, with a line for each list or feed that names it, its
   family and the first reason (Core may keep a script's failure beside a later download's), and one for each

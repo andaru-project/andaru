@@ -365,3 +365,42 @@ func TestListsLog(t *testing.T) {
 		t.Errorf("prefix %q of %d bytes", p, len(p))
 	}
 }
+
+// With CrowdSec on, the filter has its two sets, which Core's check does not name, and blocks both in each direction, ahead
+// of the Deny groups. Core fills them as decisions arrive.
+func TestCrowdSecSets(t *testing.T) {
+	const crowdsec = `"ipSettings":{"place":"listsFirst","crowdsec":{"enabled":true,"url":"http://crowdsec.example:8080","key":{"secret":"CK"}}}`
+	in := listsFixture(t, "filter-two-zones", `{`+crowdsec+`}`)
+	both := func(name string, family int) List {
+		return List{Name: name, Family: family, Action: ListDeny, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}, ID: pfblockerng.CrowdSecID}
+	}
+	if in.Lists == nil || !reflect.DeepEqual(in.Lists.Sets, []List{both("crowdsec_v4", 4), both("crowdsec_v6", 6)}) {
+		t.Fatalf("CrowdSec alone: %+v", in.Lists)
+	}
+	in.Secrets["CK"] = "bouncer-key"
+	f, ok := nftFile(t, render(t, in))
+	if !ok {
+		t.Fatal("no filter")
+	}
+	for _, line := range []string{
+		`set crowdsec_v4 { type ipv4_addr; flags interval; auto-merge; comment "crowdsec"; }`,
+		`set crowdsec_v6 { type ipv6_addr; flags interval; auto-merge; comment "crowdsec"; }`,
+		`iifname @uplinks ip saddr @crowdsec_v4 counter name "crowdsec_v4" counter goto block_drop comment "list:crowdsec"`,
+		`oifname @uplinks ip daddr @crowdsec_v4 counter name "crowdsec_v4" counter goto block_reject comment "list:crowdsec"`,
+		`iifname @uplinks ip6 saddr @crowdsec_v6 counter name "crowdsec_v6" counter goto block_drop comment "list:crowdsec"`,
+		`oifname @uplinks ip6 daddr @crowdsec_v6 counter name "crowdsec_v6" counter goto block_reject comment "list:crowdsec"`,
+	} {
+		if !strings.Contains(f.Content, line) {
+			t.Errorf("no line %s in\n%s", line, f.Content)
+		}
+	}
+	const group = `"ipLists":[{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{}}]`
+	with := listsFixture(t, "filter-two-zones", `{`+group+`,`+crowdsec+`}`, pfblockerng.Set{Name: "pfB_Deny_v4", Family: 4, List: "ipl_1"})
+	if names := []string{with.Lists.Sets[0].Name, with.Lists.Sets[1].Name, with.Lists.Sets[2].Name}; !slices.Equal(names, []string{"crowdsec_v4", "crowdsec_v6", "pfB_Deny_v4"}) {
+		t.Errorf("order %v", names)
+	}
+	off := listsFixture(t, "filter-two-zones", `{`+group+`,`+strings.Replace(crowdsec, `"enabled":true`, `"enabled":false`, 1)+`}`, pfblockerng.Set{Name: "pfB_Deny_v4", Family: 4, List: "ipl_1"})
+	if len(off.Lists.Sets) != 1 {
+		t.Errorf("CrowdSec off: %+v", off.Lists.Sets)
+	}
+}

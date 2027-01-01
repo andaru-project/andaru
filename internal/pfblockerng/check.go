@@ -128,14 +128,14 @@ type Problem struct {
 }
 
 // Check has Core judge a declaration's document and the administrator's scripts, and looks the codes of countries up; nil
-// when the declaration has no list, no DNS setting that blocks by itself, and nothing is wrong with what it has. An error is a check that could not be made, as a *msg.Error.
+// when the declaration has no list, no CrowdSec that is on, no DNS setting that blocks by itself, and nothing is wrong with what it has. An error is a check that could not be made, as a *msg.Error.
 func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*Report, error) {
 	s, err := section(declaration)
 	if err != nil {
 		return nil, err
 	}
 	countries := c.unknownCountries(ctx, s)
-	judged := len(s.feeds())+len(s.IPLists)+len(s.DNSLists) > 0 || s.DNSSettings.Blocks() // by Core, which has nothing to say of the other settings alone
+	judged := len(s.feeds())+len(s.IPLists)+len(s.DNSLists) > 0 || s.DNSSettings.Blocks() || s.CrowdSec() // by Core, which has nothing to say of the other settings alone
 	if !judged && len(s.Scripts)+len(s.Hooks)+len(countries) == 0 {
 		return nil, nil
 	}
@@ -547,6 +547,7 @@ var (
 		"policy/ip.max": "/reputation/max", "policy/ip.maxLimit": "/reputation/maxLimit", "policy/ip.pMax": "/reputation/pMax", "policy/ip.pMaxLimit": "/reputation/pMaxLimit",
 		"policy/ip.dMax": "/reputation/dMax", "policy/ip.dMaxLimit": "/reputation/dMaxLimit", "policy/ip.countryWhitelist": "/reputation/excludedCountries",
 		"extras.maxmindAccount": "/maxmind/account", "extras.maxmindKey": "/maxmind/licenseKey",
+		"crowdsec.enabled": "/crowdsec/enabled", "crowdsec.lapiUrl": "/crowdsec/url", "crowdsec.apiKey": "/crowdsec/key",
 	}
 	coreItem    = regexp.MustCompile(`^feeds/(ipv[46]|dnsbl)\.(feeds|groups)\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?)?`)
 	coreValue   = regexp.MustCompile(`^credentials\.sets\[(\d+)\](?:\.values\[(\d+)\])?`)

@@ -227,6 +227,12 @@ type IPSettings struct {
 		ExcludedCountries []string `json:"excludedCountries"`
 	} `json:"reputation"`
 	KillStates bool `json:"killStates"`
+	// CrowdSec is the CrowdSec server whose decisions Core's bouncer keeps in the sets crowdsec_v4 and crowdsec_v6; nil is none.
+	CrowdSec *struct {
+		Enabled bool   `json:"enabled"`
+		URL     string `json:"url"`
+		Key     Secret `json:"key"`
+	} `json:"crowdsec"`
 }
 
 // DNSSettings are the settings of all DNS lists, and what pfB-DNS blocks or changes by itself. internal/config says what each is.
@@ -267,7 +273,8 @@ func (s *DNSSettings) Blocks() bool {
 	return s.TLDAllow || s.IDN != "off" || s.SafeSearch || s.YouTube != "off" || s.BlockDoH
 }
 
-// Read is the section of a declaration, or nil when no list in it is on and no setting blocks by itself. Core may still run then, to answer DNS (ForDNS).
+// Read is the section of a declaration, or nil when no list in it and no CrowdSec is on and no setting blocks by itself. Core may
+// still run then, to answer DNS (ForDNS).
 func Read(declaration json.RawMessage) (*Settings, error) {
 	s, err := section(declaration)
 	if err != nil || !s.on() {
@@ -297,7 +304,15 @@ func ForDNS() *Settings {
 }
 
 func (s *Settings) on() bool {
-	return slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) || s.blocksNames()
+	return slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) || s.blocksNames() || s.CrowdSec()
+}
+
+// CrowdSecID is what the rules of CrowdSec's two sets and their counters are known by, where a group has its ID.
+const CrowdSecID = "crowdsec"
+
+// CrowdSec says whether Core's CrowdSec bouncer is on.
+func (s *Settings) CrowdSec() bool {
+	return s.IPSettings != nil && s.IPSettings.CrowdSec != nil && s.IPSettings.CrowdSec.Enabled
 }
 
 // blocksNames says that a DNS list is on, or a setting that blocks by itself. Both work only while pfB-DNS answers DNS.
@@ -340,6 +355,10 @@ func section(declaration json.RawMessage) (*Settings, error) {
 func (s *Settings) inUse() *Settings {
 	used := *s
 	used.IPLists, used.IPFeeds, used.DNSLists, used.DNSFeeds, used.Credentials, used.Hooks = nil, nil, nil, nil, nil, nil
+	// Core follows CrowdSec's settings at once, without an Update.
+	ip := *s.IPSettings
+	ip.CrowdSec = nil
+	used.IPSettings = &ip
 	refs := map[string]bool{}
 	for _, l := range s.IPLists {
 		if !l.Enabled {
@@ -404,6 +423,9 @@ func (s *Settings) Refs() map[string]Secret {
 	if m := s.IPSettings.MaxMind; m != nil {
 		out["/pfblockerng/ipSettings/maxmind/licenseKey"] = m.LicenseKey
 	}
+	if s.CrowdSec() { // one that is off gives Core no key
+		out["/pfblockerng/ipSettings/crowdsec/key"] = s.IPSettings.CrowdSec.Key
+	}
 	return out
 }
 
@@ -450,6 +472,8 @@ type FileState struct {
 	ServesDNS bool `json:"-"`
 	// Lists says that a list is on or a DNS setting that blocks by itself, and IPLists that an IP list is on.
 	Lists, IPLists bool `json:"-"`
+	// CrowdSec says that Core's CrowdSec bouncer is on.
+	CrowdSec bool `json:"-"`
 }
 
 // ReadFile is the state of a settings file. Its error says nothing of the content, which holds secrets.
@@ -464,6 +488,9 @@ func ReadFile(content []byte) (FileState, error) {
 			DNS struct {
 				Values struct{ PfbDNSEnabled bool }
 			}
+			CrowdSec struct {
+				Values struct{ Enabled bool }
+			}
 			IPv4  lists `json:"feeds/ipv4"`
 			IPv6  lists `json:"feeds/ipv6"`
 			Names struct {
@@ -475,6 +502,7 @@ func ReadFile(content []byte) (FileState, error) {
 		return FileState{}, errors.New("pfBlockerNG's settings file does not read")
 	}
 	f.ServesDNS = f.Projections.DNS.Values.PfbDNSEnabled
+	f.CrowdSec = f.Projections.CrowdSec.Values.Enabled
 	f.IPLists = slices.ContainsFunc(slices.Concat(f.Projections.IPv4.Values.Groups, f.Projections.IPv6.Values.Groups), func(g group) bool { return g.Action != "Disabled" })
 	f.Lists = f.IPLists || f.Projections.Names.Values.Enabled
 	return f.FileState, nil
@@ -538,6 +566,9 @@ func (l *IPList) narrowed() bool {
 	})
 }
 
+// listOff is Core's word for the action of a list that is off.
+const listOff = "Disabled"
+
 // action is Core's word for the list's action and directions. From pfBlockerNG#5119 on, Core takes an address out of a Deny
 // list only when an earlier one blocks it in at least the same directions, and it does not know what Andaru's rules narrow.
 // So a narrowed Deny list goes to Core as an alias list of the class deny, which stands in for no other list and no other
@@ -545,7 +576,7 @@ func (l *IPList) narrowed() bool {
 func (l *IPList) action() string {
 	switch {
 	case !l.Enabled:
-		return "Disabled"
+		return listOff
 	case l.Action == "exempt":
 		return "Exempt"
 	case l.Action == "alias" || l.Action == "deny" && l.narrowed():
@@ -624,6 +655,11 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	if m := ip.MaxMind; m != nil {
 		account, licenseKey = m.Account, value(m.LicenseKey.Secret)
 	}
+	// The bouncer answers HAProxy with spoa, which Andaru does not use yet; its other settings are read only with that.
+	crowdsec := map[string]any{"enabled": false, "lapiUrl": "", "apiKey": "", "logLevel": "info", "spoa": false}
+	if c := ip.CrowdSec; c != nil && c.Enabled {
+		crowdsec["enabled"], crowdsec["lapiUrl"], crowdsec["apiKey"] = true, c.URL, value(c.Key.Secret)
+	}
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"] = ip.ScheduledUpdates
 	schedule["categoryUpdates"], schedule["categoryFrequency"], schedule["categoryProviders"] = false, "Never", []any{}
@@ -690,9 +726,9 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 			"tldExclusions": items("domain", names.WildcardExclusions), "tldAllow": names.TLDAllow, "tldAllowGtld": items("tld", tlds),
 			"top1m": names.Top1M, "top1mCount": names.Top1MCount, "top1mInclusions": items("tld", names.Top1MTLDs),
 			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", doh)},
+		"crowdsec": crowdsec,
 		// The parts of Core that Andaru does not use yet.
-		"crowdsec": {"enabled": false},
-		"spoa":     {"enabled": false},
+		"spoa": {"enabled": false},
 	}
 }
 

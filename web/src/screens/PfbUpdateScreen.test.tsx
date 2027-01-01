@@ -374,6 +374,13 @@ describe('PfbUpdateScreen', () => {
     expect(screen.queryByText(/scheduled feed updates/i)).toBeNull();
   });
 
+  it('says that CrowdSec is on while no group is in effect', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...off, crowdsec: { running: true, pulledAt: null, failedAt: null, bannedV4: 0, bannedV6: 0 } } });
+    renderUpdate();
+    expect(await screen.findByText(/CrowdSec is on in the running configuration\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'IP › CrowdSec' })).toHaveAttribute('href', '/pfblockerng/ip?tab=crowdsec');
+  });
+
   it('links to the lists while none is in effect, and offers no Update', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': off });
     renderUpdate();

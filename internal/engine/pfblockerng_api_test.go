@@ -238,6 +238,35 @@ func TestPfbStatusOfCountries(t *testing.T) {
 	}
 }
 
+// CrowdSec's state is shown while the settings have it on, with or without a list, and never as running when Core does not say.
+func TestPfbStatusOfCrowdSec(t *testing.T) {
+	b := newPfbBench(t)
+	if s, err := b.status(t.Context(), nil); err != nil || s.CrowdSec != nil {
+		t.Fatalf("CrowdSec is off: %+v %v", s.CrowdSec, err)
+	}
+	b.set.CrowdSec = true
+	b.core.Answer["CrowdSecStatus"] = `{"running":true,"status":{"last_pull":160,"last_error_time":130,"last_error":"hunter2","banned":{"ipv4":{"total":12},"ipv6":{"total":3}}}}`
+	a := &pfbAPI{updates: b.pfbUpdates, down: func(context.Context) ([]string, error) { return nil, nil }}
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, withActor(httptest.NewRequest(http.MethodGet, pfbStatusPath, nil), authz.ConfigurationWrite))
+	if want := `"crowdsec":{"running":true,"pulledAt":"1970-01-01T00:02:40Z","failedAt":"1970-01-01T00:02:10Z","bannedV4":12,"bannedV6":3}}`; w.Code != 200 || !strings.HasSuffix(strings.TrimSpace(w.Body.String()), want) {
+		t.Fatalf("status: %d %s", w.Code, w.Body)
+	}
+	b.core.Answer["CrowdSecStatus"] = `{"running":false,"status":null}`
+	if s, err := b.status(t.Context(), nil); err != nil || s.CrowdSec == nil || s.CrowdSec.Running == nil || *s.CrowdSec.Running || s.CrowdSec.PulledAt != nil {
+		t.Fatalf("the bouncer does not run: %+v %v", s.CrowdSec, err)
+	}
+	// Without a list too.
+	b.set.Lists = false
+	if s, err := b.status(t.Context(), nil); err != nil || s.Enabled || s.CrowdSec == nil || s.CrowdSec.Running == nil {
+		t.Fatalf("CrowdSec alone: %+v %v", s, err)
+	}
+	b.core.Refuse["CrowdSecStatus"] = "internal"
+	if s, err := b.status(t.Context(), nil); err != nil || s.CrowdSec == nil || s.CrowdSec.Running != nil {
+		t.Fatalf("Core does not say: %+v %v", s.CrowdSec, err)
+	}
+}
+
 // An Exempt list has no set, and is in effect as any other: the status has it, and when its feeds were checked.
 func TestPfbStatusOfAnExemptList(t *testing.T) {
 	b := newPfbBench(t)

@@ -8,7 +8,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { newer } from '../changes';
-import { engineText, t } from '../i18n';
+import { engineText, locale, t } from '../i18n';
 import {
   countryDataFailure, feedPath, hasCountryAccess, listFailures,
   limitOptions, combinedEntries, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbPlaces, secretPayload,
@@ -30,8 +30,8 @@ import { UnlocksSection } from './PfbUnlocks';
 
 interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
 
-type Tab = 'general' | 'geoip' | 'reputation' | PfbFamily;
-const tabs: Tab[] = ['general', 'geoip', 'reputation', 'ipv4', 'ipv6'];
+type Tab = 'general' | 'geoip' | 'reputation' | 'crowdsec' | PfbFamily;
+const tabs: Tab[] = ['general', 'geoip', 'reputation', 'crowdsec', 'ipv4', 'ipv6'];
 
 // failedPart is what failed of a list: a feed or some of its countries or AS numbers, or the list itself.
 function failedPart(f: PfbFailure): string {
@@ -166,7 +166,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   const [refused, setRefused] = useState<Partial<Record<Tab, boolean>>>({});
   const [onRefused] = useState(() => {
     const of = (name: Tab) => (now: boolean) => setRefused((all) => ({ ...all, [name]: now }));
-    return { general: of('general'), geoip: of('geoip'), reputation: of('reputation') };
+    return { general: of('general'), geoip: of('geoip'), reputation: of('reputation'), crowdsec: of('crowdsec') };
   });
   const readSeq = useRef(0);
   const resource = useResource(useCallback(async () => {
@@ -210,6 +210,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           })}
           <Tabs.Tab value="geoip" rightSection={refused.geoip && <ErrorDot />}>{t('pfb.ip.tab.geoip')}</Tabs.Tab>
           <Tabs.Tab value="reputation" rightSection={refused.reputation && <ErrorDot />}>{t('pfb.ip.tab.reputation')}</Tabs.Tab>
+          <Tabs.Tab value="crowdsec" rightSection={refused.crowdsec && <ErrorDot />}>{t('pfb.ip.tab.crowdsec')}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="general" pt="md" keepMounted={opened.includes('general')}>
           <Loaded resource={resource} what={t('pfb.ip.what')}>
@@ -233,6 +234,12 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           {statusFailed}
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => <ReputationForm shown={tab === 'reputation'} onRefused={onRefused.reputation} api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} status={status.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
+          </Loaded>
+        </Tabs.Panel>
+        <Tabs.Panel value="crowdsec" pt="md" keepMounted={opened.includes('crowdsec')}>
+          {statusFailed}
+          <Loaded resource={resource} what={t('pfb.ip.what')}>
+            {(data) => <CrowdSecForm shown={tab === 'crowdsec'} onRefused={onRefused.crowdsec} api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} status={status.data} timeZone={timeZone} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
           </Loaded>
         </Tabs.Panel>
         {(['ipv4', 'ipv6'] as const).map((family) => (
@@ -503,6 +510,72 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, on
           {checkedAt && <Text size="sm" className="tabular">{t('pfb.geoip.checked', { time: formatTimestamp(checkedAt, timeZone) })}</Text>}
         </Stack>
       </Paper>
+    </SettingsFrame>
+  );
+}
+
+// --- CrowdSec: a server elsewhere whose banned addresses the firewall blocks
+
+const number = new Intl.NumberFormat(locale);
+const crowdsecDraftOf = (s: PfbIPSettings | null) => ({ enabled: Boolean(s?.crowdsec?.enabled), url: s?.crowdsec?.url ?? '', key: '', dropKey: false, storedKey: s?.crowdsec?.key });
+
+function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, onRefused, onSaved, onConflict, onSessionLost }: FormOnTab & {
+  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; status?: PfbStatus; timeZone: string; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
+}) {
+  const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: crowdsecDraftOf, shown, onRefused, onSaved, onConflict, onSessionLost });
+  const { draft, patch, err, saved } = form;
+  const stored = saved?.crowdsec?.key;
+  const url = draft.url.trim();
+  // A bouncer key has no spaces, and one pasted with some would be refused.
+  const key = draft.dropKey ? undefined : secretPayload(draft.key.trim(), stored, 'pfb_crowdsec');
+  // The address and the key, or neither: one is of no use without the other.
+  const check = () => {
+    const found = new Map<string, string>();
+    // The field of a removed key is disabled, so the address says it.
+    if (url && draft.dropKey) found.set('crowdsec/url', t('pfb.crowdsec.check.dropped'));
+    else if (url && !key) found.set('crowdsec/key', t('pfb.crowdsec.check.key'));
+    if (!url && (key || draft.enabled)) found.set('crowdsec/url', t('pfb.crowdsec.check.url'));
+    return found;
+  };
+  // What runs follows what is applied, not what is saved: Core's word of it, null when it is saved on and not applied
+  // yet, and undefined, with no State section, when there is nothing to say.
+  const state = status?.crowdsec ?? (status && saved?.crowdsec?.enabled ? null : undefined);
+  const failing = state?.failedAt && (!state.pulledAt || state.failedAt > state.pulledAt) ? state.failedAt : undefined;
+  return (
+    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.crowdsec.save')} onSubmit={(e) => void form.submit(e, check, () => ({ crowdsec: url && key ? { enabled: draft.enabled, url, key } : undefined }))}>
+      <Stack>
+        <Paper withBorder p="md" component="section" aria-labelledby="pfb-crowdsec">
+          <Stack gap="sm">
+            <Title order={3} size="h5" id="pfb-crowdsec">{t('pfb.crowdsec.title')}</Title>
+            <Text size="sm" c="dimmed">{t('pfb.crowdsec.intro')}</Text>
+            <Text size="sm">{t('pfb.crowdsec.elsewhere')}</Text>
+            <Text size="sm" c="dimmed">{t('pfb.crowdsec.order')}</Text>
+            <Toggle readOnly={!canWrite} label={t('pfb.crowdsec.on')} checked={draft.enabled} error={err('crowdsec/enabled') ?? err('crowdsec')} onChange={(enabled) => patch({ enabled })} />
+            <TextInput label={t('pfb.crowdsec.url')} description={t('pfb.crowdsec.url.help')} type="url" autoComplete="off" maxLength={512} classNames={{ input: 'mono-input' }} value={draft.url} error={err('crowdsec/url')}
+              onChange={(e) => patch({ url: e.currentTarget.value })} />
+            <SecretField label={t('pfb.crowdsec.key')} stored={stored} value={draft.key} dropped={draft.dropKey} error={err('crowdsec/key')}
+              onChange={(value) => patch({ key: value, dropKey: false })} onDrop={() => patch({ dropKey: !draft.dropKey, key: '' })} />
+            <Text size="sm" c="dimmed">{t('pfb.crowdsec.when')}</Text>
+          </Stack>
+        </Paper>
+        {state !== undefined && (
+          <Paper withBorder p="md" component="section" aria-labelledby="pfb-crowdsec-state">
+            <Stack gap="sm">
+              <Title order={3} size="h5" id="pfb-crowdsec-state">{t('pfb.crowdsec.state.title')}</Title>
+              {state === null && <Text size="sm">{t('pfb.crowdsec.state.notApplied')}</Text>}
+              {state?.running === null && <Alert color="orange" role="status">{t('pfb.crowdsec.state.unknown')}</Alert>}
+              {state?.running === false && <Alert color="orange" role="status"><Linked text={(place) => t('pfb.crowdsec.state.stopped', { place })} to="/system/logs" place={t('pfb.page.logs')} /></Alert>}
+              {state?.running && (
+                <>
+                  {failing && <Alert color="orange" role="status" title={t('pfb.crowdsec.state.failed', { time: formatTimestamp(failing, timeZone) })}><Linked text={(place) => t('pfb.crowdsec.state.failedHelp', { place })} to="/system/logs" place={t('pfb.page.logs')} /></Alert>}
+                  <Text size="sm" className="tabular">{state.pulledAt ? t('pfb.crowdsec.state.pulled', { time: formatTimestamp(state.pulledAt, timeZone) }) : t('pfb.crowdsec.state.neverPulled')}</Text>
+                  {state.pulledAt && <Text size="sm" className="tabular">{t('pfb.crowdsec.state.banned', { v4: number.format(state.bannedV4), v6: number.format(state.bannedV6) })}</Text>}
+                </>
+              )}
+            </Stack>
+          </Paper>
+        )}
+      </Stack>
     </SettingsFrame>
   );
 }

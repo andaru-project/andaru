@@ -94,12 +94,15 @@ export interface PfbIPSettings extends PfbIPSettingsBase {
   ipinfoToken?: SecretView;
   // The access to MaxMind, where the country data comes from.
   maxmind?: { account: string; licenseKey: SecretView };
+  // The CrowdSec server whose banned addresses the firewall blocks, and the bouncer key for it.
+  crowdsec?: { enabled: boolean; url: string; key: SecretView };
 }
 type KeepOrSet = SecretWrite | Record<string, never>;
 export interface PfbIPSettingsWrite extends PfbIPSettingsBase {
   proxy?: { url: string; username?: string; password?: KeepOrSet };
   ipinfoToken?: KeepOrSet;
   maxmind?: { account: string; licenseKey: KeepOrSet };
+  crowdsec?: { enabled: boolean; url: string; key: KeepOrSet };
 }
 
 // hasCountryAccess says whether the settings can get country data from MaxMind: an account, and a key whose value is there.
@@ -131,6 +134,9 @@ export interface PfbStatus {
   lists: Array<{ id: string }>;
   feeds: Array<{ id: string; checkedAt: string | null }>;
   failures: PfbFailure[];
+  // What the CrowdSec connection does, absent while the running configuration has it off. running is null when
+  // pfBlockerNG does not say.
+  crowdsec?: { running: boolean | null; pulledAt: string | null; failedAt: string | null; bannedV4: number; bannedV6: number };
 }
 
 export interface PfbFailure {
@@ -205,12 +211,13 @@ const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n 
 
 export function listFigures(counters: FirewallCounters | undefined, list: { id: string; action: string }): PfbListFigures | undefined {
   if (!counters) return undefined;
-  const found = Object.entries(counters.sets ?? {}).find(([, s]) => s?.list === list.id);
-  if (!found) return { held: false, entries: null, hits: null, sinceLoad: false };
-  const [, set] = found;
-  const own = { packets: count(set.packets) ?? 0, bytes: count(set.bytes) ?? 0 };
+  // A group has one set. CrowdSec has one of each family, counted together; unknown when either is.
+  const sets = Object.values(counters.sets ?? {}).filter((s) => s?.list === list.id);
+  if (sets.length === 0) return { held: false, entries: null, hits: null, sinceLoad: false };
+  const sum = (of: unknown[]) => of.reduce<number | null>((total, n) => (total === null || count(n) === null ? null : total + count(n)!), 0);
+  const own = { packets: sum(sets.map((s) => s.packets)) ?? 0, bytes: sum(sets.map((s) => s.bytes)) ?? 0 };
   const hits = list.action === 'match' ? own : list.action === 'deny' || list.action === 'permit' ? counters.rules?.[`list:${list.id}`] ?? { packets: 0, bytes: 0 } : null;
-  return { held: true, entries: count(set.entries), hits, sinceLoad: list.action === 'match' };
+  return { held: true, entries: sum(sets.map((s) => s.entries)), hits, sinceLoad: list.action === 'match' };
 }
 
 // hasRule says whether an action has rules of its own: an Alias list has a set alone, and an Exempt list neither.
@@ -226,13 +233,18 @@ export function directions(list: Pick<PfbIPList, 'action' | 'inbound' | 'outboun
   return narrows(list.inbound) || narrows(list.outbound) ? t('pfb.lists.dir.narrowed', { directions: base }) : base;
 }
 
+// crowdsecID is what the rules of CrowdSec's two sets are known by, where a group has its ID (pfblockerng.CrowdSecID).
+export const crowdsecID = 'crowdsec';
+
 // placedLists are the lists with a rule as Firewall › Rules shows them: those before the port forwards and own rules,
-// and those after, as internal/render places them. Each part is in Core's order, by the resource of the set,
+// and those after, as internal/render places them, with crowdsec, the row of CrowdSec's rules while it is on. Each part is in Core's order, by the resource of the set,
 // ip-set/<name>/<family>; Match lines come first, then Permit, then Deny. A list that is off has no rule.
-export function placedLists<L extends Pick<PfbIPList, 'name' | 'family' | 'enabled' | 'action' | 'inbound' | 'outbound'>>(lists: L[], place: string | undefined) {
+export function placedLists<L extends Pick<PfbIPList, 'name' | 'family' | 'enabled' | 'action' | 'inbound' | 'outbound'>>(lists: L[], place: string | undefined, crowdsec?: L) {
   const id = (l: L) => `ip-set/${l.name}/${l.family}`;
   const ruled = lists.filter((l) => l.enabled && (l.inbound || l.outbound)).sort((a, b) => (id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0));
-  const [match, permit, deny] = (['match', 'permit', 'deny'] as const).map((a) => ruled.filter((l) => l.action === a));
+  const [match, permit, denied] = (['match', 'permit', 'deny'] as const).map((a) => ruled.filter((l) => l.action === a));
+  // CrowdSec's rules block ahead of the Deny lists' rules.
+  const deny = crowdsec ? [crowdsec, ...denied] : denied;
   if (place === 'ownBeforeDeny') return { before: [...match, ...permit], after: deny };
   if (place === 'ownFirst') return { before: match, after: [...permit, ...deny] };
   return { before: [...match, ...permit, ...deny], after: [] };
@@ -483,17 +495,18 @@ export function secretPayload(typed: string, stored: SecretView | undefined, pre
 // settingsPayload is the saved settings to write back unchanged but for change: each secret kept as it is.
 export function settingsPayload(saved: PfbIPSettings | null, change: Partial<PfbIPSettingsWrite>): PfbIPSettingsWrite {
   const base = saved ?? pfbDefaultSettings;
-  const { proxy, ipinfoToken, maxmind, ...rest } = base;
+  const { proxy, ipinfoToken, maxmind, crowdsec, ...rest } = base;
   return {
     ...rest,
     ...(proxy ? { proxy: { url: proxy.url, ...(proxy.username ? { username: proxy.username } : {}), ...(proxy.password ? { password: {} } : {}) } } : {}),
     ...(ipinfoToken ? { ipinfoToken: {} } : {}),
     ...(maxmind ? { maxmind: { account: maxmind.account, licenseKey: {} } } : {}),
+    ...(crowdsec ? { crowdsec: { enabled: crowdsec.enabled, url: crowdsec.url, key: {} } } : {}),
     ...change,
   };
 }
 
-const settingsField = /^(place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|ipinfoToken|maxmind\/(?:account|licenseKey)|maxmind|reservedFilter|cidrLimitV4|cidrLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
+const settingsField = /^(place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|ipinfoToken|maxmind\/(?:account|licenseKey)|maxmind|crowdsec\/(?:enabled|url|key)|crowdsec|reservedFilter|cidrLimitV4|cidrLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
 
 // settingsErrors maps refusals of the settings onto their fields.
 export const settingsErrors = (error: unknown) => pfbErrors(error, 'ipSettings', -1, settingsField);

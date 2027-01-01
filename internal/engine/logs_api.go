@@ -102,6 +102,7 @@ func andaruMatches() []string {
 	for _, s := range render.AndaruServices {
 		matches = append(matches, "+", "_SYSTEMD_UNIT="+s+".service", "SYSLOG_IDENTIFIER="+s)
 	}
+	matches = append(matches, "+", "_SYSTEMD_UNIT=pfblockerng-core.service", "SYSLOG_IDENTIFIER="+render.CoreBouncerIdentifier)
 	matches = append(matches, "+", "_SYSTEMD_CGROUP=/init.scope")
 	for _, s := range render.AndaruReported {
 		matches = append(matches, "UNIT="+s+".service")
