@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -66,13 +67,14 @@ func assertTrafficSchema(t *testing.T, schema *jsonschema.Schema, body []byte) {
 }
 
 func TestTrafficSimulateAPI(t *testing.T) {
-	// Isolate host lease/prefix paths and clock for determinism.
-	oldLeasesRoot, oldPrefixesRoot, oldLeasesNow := leasesRoot, prefixesRoot, leasesNow
+	// Isolate host lease/prefix/system paths and clock for determinism.
+	oldLeasesRoot, oldPrefixesRoot, oldSystemRoot, oldLeasesNow := leasesRoot, prefixesRoot, systemRoot, leasesNow
 	leasesRoot = t.TempDir()
 	prefixesRoot = t.TempDir()
+	systemRoot = t.TempDir()
 	leasesNow = func() time.Time { return time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC) }
 	t.Cleanup(func() {
-		leasesRoot, prefixesRoot, leasesNow = oldLeasesRoot, oldPrefixesRoot, oldLeasesNow
+		leasesRoot, prefixesRoot, systemRoot, leasesNow = oldLeasesRoot, oldPrefixesRoot, oldSystemRoot, oldLeasesNow
 	})
 
 	respSchema := compileTrafficResponseSchema(t)
@@ -81,26 +83,33 @@ func TestTrafficSimulateAPI(t *testing.T) {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	const segLAN = "seg_00000002-0000-4000-8000-000000000002"
+	const (
+		lnkWAN = "lnk_00000001-0000-4000-8000-000000000001"
+		lnkLAN = "lnk_00000002-0000-4000-8000-000000000002"
+		zonWAN = "zon_00000001-0000-4000-8000-000000000001"
+		zonLAN = "zon_00000002-0000-4000-8000-000000000002"
+		segWAN = "seg_00000001-0000-4000-8000-000000000001"
+		segLAN = "seg_00000002-0000-4000-8000-000000000002"
+	)
 
 	// Live version "1" allows LAN->WAN TCP/443 and has an enabled pfBlockerNG list.
 	liveDecl := json.RawMessage(`{
 		"links": [
-			{"id":"lnk_wan","name":"WAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:01"},
-			{"id":"lnk_lan","name":"LAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:02"}
+			{"id":"` + lnkWAN + `","name":"WAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:01"},
+			{"id":"` + lnkLAN + `","name":"LAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:02"}
 		],
 		"zones": [
-			{"id":"zon_wan","name":"WAN","color":"red"},
-			{"id":"zon_lan","name":"LAN","color":"green"}
+			{"id":"` + zonWAN + `","name":"WAN","color":"red"},
+			{"id":"` + zonLAN + `","name":"LAN","color":"green"}
 		],
 		"segments": [
-			{"id":"seg_wan","name":"WAN","link":"lnk_wan","zone":"zon_wan","addressing":{"ipv4":{"mode":"dhcp"},"ipv6":{"mode":"none"}}},
-			{"id":"` + segLAN + `","name":"LAN","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["192.168.1.1/24"]},"ipv6":{"mode":"none"}}}
+			{"id":"` + segWAN + `","name":"WAN","link":"` + lnkWAN + `","zone":"` + zonWAN + `","addressing":{"ipv4":{"mode":"dhcp"},"ipv6":{"mode":"none"}}},
+			{"id":"` + segLAN + `","name":"LAN","link":"` + lnkLAN + `","zone":"` + zonLAN + `","addressing":{"ipv4":{"mode":"static","addresses":["192.168.1.1/24"]},"ipv6":{"mode":"none"}}}
 		],
-		"management": {"segment":"` + segLAN + `","allowedSources":[],"ssh":{"enabled":true,"port":22,"passwords":false}},
+		"management": {"segment":"` + segLAN + `","allowedSources":[],"standby":{"address":"192.168.1.2/24","gateway":"192.168.1.1"},"ssh":{"enabled":true,"port":22,"passwords":false}},
 		"nat": {"outbound":{"mode":"automatic"}},
 		"rules": [
-			{"id":"rul_out","name":"LAN out","enabled":true,"action":"accept","from":{"zones":["zon_lan"],"addresses":[]},"to":{"zones":["zon_wan"],"addresses":[]},"ports":["tcp/443"],"log":false}
+			{"id":"rul_out","name":"LAN out","enabled":true,"action":"accept","from":{"zones":["` + zonLAN + `"],"addresses":[]},"to":{"zones":["` + zonWAN + `"],"addresses":[]},"ports":["tcp/443"],"log":false}
 		],
 		"pfblockerng": {
 			"ipSettings": {"place": "listsFirst"},
@@ -111,21 +120,21 @@ func TestTrafficSimulateAPI(t *testing.T) {
 	// Saved version "2" drops LAN->WAN TCP/443 (different from live "1").
 	savedDecl := json.RawMessage(`{
 		"links": [
-			{"id":"lnk_wan","name":"WAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:01"},
-			{"id":"lnk_lan","name":"LAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:02"}
+			{"id":"` + lnkWAN + `","name":"WAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:01"},
+			{"id":"` + lnkLAN + `","name":"LAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:02"}
 		],
 		"zones": [
-			{"id":"zon_wan","name":"WAN","color":"red"},
-			{"id":"zon_lan","name":"LAN","color":"green"}
+			{"id":"` + zonWAN + `","name":"WAN","color":"red"},
+			{"id":"` + zonLAN + `","name":"LAN","color":"green"}
 		],
 		"segments": [
-			{"id":"seg_wan","name":"WAN","link":"lnk_wan","zone":"zon_wan","addressing":{"ipv4":{"mode":"static","addresses":["203.0.113.2/24"],"gateway":"203.0.113.1"},"ipv6":{"mode":"none"}}},
-			{"id":"` + segLAN + `","name":"LAN","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["192.168.1.1/24"]},"ipv6":{"mode":"none"}}}
+			{"id":"` + segWAN + `","name":"WAN","link":"` + lnkWAN + `","zone":"` + zonWAN + `","addressing":{"ipv4":{"mode":"static","addresses":["203.0.113.2/24"],"gateway":"203.0.113.1"},"ipv6":{"mode":"none"}}},
+			{"id":"` + segLAN + `","name":"LAN","link":"` + lnkLAN + `","zone":"` + zonLAN + `","addressing":{"ipv4":{"mode":"static","addresses":["192.168.1.1/24"]},"ipv6":{"mode":"none"}}}
 		],
-		"management": {"segment":"` + segLAN + `","allowedSources":[],"ssh":{"enabled":true,"port":22,"passwords":false}},
+		"management": {"segment":"` + segLAN + `","allowedSources":[],"standby":{"address":"192.168.1.2/24","gateway":"192.168.1.1"},"ssh":{"enabled":true,"port":22,"passwords":false}},
 		"nat": {"outbound":{"mode":"automatic"}},
 		"rules": [
-			{"id":"rul_drop","name":"Block out","enabled":true,"action":"drop","from":{"zones":["zon_lan"],"addresses":[]},"to":{"zones":["zon_wan"],"addresses":[]},"ports":["tcp/443"],"log":false}
+			{"id":"rul_drop","name":"Block out","enabled":true,"action":"drop","from":{"zones":["` + zonLAN + `"],"addresses":[]},"to":{"zones":["` + zonWAN + `"],"addresses":[]},"ports":["tcp/443"],"log":false}
 		]
 	}`)
 
@@ -144,6 +153,7 @@ func TestTrafficSimulateAPI(t *testing.T) {
 	core.Answer["LookupListed"] = `{"addresses":[{"address":"1.1.1.1","sets":[],"unknown":[]}]}`
 
 	waiting := false
+	var linksErr error
 	liveLinks := []host.LinkStatus{{
 		Name:             "eth0",
 		LinkType:         "ether",
@@ -151,11 +161,11 @@ func TestTrafficSimulateAPI(t *testing.T) {
 		Addresses:        []host.AddressStatus{{Family: "ipv4", Address: "203.0.113.2", PrefixLength: 24, Scope: "global"}},
 	}}
 	h := newHandlerWithDeps(handlerDeps{
-		readLinks: func(context.Context) ([]host.LinkStatus, error) { return liveLinks, nil },
+		readLinks: func(context.Context) ([]host.LinkStatus, error) { return liveLinks, linksErr },
 		trafficAPI: &trafficAPI{
 			store:      store,
 			stateDir:   stateDir,
-			readLinks:  func(context.Context) ([]host.LinkStatus, error) { return liveLinks, nil },
+			readLinks:  func(context.Context) ([]host.LinkStatus, error) { return liveLinks, linksErr },
 			core:       pfblockerng.Client{Socket: core.Socket},
 			pfbWaiting: func() bool { return waiting },
 		},
@@ -275,7 +285,7 @@ func TestTrafficSimulateAPI(t *testing.T) {
 		t.Fatalf("pfbWaiting must yield unknown, got: %+v", waitRes)
 	}
 
-	// 8. Domain lookup through mock Core.
+	// 8a. Domain lookup without status.read must NOT leak the live DHCP WAN address.
 	core.Answer["SimulateTraffic"] = `{
 		"input": {"kind": "domain", "target": "example.com", "qtype": "A"},
 		"segments": [
@@ -285,7 +295,16 @@ func TestTrafficSimulateAPI(t *testing.T) {
 			{"id": "firewall", "status": "unknown", "code": "platform"}
 		]
 	}`
-	wDom := call(http.MethodPost, trafficSimulatePath, `{"mode":"live","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","destination":"example.com","dstPort":443,"resolveUpstream":true}`, authz.ConfigurationRead)
+	wDomNoStatus := call(http.MethodPost, trafficSimulatePath, `{"mode":"live","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","destination":"example.com","dstPort":443,"resolveUpstream":true}`, authz.ConfigurationRead)
+	if wDomNoStatus.Code != http.StatusOK {
+		t.Fatalf("domain mode (no status.read) expected 200, got %d %s", wDomNoStatus.Code, wDomNoStatus.Body)
+	}
+	if strings.Contains(wDomNoStatus.Body.String(), "203.0.113.2") {
+		t.Fatalf("caller without status.read must not receive live WAN IP: %s", wDomNoStatus.Body)
+	}
+
+	// 8b. Domain lookup with configuration.read + status.read gets the live WAN IP in masquerade/finalTuple.
+	wDom := call(http.MethodPost, trafficSimulatePath, `{"mode":"live","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","destination":"example.com","dstPort":443,"resolveUpstream":true}`, authz.ConfigurationRead, authz.StatusRead)
 	if wDom.Code != http.StatusOK {
 		t.Fatalf("domain mode expected 200, got %d %s", wDom.Code, wDom.Body)
 	}
@@ -298,7 +317,59 @@ func TestTrafficSimulateAPI(t *testing.T) {
 		t.Fatalf("unexpected domain response: %+v", domRes)
 	}
 
-	// 9. When Core is stopped, domain simulation returns 200 with verdict=unknown (never accept).
+	// 9. Failed host link read fails closed with 503 when caller has status.read.
+	linksErr = errors.New("ip failed")
+	wLinkFail := call(http.MethodPost, trafficSimulatePath, `{"mode":"live","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","destination":"1.1.1.1","dstPort":443}`, authz.ConfigurationRead, authz.StatusRead)
+	linksErr = nil
+	if wLinkFail.Code != http.StatusServiceUnavailable {
+		t.Fatalf("readLinks error must return 503, got %d %s", wLinkFail.Code, wLinkFail.Body)
+	}
+
+	// 10. ListsEmpty marker on systemRoot causes live mode to return VerdictUnknown (never accept).
+	listsMarkerDir := filepath.Join(systemRoot, "run", "andaru-boot")
+	if err := os.MkdirAll(listsMarkerDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	listsMarker := filepath.Join(listsMarkerDir, "lists-empty")
+	if err := os.WriteFile(listsMarker, []byte("damaged\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wEmpty := call(http.MethodPost, trafficSimulatePath, `{"mode":"live","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","destination":"1.1.1.1","dstPort":443}`, authz.ConfigurationRead)
+	if err := os.Remove(listsMarker); err != nil {
+		t.Fatal(err)
+	}
+	if wEmpty.Code != http.StatusOK {
+		t.Fatalf("lists-empty expected 200, got %d %s", wEmpty.Code, wEmpty.Body)
+	}
+	var emptyRes trafficsim.Response
+	if err := json.Unmarshal(wEmpty.Body.Bytes(), &emptyRes); err != nil {
+		t.Fatalf("decode lists-empty response: %v", err)
+	}
+	if emptyRes.Verdict != trafficsim.VerdictUnknown {
+		t.Fatalf("lists-empty must yield unknown, got: %+v", emptyRes)
+	}
+
+	// 11. Standby live generation evaluates the derived standby declaration (never 409 NO_LIVE_CONFIGURATION).
+	if err := os.WriteFile(filepath.Join(genDir, "1", "manifest.json"), []byte(`{"id":1,"savedVersion":"`+string(verLive)+`","standby":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wStandby := call(http.MethodPost, trafficSimulatePath, `{"mode":"live","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","destination":"192.168.1.2","dstPort":22}`, authz.ConfigurationRead)
+	if wStandby.Code != http.StatusOK {
+		t.Fatalf("standby live generation must return 200, got %d %s", wStandby.Code, wStandby.Body)
+	}
+	assertTrafficSchema(t, respSchema, wStandby.Body.Bytes())
+	var standbyRes trafficsim.Response
+	if err := json.Unmarshal(wStandby.Body.Bytes(), &standbyRes); err != nil {
+		t.Fatalf("decode standby response: %v", err)
+	}
+	if standbyRes.Verdict != trafficsim.VerdictAccept {
+		t.Fatalf("standby SSH to standby address must be accepted, got: %+v", standbyRes)
+	}
+	if err := os.WriteFile(filepath.Join(genDir, "1", "manifest.json"), []byte(`{"id":1,"savedVersion":"`+string(verLive)+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 12. When Core is stopped, domain simulation returns 200 with verdict=unknown (never accept).
 	core.Stop()
 	wCoreDown := call(http.MethodPost, trafficSimulatePath, `{"mode":"live","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","destination":"example.com","dstPort":443,"resolveUpstream":true}`, authz.ConfigurationRead)
 	if wCoreDown.Code != http.StatusOK {

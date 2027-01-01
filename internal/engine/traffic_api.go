@@ -7,7 +7,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
 
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
@@ -124,31 +126,47 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var links []host.LinkStatus
-	if a.readLinks != nil {
-		if l, err := a.readLinks(r.Context()); err == nil {
-			links = l
-		} else if r.Context().Err() == nil {
-			slog.WarnContext(r.Context(), "host links unavailable for traffic simulation", "error", err)
-		}
-	}
-
 	var leases6 []generation.Lease6View
 	leasesAvailable := false
-	if lv, err := generation.ReadLeaseView(leasesRoot, leasesNow()); err == nil {
-		leases6 = lv.V6
-		leasesAvailable = true
-	}
-
 	var prefixes *generation.PrefixView
-	if pv, err := generation.ReadPrefixView(prefixesRoot); err == nil {
-		prefixes = &pv
+
+	// Live host links, DHCPv6 leases, and delegated prefixes carry live WAN addresses, client hostnames,
+	// and ISP prefixes gated behind status.read; omit them for callers without status.read.
+	actor, hasActor := actorFromRequest(r)
+	if hasActor && (actor.Root || hasCapability(actor, authz.StatusRead)) {
+		if a.readLinks != nil {
+			l, err := a.readLinks(r.Context())
+			if err != nil {
+				if r.Context().Err() == nil {
+					slog.ErrorContext(r.Context(), "host links unavailable for traffic simulation", "error", err)
+				}
+				writeMessage(w, r, http.StatusServiceUnavailable, "TRAFFIC_UNAVAILABLE", msg.New(trafficUnavailable))
+				return
+			}
+			links = l
+		}
+		if lv, err := generation.ReadLeaseView(leasesRoot, leasesNow()); err == nil {
+			leases6 = lv.V6
+			leasesAvailable = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			slog.ErrorContext(r.Context(), "DHCP leases unavailable for traffic simulation", "error", err)
+			writeMessage(w, r, http.StatusServiceUnavailable, "TRAFFIC_UNAVAILABLE", msg.New(trafficUnavailable))
+			return
+		}
+		if pv, err := generation.ReadPrefixView(prefixesRoot); err == nil {
+			prefixes = &pv
+		} else if !errors.Is(err, os.ErrNotExist) {
+			slog.ErrorContext(r.Context(), "delegated prefixes unavailable for traffic simulation", "error", err)
+			writeMessage(w, r, http.StatusServiceUnavailable, "TRAFFIC_UNAVAILABLE", msg.New(trafficUnavailable))
+			return
+		}
 	}
 
 	in := trafficsim.Input{
 		Declaration:          targetDecl,
 		LiveDeclaration:      liveDecl,
 		SavedDiffersFromLive: savedDiffersFromLive,
-		PfbWaiting:           pendingApply || (a.pfbWaiting != nil && a.pfbWaiting()),
+		PfbWaiting:           pendingApply || generation.ListsEmpty(systemRoot) || (a.pfbWaiting != nil && a.pfbWaiting()),
 		LiveLinks:            links,
 		LiveLeases6:          leases6,
 		Leases6Available:     leasesAvailable,
@@ -182,14 +200,21 @@ func (a *trafficAPI) readLiveDeclaration(ctx context.Context) (ver config.Versio
 		return "", nil, pending, nil
 	}
 	for _, g := range all {
-		if g.ID != *p.Live || g.SavedVersion == "" || g.Standby {
+		if g.ID != *p.Live || g.SavedVersion == "" {
 			continue
 		}
 		v, err := a.store.Version(ctx, config.Version(g.SavedVersion))
 		if err != nil {
 			return "", nil, pending, err
 		}
-		return config.Version(g.SavedVersion), v.Value, pending, nil
+		decl := v.Value
+		if g.Standby {
+			decl, err = config.StandbyDeclaration(decl)
+			if err != nil {
+				return "", nil, pending, err
+			}
+		}
+		return config.Version(g.SavedVersion), decl, pending, nil
 	}
 	return "", nil, pending, nil
 }

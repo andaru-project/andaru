@@ -271,7 +271,7 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 		anyAccept := slices.ContainsFunc(traces, func(t TargetTrace) bool { return t.Verdict == VerdictAccept })
 		allSame := !slices.ContainsFunc(traces, func(t TargetTrace) bool { return t.Verdict != traces[0].Verdict })
 		switch {
-		case allAccept && truncated:
+		case truncated && (allAccept || !anyAccept):
 			resp.Verdict = VerdictUnknown
 			resp.VerdictCode = "label.unknown"
 			resp.DecidedBy = nil

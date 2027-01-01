@@ -71,7 +71,33 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		}
 	}
 
-	// 3. IPv4 Proxy ARP (beating or tying connected prefix).
+	// 3. Best enabled segment-targeted static route (LPM, lowest effective metric on tie).
+	type staticRouteMatch struct {
+		route   staticRoute
+		prefix  netip.Prefix
+		segment savedSegment
+		metric  uint32
+	}
+	var bestStatic *staticRouteMatch
+	for _, r := range sc.d.Routes {
+		if !r.Enabled || r.Target.Kind != "segment" {
+			continue
+		}
+		seg, ok := sc.segmentsByID[r.Target.ID]
+		if !ok || !sc.usableLinks[seg.Link] {
+			continue
+		}
+		px, ok := parsePrefix(r.Destination)
+		if !ok || px.Addr().Is4() != dst.Is4() || !px.Contains(dst) {
+			continue
+		}
+		m := effectiveRouteMetric(dst, r.Metric)
+		if bestStatic == nil || px.Bits() > bestStatic.prefix.Bits() || (px.Bits() == bestStatic.prefix.Bits() && m < bestStatic.metric) {
+			bestStatic = &staticRouteMatch{route: r, prefix: px.Masked(), segment: seg, metric: m}
+		}
+	}
+
+	// 4. IPv4 Proxy ARP (beating or tying connected and static route prefixes).
 	if dst.Is4() {
 		var bestProxyArp *proxyArpRoute
 		for i := range sc.proxyArpRoutes {
@@ -87,7 +113,11 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		if bestConnected != nil {
 			connBits = bestConnected.prefix.Bits()
 		}
-		if bestProxyArp != nil && bestProxyArp.prefix.Bits() >= connBits {
+		staticBits := -1
+		if bestStatic != nil {
+			staticBits = bestStatic.prefix.Bits()
+		}
+		if bestProxyArp != nil && bestProxyArp.prefix.Bits() >= max(connBits, staticBits) {
 			id := "route:proxy-arp:" + bestProxyArp.vip.ID
 			sc.meta[id] = ruleMeta{
 				ref:          &ObjectRef{Collection: "virtualAddresses", ID: bestProxyArp.vip.ID, Name: bestProxyArp.vip.Name},
@@ -96,30 +126,6 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 				proxyArpAddr: bestProxyArp.vip.Address,
 			}
 			return []fwsim.Route{{ID: id, Kind: fwsim.RouteNone}}
-		}
-	}
-
-	// 4. Best enabled segment-targeted static route (LPM, lowest metric on tie).
-	type staticRouteMatch struct {
-		route   staticRoute
-		prefix  netip.Prefix
-		segment savedSegment
-	}
-	var bestStatic *staticRouteMatch
-	for _, r := range sc.d.Routes {
-		if !r.Enabled || r.Target.Kind != "segment" {
-			continue
-		}
-		seg, ok := sc.segmentsByID[r.Target.ID]
-		if !ok || !sc.usableLinks[seg.Link] {
-			continue
-		}
-		px, ok := parsePrefix(r.Destination)
-		if !ok || px.Addr().Is4() != dst.Is4() || !px.Contains(dst) {
-			continue
-		}
-		if bestStatic == nil || px.Bits() > bestStatic.prefix.Bits() || (px.Bits() == bestStatic.prefix.Bits() && r.Metric < bestStatic.route.Metric) {
-			bestStatic = &staticRouteMatch{route: r, prefix: px.Masked(), segment: seg}
 		}
 	}
 
@@ -273,11 +279,36 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		}
 	}
 
-	// 7. Static route wins over connected/delegated/unreachable when strictly more specific, or when none matched.
+	// Collect default uplinks ahead of step 7 so a /0 static route compares metrics with them.
+	var uplinks []savedSegment
+	for _, seg := range sc.d.Segments {
+		if !sc.usableLinks[seg.Link] {
+			continue
+		}
+		if dst.Is4() {
+			if isIPv4DefaultRoute(seg, sc.linksByID) {
+				uplinks = append(uplinks, seg)
+			}
+		} else if isIPv6Uplink(seg) {
+			uplinks = append(uplinks, seg)
+		}
+	}
+
+	// 7. Static route wins over connected/delegated/unreachable when strictly more specific, or when none matched
+	// (for a /0 static default route, only when its effective metric is at least as good as the best uplink default).
 	staticWins := bestStatic != nil &&
 		(bestConnected == nil || bestStatic.prefix.Bits() > bestConnected.prefix.Bits()) &&
 		(bestDelegated == nil || bestStatic.prefix.Bits() > bestDelegated.prefix.Bits()) &&
 		(bestUnreachable == nil || bestStatic.prefix.Bits() > bestUnreachable.prefix.Bits())
+	if staticWins && bestStatic.prefix.Bits() == 0 && len(uplinks) > 0 {
+		bestUplinkMetric := uplinkDefaultMetric(uplinks[0], dst, sc.linksByID)
+		for _, u := range uplinks[1:] {
+			bestUplinkMetric = min(bestUplinkMetric, uplinkDefaultMetric(u, dst, sc.linksByID))
+		}
+		if bestStatic.metric > bestUplinkMetric {
+			staticWins = false
+		}
+	}
 	if staticWins {
 		if isLinkLocalIPv6(src) || isLinkLocalIPv6(dst) {
 			if bestStatic.prefix.Bits() == 0 {
@@ -405,19 +436,6 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 	}
 
 	// 12. Default uplink route.
-	var uplinks []savedSegment
-	for _, seg := range sc.d.Segments {
-		if !sc.usableLinks[seg.Link] {
-			continue
-		}
-		if dst.Is4() {
-			if isIPv4DefaultRoute(seg, sc.linksByID) {
-				uplinks = append(uplinks, seg)
-			}
-		} else if isIPv6Uplink(seg) {
-			uplinks = append(uplinks, seg)
-		}
-	}
 	if len(uplinks) == 0 {
 		id := "route:none"
 		sc.meta[id] = ruleMeta{
@@ -481,6 +499,29 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		source = sc.egressIPv4SourceFor(egress, egress.Addressing.IPv4.Gateway)
 	}
 	return []fwsim.Route{{ID: id, Kind: fwsim.RouteForward, Out: egress.ID, Source: source}}
+}
+
+func effectiveRouteMetric(dst netip.Addr, metric uint32) uint32 {
+	// The kernel assigns metric 1024 to IPv6 routes rendered without Metric=.
+	if dst.Is6() && metric == 0 {
+		return 1024
+	}
+	return metric
+}
+
+func uplinkDefaultMetric(seg savedSegment, dst netip.Addr, links map[string]savedLink) uint32 {
+	if dst.Is6() {
+		// Both static IPv6 Gateway= (without Metric=) and RA/DHCPv6 defaults use metric 1024.
+		return 1024
+	}
+	if seg.Addressing.IPv4.Gateway != "" {
+		return 0
+	}
+	if l, ok := links[seg.Link]; ok && l.Kind == render.LinkPPPoE {
+		return 0
+	}
+	// DHCPv4 default routes rendered by systemd-networkd use metric 1024.
+	return 1024
 }
 
 func (sc *simContext) egressIPv4SourceFor(egress savedSegment, gateway string) netip.Addr {

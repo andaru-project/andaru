@@ -717,4 +717,88 @@ func TestExtraSimulatorEdgeCases(t *testing.T) {
 	if r := sim(t, logDefCfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "10.20.0.5", DstPort: intPtr(9999)}); findStep(r, traffic.StageVerdict).Code != "verdict.droppedLogged" {
 		t.Fatalf("expected verdict.droppedLogged when defaultPolicy log is on: %+v", r)
 	}
+
+	// 17. More specific static /32 route beats a Proxy ARP /28 prefix.
+	proxyRouteCfg := baseConfig()
+	proxyRouteCfg["virtualAddresses"] = []any{map[string]any{
+		"id": "vip_proxy", "name": "Proxy28", "segment": "seg_wan", "kind": "proxyArp", "address": "198.51.100.0/28",
+	}}
+	proxyRouteCfg["routes"] = []any{map[string]any{
+		"id": "rte_host32", "destination": "198.51.100.5/32", "target": map[string]any{"kind": "segment", "id": "seg_dmz"},
+		"gateway": "10.20.0.254", "metric": 100, "enabled": true,
+	}}
+	proxyRouteCfg["rules"] = append(proxyRouteCfg["rules"].([]any), map[string]any{
+		"id": "rul_lan_dmz", "name": "LAN to DMZ", "enabled": true, "action": "accept",
+		"from":  map[string]any{"zones": []string{"zon_lan"}, "addresses": []string{}},
+		"to":    map[string]any{"zones": []string{"zon_dmz"}, "addresses": []string{}},
+		"ports": []string{"tcp/443"}, "log": false,
+	})
+	rProxy := sim(t, proxyRouteCfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "198.51.100.5", DstPort: intPtr(443)})
+	if rProxy.Verdict != traffic.VerdictAccept || findStep(rProxy, traffic.StageRouting).Ref.ID != "rte_host32" {
+		t.Fatalf("more specific /32 static route must beat /28 proxy ARP: %+v", rProxy)
+	}
+
+	// 18. IPv6 static route with omitted metric (kernel effective 1024) loses to metric 100.
+	v6MetricCfg := baseConfig()
+	v6MetricCfg["segments"].([]any)[1].(map[string]any)["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "static", "addresses": []string{"fd00:1::1/64"}}
+	v6MetricCfg["segments"].([]any)[2].(map[string]any)["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "static", "addresses": []string{"fd00:2::1/64"}}
+	v6MetricCfg["routes"] = []any{
+		map[string]any{"id": "rte_v6_default_metric", "destination": "2001:db8:99::/48", "target": map[string]any{"kind": "segment", "id": "seg_wan"}, "enabled": true},
+		map[string]any{"id": "rte_v6_metric100", "destination": "2001:db8:99::/48", "target": map[string]any{"kind": "segment", "id": "seg_dmz"}, "metric": 100, "enabled": true},
+	}
+	v6MetricCfg["rules"] = []any{map[string]any{
+		"id": "rul_lan_dmz", "name": "LAN to DMZ", "enabled": true, "action": "accept",
+		"from":  map[string]any{"zones": []string{"zon_lan"}, "addresses": []string{}},
+		"to":    map[string]any{"zones": []string{"zon_dmz"}, "addresses": []string{}},
+		"ports": []string{"tcp/443"}, "log": false,
+	}}
+	rV6Metric := sim(t, v6MetricCfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "fd00:1::50", Destination: "2001:db8:99::1", DstPort: intPtr(443)})
+	if rV6Metric.Verdict != traffic.VerdictAccept || findStep(rV6Metric, traffic.StageRouting).Ref.ID != "rte_v6_metric100" {
+		t.Fatalf("IPv6 metric 100 must beat omitted metric (1024): %+v", rV6Metric)
+	}
+
+	// 19. Backup static default 0.0.0.0/0 (metric 2000) loses to uplink default (metric 0/1024); lower metric (100) beats DHCPv4 (1024).
+	backupDefCfg := baseConfig()
+	backupDefCfg["routes"] = []any{map[string]any{
+		"id": "rte_backup_def", "destination": "0.0.0.0/0", "target": map[string]any{"kind": "segment", "id": "seg_dmz"},
+		"gateway": "10.20.0.254", "metric": 2000, "enabled": true,
+	}}
+	rBackup := sim(t, backupDefCfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "1.1.1.1", DstPort: intPtr(443)})
+	if findStep(rBackup, traffic.StageRouting).Ref.ID != "seg_wan" {
+		t.Fatalf("backup static default (metric 2000) must lose to WAN uplink default: %+v", rBackup)
+	}
+	lowerDefCfg := baseConfig()
+	lowerDefCfg["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "dhcp"}
+	lowerDefCfg["routes"] = []any{map[string]any{
+		"id": "rte_low_def", "destination": "0.0.0.0/0", "target": map[string]any{"kind": "segment", "id": "seg_dmz"},
+		"gateway": "10.20.0.254", "metric": 100, "enabled": true,
+	}}
+	rLower := sim(t, lowerDefCfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "1.1.1.1", DstPort: intPtr(443)})
+	if findStep(rLower, traffic.StageRouting).Ref.ID != "rte_low_def" {
+		t.Fatalf("static default (metric 100) must beat DHCPv4 uplink (metric 1024): %+v", rLower)
+	}
+
+	// 20. Truncated domain (>16 IPs) where all first 16 are dropped still returns VerdictUnknown (never definite drop).
+	dropAddrs := make([]netip.Addr, 0, 18)
+	for i := 1; i <= 18; i++ {
+		dropAddrs = append(dropAddrs, netip.AddrFrom4([4]byte{198, 51, 100, byte(i)}))
+	}
+	dropAllCfg := baseConfig()
+	dropAllCfg["rules"] = []any{}
+	rTruncDrop := sim(t, dropAllCfg, traffic.Request{
+		IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "manydrop.example", DstPort: intPtr(443), ResolveUpstream: true,
+	}, func(in *traffic.Input) {
+		in.Core = &fakeCore{
+			dnsResult: pfblockerng.DNSSimulateResult{
+				Target:         "manydrop.example",
+				Qtype:          "A",
+				AddressesKnown: true,
+				Addresses:      dropAddrs,
+				Steps:          []pfblockerng.DNSStep{{ID: pfblockerng.DNSStepAnswer, Status: pfblockerng.DNSPass, Code: "dns.answer.answered"}},
+			},
+		}
+	})
+	if rTruncDrop.Verdict != traffic.VerdictUnknown || findStep(rTruncDrop, traffic.StageVerdict).Code != "verdict.targetsTruncated" {
+		t.Fatalf("truncated domain with all 16 dropped must yield unknown/verdict.targetsTruncated: %+v", rTruncDrop)
+	}
 }

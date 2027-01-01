@@ -507,10 +507,21 @@ func (c Client) SimulateDNS(ctx context.Context, req DNSSimulateRequest) (DNSSim
 			continue
 		case "ip_lists":
 			// ip_lists is authoritative for resolved/withheld addresses and their set memberships.
-			// Core's ip_lists verdict is never used as a firewall verdict.
+			// Core's ip_lists verdict is never used as a firewall verdict, but unrecognized statuses
+			// or codes fail closed to unknown so partial/unknown answers can never yield accept.
 			sawIPLists = true
 			out.Addresses = nil
 			out.Listed = nil
+			status, knownStatus := mapDNSStatus(seg.Status)
+			if !knownStatus || status == DNSError || !knownIPListsCode(seg.Code) {
+				out.AddressesKnown = false
+				out.Steps = append(out.Steps, DNSStep{
+					ID:     "ip_lists",
+					Status: DNSUnknown,
+					Code:   "dns.unknown",
+				})
+				continue
+			}
 			switch seg.Code {
 			case "not_resolved":
 				out.AddressesKnown = false
@@ -592,6 +603,15 @@ func (c Client) SimulateDNS(ctx context.Context, req DNSSimulateRequest) (DNSSim
 		out.AddressesKnown = true
 	}
 	return out, nil
+}
+
+func knownIPListsCode(code string) bool {
+	switch code {
+	case "not_resolved", "no_address", "some_blocked", "firewall_decides", "blocked", "unknown", "listed", "no_match":
+		return true
+	default:
+		return false
+	}
 }
 
 func mapDNSStatus(raw string) (DNSStepStatus, bool) {

@@ -91,6 +91,11 @@ type matchedSetInfo struct {
 	country string
 }
 
+type addrCacheKey struct {
+	ref string
+	fam uint8
+}
+
 // coreCache is shared across targets of a multi-IP domain simulation so Core.Update
 // and LookupListed results are not queried repeatedly for the same request.
 type coreCache struct {
@@ -140,9 +145,10 @@ type simContext struct {
 	proxyNdpRoutes []proxyNdpRoute
 	usedLiveDyn    bool
 
-	unchangedTables map[string]bool
-	core            *coreCache
-	matchedPfb      map[string]matchedSetInfo // table+"|"+addr -> info
+	unchangedTables   map[string]bool
+	core              *coreCache
+	matchedPfb        map[string]matchedSetInfo // table+"|"+addr -> info
+	resolvedAddrCache map[addrCacheKey][]fwsim.Addr
 
 	warnings []Note
 	meta     map[string]ruleMeta
@@ -472,44 +478,52 @@ func (sc *simContext) resolveAddressRef(ref string, fam uint8, seen map[string]b
 	if seen[ref] {
 		return nil
 	}
-	seen[ref] = true
-	if tbl := sc.pfbByID[ref][fam]; tbl != "" {
-		return []fwsim.Addr{{Set: setPrefixPfb + tbl}}
+	topLevel := len(seen) == 0
+	if topLevel && sc.resolvedAddrCache != nil {
+		if cached, ok := sc.resolvedAddrCache[addrCacheKey{ref: ref, fam: fam}]; ok {
+			return cached
+		}
 	}
-	if a, ok := sc.addrsByID[ref]; ok {
+	seen[ref] = true
+	var res []fwsim.Addr
+	if tbl := sc.pfbByID[ref][fam]; tbl != "" {
+		res = []fwsim.Addr{{Set: setPrefixPfb + tbl}}
+	} else if a, ok := sc.addrsByID[ref]; ok {
 		switch a.Kind {
 		case "host":
 			if ip, ok := parsePlainAddr(a.Address); ok && addrFamily(ip) == fam {
-				return []fwsim.Addr{{First: ip, Last: ip}}
+				res = []fwsim.Addr{{First: ip, Last: ip}}
 			}
 		case "network":
 			if p, ok := parsePrefix(a.Prefix); ok && addrFamily(p.Addr()) == fam {
 				m := p.Masked()
-				return []fwsim.Addr{{First: m.Addr(), Last: lastAddr(m)}}
+				res = []fwsim.Addr{{First: m.Addr(), Last: lastAddr(m)}}
 			}
 		case "range":
 			lo, ok1 := parsePlainAddr(a.First)
 			hi, ok2 := parsePlainAddr(a.Last)
 			if ok1 && ok2 && addrFamily(lo) == fam && addrFamily(hi) == fam && !hi.Less(lo) {
-				return []fwsim.Addr{{First: lo, Last: hi}}
+				res = []fwsim.Addr{{First: lo, Last: hi}}
 			}
 		case "url", "hostnames":
 			// Dynamic alias membership is fetched at runtime; return an explicit set so fwsim yields Maybe
 			// rather than silently skipping the rule (which could falsely answer "accept").
-			return []fwsim.Addr{{Set: setPrefixAlias + a.ID}}
+			res = []fwsim.Addr{{Set: setPrefixAlias + a.ID}}
 		case "group":
-			var out []fwsim.Addr
 			for _, m := range a.Members {
-				out = append(out, sc.resolveAddressRef(m, fam, seen)...)
+				res = append(res, sc.resolveAddressRef(m, fam, seen)...)
 			}
-			return out
 		}
-		return nil
+	} else if lit, lfam, ok := parseAddressLiteral(ref); ok && lfam == fam {
+		res = []fwsim.Addr{lit}
 	}
-	if lit, lfam, ok := parseAddressLiteral(ref); ok && lfam == fam {
-		return []fwsim.Addr{lit}
+	if topLevel {
+		if sc.resolvedAddrCache == nil {
+			sc.resolvedAddrCache = map[addrCacheKey][]fwsim.Addr{}
+		}
+		sc.resolvedAddrCache[addrCacheKey{ref: ref, fam: fam}] = res
 	}
-	return nil
+	return res
 }
 
 // addrConds converts a list of address refs + negation into fwsim.Addrs conditions for fam.
@@ -519,8 +533,12 @@ func (sc *simContext) addrConds(refs []string, negated bool, fam uint8) ([]fwsim
 		return nil, true
 	}
 	var all []fwsim.Addr
-	for _, ref := range refs {
-		all = append(all, sc.resolveAddressRef(ref, fam, map[string]bool{})...)
+	if len(refs) == 1 {
+		all = sc.resolveAddressRef(refs[0], fam, map[string]bool{})
+	} else {
+		for _, ref := range refs {
+			all = append(all, sc.resolveAddressRef(ref, fam, map[string]bool{})...)
+		}
 	}
 	if len(all) == 0 {
 		if negated {

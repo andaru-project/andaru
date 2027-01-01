@@ -291,6 +291,25 @@ func TestSimulateDNS(t *testing.T) {
 	if _, err := c.SimulateDNS(t.Context(), pfblockerng.DNSSimulateRequest{Target: "example.com"}); err == nil {
 		t.Fatal("expected error for malformed ip_lists details")
 	}
+
+	// 5. Unrecognized ip_lists code or status fails closed (AddressesKnown=false, DNSUnknown step).
+	response = `{
+		"input": {"kind": "domain", "target": "example.com", "qtype": "A"},
+		"segments": [
+			{"id": "answer", "status": "pass", "code": "answered", "details": {"addresses": ["1.1.1.1"]}},
+			{"id": "ip_lists", "status": "pass", "code": "future_partial", "details": [{"address": "1.1.1.1", "unknown": [], "sets": []}]}
+		]
+	}`
+	res, err = c.SimulateDNS(t.Context(), pfblockerng.DNSSimulateRequest{Target: "example.com"})
+	if err != nil {
+		t.Fatalf("SimulateDNS unknown ip_lists code: %v", err)
+	}
+	if res.AddressesKnown || len(res.Addresses) != 0 {
+		t.Fatalf("unrecognized ip_lists code must fail closed: %+v", res)
+	}
+	if !slices.ContainsFunc(res.Steps, func(s pfblockerng.DNSStep) bool { return s.ID == "ip_lists" && s.Status == pfblockerng.DNSUnknown }) {
+		t.Fatalf("expected ip_lists DNSUnknown step, got %+v", res.Steps)
+	}
 }
 
 func TestUnchangedTables(t *testing.T) {
