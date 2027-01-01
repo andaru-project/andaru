@@ -343,6 +343,18 @@ func TestPfBlockerNGUnknownNeverSaysNotBlocked(t *testing.T) {
 	if rSame.Verdict != traffic.VerdictAccept || rSame.DecidedBy.ID != "rul_lan_out" {
 		t.Fatalf("unchanged saved list should evaluate via Core: %+v", rSame)
 	}
+	other := pfbConfig("ownFirst", []any{denyOut})
+	// The firewall order can change without altering a table's contents. Use only Core's verdict for that table.
+	rCompared := sim(t, cfg, reqSaved, func(in *traffic.Input) {
+		in.Core = &fakeCore{listed: map[netip.Addr]pfblockerng.ListedAddress{dst: {Address: dst}}}
+		in.LiveDeclaration = mustJSON(t, other)
+		in.ComparePfbSets = func(context.Context, *pfblockerng.Settings, *pfblockerng.Settings) map[string]bool {
+			return map[string]bool{"pfB_BadIPs_v4": true}
+		}
+	})
+	if rCompared.Verdict != traffic.VerdictAccept || rCompared.DecidedBy.ID != "rul_lan_out" {
+		t.Fatalf("table confirmed by Core should evaluate: %+v", rCompared)
+	}
 }
 
 func TestDomainSimulationAndDNSSteps(t *testing.T) {

@@ -158,7 +158,7 @@ func (c changer) turns(trace TargetTrace, d *declaration, in Input) (bool, error
 	if err != nil {
 		return false, err
 	}
-	after, err := simulateAddress(c.ctx, c.mode, d, in, c.targetPfb, c.livePfb, c.req, c.src, dst, nil)
+	after, err := simulateAddress(c.ctx, c.mode, d, in, c.targetPfb, c.req, c.src, dst, nil)
 	if trace.Verdict == VerdictAccept {
 		return after.Verdict == VerdictDrop || after.Verdict == VerdictReject, err
 	}

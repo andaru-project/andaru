@@ -50,6 +50,7 @@ const (
 type UpdateState struct {
 	Running       bool
 	Trigger       string
+	Scope         UpdateScope
 	ForceParse    bool
 	ForceDownload string
 	// Started and Finished are Unix seconds. Finished and Result are there once it ended.
@@ -60,10 +61,18 @@ type UpdateState struct {
 	PendingApply bool
 }
 
+// UpdateScope is what an Update covers.
+type UpdateScope string
+
+// UpdateBoth covers the IP and DNSBL lists together.
+const UpdateBoth UpdateScope = "both"
+
 // The results of an Update.
 const (
-	Succeeded = "success"
-	Failed    = "failed"
+	Succeeded    = "success"
+	Failed       = "failed"
+	UpdateApply  = "apply"
+	UpdateManual = "manual"
 )
 
 // Version asks whether Core answers.
@@ -227,7 +236,7 @@ var Downloads = []string{DownloadNone, DownloadScheduled, DownloadFeeds, Downloa
 // the settings but a feed's changed source or list script, which wait for the feed's next scheduled check or a forced
 // download. parse has it read each feed's last download again too, with a changed script.
 func (c Client) StartUpdate(ctx context.Context, parse bool, download string) error {
-	return c.call(ctx, "StartUpdate", map[string]any{"trigger": "manual", "scope": "both", "forceParse": parse, "forceDownload": download}, nil)
+	return c.call(ctx, "StartUpdate", map[string]any{"trigger": UpdateManual, "scope": UpdateBoth, "forceParse": parse, "forceDownload": download}, nil)
 }
 
 // Update is the last Update, or the one that runs.
@@ -237,6 +246,7 @@ func (c Client) Update(ctx context.Context) (UpdateState, error) {
 		PendingApply bool
 		Update       *struct {
 			Trigger, ForceDownload, Result string
+			Scope                          UpdateScope
 			ForceParse                     bool
 			StartedAt, FinishedAt          int64
 		}
@@ -250,7 +260,8 @@ func (c Client) Update(ctx context.Context) (UpdateState, error) {
 	}
 	u := UpdateState{Running: *answer.Running, PendingApply: answer.PendingApply}
 	if a := answer.Update; a != nil {
-		u.Trigger, u.ForceParse, u.ForceDownload, u.Started, u.Finished, u.Result = a.Trigger, a.ForceParse, a.ForceDownload, a.StartedAt, a.FinishedAt, a.Result
+		u.Trigger, u.Scope, u.ForceParse, u.ForceDownload = a.Trigger, a.Scope, a.ForceParse, a.ForceDownload
+		u.Started, u.Finished, u.Result = a.StartedAt, a.FinishedAt, a.Result
 	}
 	return u, nil
 }

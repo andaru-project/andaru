@@ -140,7 +140,9 @@ type Input struct {
 	SavedDiffersFromLive bool
 	// PfbWaiting says the engine has an unconfirmed apply or a pfBlockerNG settings file Core
 	// has not yet been notified to follow, so live sets are not authoritative.
-	PfbWaiting       bool
+	PfbWaiting bool
+	// ComparePfbSets reports the Core sets that can be used to simulate the saved settings.
+	ComparePfbSets   func(context.Context, *pfblockerng.Settings, *pfblockerng.Settings) map[string]bool
 	LiveLinks        []host.LinkStatus
 	LiveLeases6      []generation.Lease6View
 	Leases6Available bool
@@ -151,8 +153,9 @@ type Input struct {
 	Now time.Time
 
 	// held is whether the sets of some tables hold the address heldAddr, whatever Core says: a change that is tried out.
-	held     map[string]bool
-	heldAddr netip.Addr
+	held            map[string]bool
+	heldAddr        netip.Addr
+	unchangedTables map[string]bool
 }
 
 // ObjectRef identifies the configuration object or system component that decided a step.

@@ -5,15 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
+	"reflect"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	trafficsim "github.com/andaru-project/andaru/internal/traffic"
 )
 
@@ -52,6 +56,7 @@ type trafficAPI struct {
 	readLinks  func(context.Context) ([]host.LinkStatus, error)
 	core       trafficsim.CoreClient
 	pfbWaiting func() bool
+	setInputs  func(context.Context, *config.Version) (config.RealizationInput, error)
 }
 
 func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -171,12 +176,15 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		LiveDeclaration:      liveDecl,
 		SavedDiffersFromLive: savedDiffersFromLive,
 		PfbWaiting:           pendingApply || generation.ListsEmpty(systemRoot) || (a.pfbWaiting != nil && a.pfbWaiting()),
-		LiveLinks:            links,
-		LiveLeases6:          leases6,
-		Leases6Available:     leasesAvailable,
-		LivePrefixes:         prefixes,
-		Core:                 a.core,
-		Now:                  now,
+		ComparePfbSets: func(ctx context.Context, saved, live *pfblockerng.Settings) map[string]bool {
+			return a.compareSets(ctx, evaluatedVersion, saved, live)
+		},
+		LiveLinks:        links,
+		LiveLeases6:      leases6,
+		Leases6Available: leasesAvailable,
+		LivePrefixes:     prefixes,
+		Core:             a.core,
+		Now:              now,
 	}
 
 	res, err := trafficsim.Simulate(r.Context(), in, req)
@@ -191,6 +199,70 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	res.Version = string(evaluatedVersion)
 	writeJSON(w, r, http.StatusOK, res)
+}
+
+func (a *trafficAPI) compareSets(ctx context.Context, version config.Version, saved, live *pfblockerng.Settings) map[string]bool {
+	if a.core == nil || a.setInputs == nil {
+		return nil
+	}
+	file, err := os.Open(systemRoot + pfblockerng.SettingsFile)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil
+	}
+	raw, err := io.ReadAll(file)
+	if err != nil {
+		return nil
+	}
+	current, err := pfblockerng.ReadFile(raw)
+	if err != nil {
+		return nil
+	}
+	// An applied token covers a full Update of the file, but hooks are outside the token. Require the latest full
+	// Update to have started after both the settings and hook placement. Hooks are replaced by rename in this directory.
+	update, err := a.core.Update(ctx)
+	if err != nil {
+		return nil
+	}
+	hooks, err := os.Stat(systemRoot + pfblockerng.HookDir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	updated := info.ModTime()
+	if hooks != nil && hooks.ModTime().After(updated) {
+		updated = hooks.ModTime()
+	}
+	listsMatch := current.Token != "" && updateUsesInstalledInputs(update, updated) &&
+		reflect.DeepEqual(saved.Scripts, live.Scripts) && reflect.DeepEqual(saved.Hooks, live.Hooks)
+	// The confirmed apply loaded the file for CrowdSec, which needs no list Update.
+	if !listsMatch && !current.CrowdSec {
+		return nil
+	}
+	input, err := a.setInputs(ctx, &version)
+	if err != nil {
+		return nil
+	}
+	comparison := (pfblockerng.Checker{}).CompareSets(ctx, saved, input.Secrets, raw)
+	tables := comparison.Tables
+	if !listsMatch {
+		tables = map[string]bool{}
+	}
+	if comparison.CrowdSec {
+		tables[pfblockerng.CrowdSecTable(4)] = true
+		tables[pfblockerng.CrowdSecTable(6)] = true
+	}
+	return tables
+}
+
+func updateUsesInstalledInputs(update pfblockerng.UpdateState, changedAt time.Time) bool {
+	// An automatic check of scheduled feeds can report success without rebuilding either set family.
+	built := update.Trigger == pfblockerng.UpdateApply || update.Trigger == pfblockerng.UpdateManual
+	return !update.Running && !update.PendingApply && update.Scope == pfblockerng.UpdateBoth && update.Result == pfblockerng.Succeeded &&
+		built && time.Unix(update.Started, 0).After(changedAt)
 }
 
 func (a *trafficAPI) readLiveDeclaration(ctx context.Context) (ver config.Version, decl json.RawMessage, pending bool, err error) {

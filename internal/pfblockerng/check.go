@@ -140,6 +140,49 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	return c.check(ctx, s, secrets)
 }
 
+// SetComparison reports which sets take the same inputs in the two documents.
+type SetComparison struct {
+	Tables   map[string]bool
+	CrowdSec bool
+}
+
+// CompareSets checks candidate against the settings file whose inputs the caller has verified. Script names in the
+// documents do not establish that the scripts' contents match. Errors leave the comparison unknown and are not relayed.
+func (c Checker) CompareSets(ctx context.Context, candidate *Settings, secrets map[string]secret.SecretValue, current []byte) SetComparison {
+	inForce, err := fileDocument(current)
+	if err != nil {
+		return SetComparison{}
+	}
+	if c.Program == "" {
+		c.Program = coreProgram
+	}
+	if c.limit == 0 {
+		c.limit = checkLimit
+	}
+	doc := encode(candidate.document(values(secrets), DNSOff))
+	raw, err := c.run(ctx, doc, []string{inForce}, "--check-settings", "--current-settings", "/dev/fd/3")
+	if err != nil {
+		return SetComparison{}
+	}
+	var reply struct {
+		Sets []struct {
+			Name      string
+			Unchanged bool
+		}
+		CrowdSecUnchanged bool
+	}
+	if json.Unmarshal(raw, &reply) != nil {
+		return SetComparison{}
+	}
+	unchanged := make(map[string]bool)
+	for _, set := range reply.Sets {
+		if set.Unchanged {
+			unchanged[set.Name] = true
+		}
+	}
+	return SetComparison{Tables: unchanged, CrowdSec: reply.CrowdSecUnchanged}
+}
+
 // Line is why Core refuses a line of a Custom Source.
 type Line struct {
 	Line   int        `json:"line"`
@@ -434,13 +477,21 @@ func (c Checker) inForce() (string, error) {
 	} else if err != nil {
 		return "", err
 	}
+	doc, err := fileDocument(raw)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", c.File, err)
+	}
+	return doc, nil
+}
+
+func fileDocument(raw []byte) (string, error) {
 	var file struct {
 		Projections map[string]struct {
 			Values json.RawMessage `json:"values"`
 		} `json:"projections"`
 	}
 	if err := json.Unmarshal(raw, &file); err != nil {
-		return "", fmt.Errorf("%s: %w", c.File, err)
+		return "", err
 	}
 	doc := map[string]json.RawMessage{}
 	for id, p := range file.Projections {

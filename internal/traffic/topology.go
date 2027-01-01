@@ -175,19 +175,17 @@ type simContext struct {
 	meta     map[string]ruleMeta
 }
 
-func newSimContext(ctx context.Context, mode Mode, d *declaration, in Input, targetPfb, livePfb *pfblockerng.Settings, ingressSegmentID string, sharedCore *coreCache) *simContext {
+func newSimContext(ctx context.Context, mode Mode, d *declaration, in Input, targetPfb *pfblockerng.Settings, ingressSegmentID string, sharedCore *coreCache) *simContext {
 	if sharedCore == nil {
 		sharedCore = &coreCache{listed: map[netip.Addr]pfblockerng.ListedAddress{}}
 	}
 	pfbSets := pfbSetsOf(targetPfb)
-	var unchanged map[string]bool
+	unchanged := in.unchangedTables
 	if mode == ModeLive {
 		unchanged = make(map[string]bool, len(pfbSets))
 		for _, s := range pfbSets {
 			unchanged[s.Table] = true
 		}
-	} else {
-		unchanged = targetPfb.UnchangedTables(livePfb)
 	}
 
 	sc := &simContext{
@@ -698,18 +696,18 @@ func (sc *simContext) Holds(set string, a netip.Addr, _ string) fwsim.Holding {
 }
 
 func (sc *simContext) holdsPfb(table string, a netip.Addr) fwsim.Holding {
+	if sc.in.PfbWaiting {
+		return fwsim.Holding{Is: fwsim.Maybe, Why: whyUpdatePending}
+	}
+	// Saved mode can use only sets Core confirms can still represent the candidate.
+	if !sc.unchangedTables[table] {
+		return fwsim.Holding{Is: fwsim.Maybe, Why: whySavedDiffers}
+	}
 	if held, ok := sc.in.held[table]; ok && a.Unmap() == sc.in.heldAddr {
 		if held {
 			return fwsim.Holding{Is: fwsim.Yes}
 		}
 		return fwsim.Holding{Is: fwsim.No}
-	}
-	// Saved mode: only query Core for sets that exist unchanged in both saved and live.
-	if !sc.unchangedTables[table] {
-		return fwsim.Holding{Is: fwsim.Maybe, Why: whySavedDiffers}
-	}
-	if sc.in.PfbWaiting {
-		return fwsim.Holding{Is: fwsim.Maybe, Why: whyUpdatePending}
 	}
 	if sc.in.Core == nil {
 		return fwsim.Holding{Is: fwsim.Maybe, Why: whyCoreUnavailable}

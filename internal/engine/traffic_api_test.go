@@ -29,6 +29,29 @@ type fakeTrafficStore struct {
 	versions map[config.Version]json.RawMessage
 }
 
+func TestTrafficSetComparisonRequiresAppliedInputs(t *testing.T) {
+	placed := time.Date(2027, time.January, 1, 0, 0, 0, 500, time.UTC)
+	valid := pfblockerng.UpdateState{Scope: pfblockerng.UpdateBoth, Trigger: pfblockerng.UpdateManual, Result: pfblockerng.Succeeded, Started: placed.Unix() + 1}
+	for name, change := range map[string]func(*pfblockerng.UpdateState){
+		"partial":       func(u *pfblockerng.UpdateState) { u.Scope = "dnsbl" },
+		"scheduled":     func(u *pfblockerng.UpdateState) { u.Trigger = "scheduled" },
+		"still running": func(u *pfblockerng.UpdateState) { u.Running = true },
+		"apply pending": func(u *pfblockerng.UpdateState) { u.PendingApply = true },
+		"older inputs":  func(u *pfblockerng.UpdateState) { u.Started = placed.Unix() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			other := valid
+			change(&other)
+			if updateUsesInstalledInputs(other, placed) {
+				t.Fatal("accepted an Update that does not prove which inputs were applied")
+			}
+		})
+	}
+	if !updateUsesInstalledInputs(valid, placed) {
+		t.Fatal("rejected a full Update of the installed inputs")
+	}
+}
+
 func (f *fakeTrafficStore) Snapshot(context.Context) (config.SnapshotView, error) {
 	return config.SnapshotView{SavedVersion: f.head, Value: f.versions[f.head]}, nil
 }
