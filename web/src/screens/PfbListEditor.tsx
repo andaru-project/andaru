@@ -38,8 +38,7 @@ interface PfbListEditorProps {
   scripts: Array<SavedObject<PfbScript>>;
   credentials: Array<SavedObject<PfbCredentials>>;
   place: PfbPlace;
-  // Whether the settings hold the access to country data.
-  countryAccess: boolean;
+  missingAccess?: string; // the source of country data whose access is not saved
   onClose(): void;
   // A save met a list changed elsewhere: the page reads the lists again, so the list reopens as it is now.
   onConflict(): void;
@@ -54,7 +53,7 @@ interface PfbListEditorProps {
   initial?: PfbAddition & { known: PfbCatalogFeed };
 }
 
-export function PfbListEditor({ api, saved, family, index, snapshot, lists, feeds, scripts, credentials, place, countryAccess, onClose, onConflict, onSaved, onAdded, onSessionLost, readOnly = false, initial }: PfbListEditorProps) {
+export function PfbListEditor({ api, saved, family, index, snapshot, lists, feeds, scripts, credentials, place, missingAccess, onClose, onConflict, onSaved, onAdded, onSessionLost, readOnly = false, initial }: PfbListEditorProps) {
   const [draft, setDraft] = useState<PfbListDraft>(() => initial?.draft ?? listDraftOf(saved?.value, family));
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
@@ -290,7 +289,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                     )}
                   </Stack>
                   <Part title={t('pfb.list.countries')} folds={!readOnly && countries.length === 0} show={countries.some((c) => c.error)}>
-                    {countries.length > 0 && !countryAccess && <Alert color="yellow" role="status" title={t('pfb.countries.noAccess.title')}>{t('pfb.countries.noAccess.list', { place: t('pfb.page.geoip') })}</Alert>}
+                    {countries.length > 0 && missingAccess && <Alert color="yellow" role="status" title={t('pfb.countries.noAccess.title', { source: missingAccess })}>{t('pfb.countries.noAccess.list', { source: missingAccess, place: t('pfb.page.geoip') })}</Alert>}
                     <CountryPicker api={api} label={t('pfb.list.countries')} value={countries.map((c) => c.entry.ref)} readOnly={readOnly} error={countries.map((c) => c.error).filter(Boolean).join(' ') || undefined} onSessionLost={onSessionLost}
                       onChange={(codes) => { setErrors((e) => new Map([...e].filter(([key]) => !key.startsWith('entries')))); setEntries((all) => [
                         ...all.filter((e) => e.kind !== 'country' || codes.includes(e.ref)), ...codes.filter((c) => !all.some((e) => e.ref === c)).map((ref): PfbEntry => ({ kind: 'country', ref, enabled: true })),
@@ -305,7 +304,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                   <Part title={t('pfb.list.asns')} folds={!readOnly && !draft.entries.some((e) => e.kind === 'asn')} show={Boolean(numberError)}>
                     {entryFields('asn').map(({ entry, ...row }) => <EntryRow key={entry.ref} {...row} enabled={entry.enabled} readOnly={readOnly} name={entry.ref} />)}
                     {readOnly ? !draft.entries.some((e) => e.kind === 'asn') && <Text size="sm" c="dimmed">{t('pfb.list.asns.none')}</Text> : (
-                      <TextInput label={t('pfb.list.asn')} description={t('pfb.list.asnHelp', { place: t('pfb.page.ipGeneral') })} classNames={mono} placeholder={exampleASN} maxLength={16} value={number} error={numberError || undefined}
+                      <TextInput label={t('pfb.list.asn')} description={t('pfb.list.asnHelp', { place: t('pfb.page.geoip') })} classNames={mono} placeholder={exampleASN} maxLength={16} value={number} error={numberError || undefined}
                           onChange={(e) => { setNumber(e.currentTarget.value); setNumberError(''); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); /* not the form's save */ withNumber(); } }}
                         inputContainer={(input) => <Group gap="xs" wrap="wrap"><div className="grow">{input}</div><Button size="xs" variant="light" onClick={withNumber}>{t('pfb.list.asn.add')}</Button></Group>} />
                     )}

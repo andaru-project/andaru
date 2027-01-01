@@ -88,12 +88,17 @@ interface PfbIPSettingsBase {
   cidrLimitV6?: number;
   reputation?: PfbReputation;
   killStates?: boolean;
+  // Where the data of countries and of AS numbers comes from: MaxMind and IPinfo when left out.
+  countrySource?: PfbSource;
+  asnSource?: PfbASNSource;
 }
+export type PfbSource = 'maxmind' | PfbASNSource;
+export type PfbASNSource = 'ipinfo' | 'ip2location';
 export interface PfbReputation { max: boolean; maxLimit: number; dMax: boolean; dMaxLimit: number; pMax: boolean; pMaxLimit: number; excludedCountries?: string[] }
 export interface PfbIPSettings extends PfbIPSettingsBase {
   proxy?: { url: string; username?: string; password?: SecretView };
   ipinfoToken?: SecretView;
-  // The access to MaxMind, where the country data comes from.
+  ip2locationToken?: SecretView;
   maxmind?: { account: string; licenseKey: SecretView };
   // The CrowdSec server whose banned addresses the firewall blocks, and the bouncer key for it.
   crowdsec?: { enabled: boolean; url: string; key: SecretView };
@@ -102,12 +107,22 @@ type KeepOrSet = SecretWrite | Record<string, never>;
 export interface PfbIPSettingsWrite extends PfbIPSettingsBase {
   proxy?: { url: string; username?: string; password?: KeepOrSet };
   ipinfoToken?: KeepOrSet;
+  ip2locationToken?: KeepOrSet;
   maxmind?: { account: string; licenseKey: KeepOrSet };
   crowdsec?: { enabled: boolean; url: string; key: KeepOrSet };
 }
 
-// hasCountryAccess says whether the settings can get country data from MaxMind: an account, and a key whose value is there.
-export const hasCountryAccess = (s: Pick<PfbIPSettings, 'maxmind'> | null | undefined) => Boolean(s?.maxmind?.account && s.maxmind.licenseKey?.isSet);
+export const pfbASNSources: PfbASNSource[] = ['ipinfo', 'ip2location'];
+export const pfbCountrySources: PfbSource[] = ['maxmind', ...pfbASNSources];
+export const sourceName: Record<PfbSource, string> = { maxmind: 'MaxMind', ipinfo: 'IPinfo', ip2location: 'IP2Location' };
+
+// missingCountryAccess is the name of the source that country data is to come from, while the settings have no access to it
+// whose secret is there.
+export function missingCountryAccess(s: Pick<PfbIPSettings, 'countrySource' | 'maxmind' | 'ipinfoToken' | 'ip2locationToken'> | null | undefined): string | undefined {
+  const source = s?.countrySource ?? 'maxmind';
+  const secret = { maxmind: s?.maxmind?.account ? s.maxmind.licenseKey : undefined, ipinfo: s?.ipinfoToken, ip2location: s?.ip2locationToken }[source];
+  return secret?.isSet ? undefined : sourceName[source];
+}
 
 // limitOptions is the widest network a feed may bring, for a select: none, or a prefix length of 1 to longest.
 export const limitOptions = (none: string, longest: number) => Array.from({ length: longest + 1 }, (_, bits) => ({ value: String(bits), label: bits === 0 ? none : `/${bits}` }));
@@ -496,18 +511,19 @@ export function secretPayload(typed: string, stored: SecretView | undefined, pre
 // settingsPayload is the saved settings to write back unchanged but for change: each secret kept as it is.
 export function settingsPayload(saved: PfbIPSettings | null, change: Partial<PfbIPSettingsWrite>): PfbIPSettingsWrite {
   const base = saved ?? pfbDefaultSettings;
-  const { proxy, ipinfoToken, maxmind, crowdsec, ...rest } = base;
+  const { proxy, ipinfoToken, ip2locationToken, maxmind, crowdsec, ...rest } = base;
   return {
     ...rest,
     ...(proxy ? { proxy: { url: proxy.url, ...(proxy.username ? { username: proxy.username } : {}), ...(proxy.password ? { password: {} } : {}) } } : {}),
     ...(ipinfoToken ? { ipinfoToken: {} } : {}),
+    ...(ip2locationToken ? { ip2locationToken: {} } : {}),
     ...(maxmind ? { maxmind: { account: maxmind.account, licenseKey: {} } } : {}),
     ...(crowdsec ? { crowdsec: { enabled: crowdsec.enabled, url: crowdsec.url, key: {} } } : {}),
     ...change,
   };
 }
 
-const settingsField = /^(place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|ipinfoToken|maxmind\/(?:account|licenseKey)|maxmind|crowdsec\/(?:enabled|url|key)|crowdsec|reservedFilter|cidrLimitV4|cidrLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
+const settingsField = /^(place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|countrySource|asnSource|ipinfoToken|ip2locationToken|maxmind\/(?:account|licenseKey)|maxmind|crowdsec\/(?:enabled|url|key)|crowdsec|reservedFilter|cidrLimitV4|cidrLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
 
 // settingsErrors maps refusals of the settings onto their fields.
 export const settingsErrors = (error: unknown) => pfbErrors(error, 'ipSettings', -1, settingsField);

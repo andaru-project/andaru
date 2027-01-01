@@ -10,9 +10,9 @@ import { ApiClient, ApiError, reportError } from '../api';
 import { newer } from '../changes';
 import { engineText, locale, t } from '../i18n';
 import {
-  countryDataFailure, feedPath, hasCountryAccess, listFailures,
-  limitOptions, combinedEntries, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbPlaces, secretPayload,
-  type PfbClass, type PfbCredentials, type PfbReputation, type PfbFailure, type PfbFamily, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
+  countryDataFailure, feedPath, missingCountryAccess, listFailures,
+  limitOptions, combinedEntries, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbASNSources, pfbCountrySources, pfbDefaultSettings, pfbPlaces, secretPayload, sourceName,
+  type PfbASNSource, type PfbClass, type PfbCredentials, type PfbReputation, type PfbFailure, type PfbFamily, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbSource, type PfbStatus,
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { FirewallCounters, OrderedList, SavedObject, SecretView, Session, Snapshot } from '../types';
@@ -365,7 +365,7 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
       {editing && (
         <PfbListEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} family={family}
           index={editing === 'new' ? all.length : all.findIndex((i) => i.value.id === editing.value.id)} snapshot={data.snapshot}
-          lists={all} feeds={data.feeds} scripts={data.scripts} credentials={data.credentials} place={place} countryAccess={hasCountryAccess(data.settings.saved?.value)} readOnly={!canWrite} onClose={() => setEditing(undefined)} onConflict={() => void onReload()} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
+          lists={all} feeds={data.feeds} scripts={data.scripts} credentials={data.credentials} place={place} missingAccess={missingCountryAccess(data.settings.saved?.value)} readOnly={!canWrite} onClose={() => setEditing(undefined)} onConflict={() => void onReload()} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
           onSaved={() => { const open = editing; setEditing((current) => (current === open ? undefined : current)); void onSaved(); }} />
       )}
       <DeleteModal name={deleting?.item.value.name} busy={busy} title={t('pfb.list.delete')} onCancel={() => setDeleting(undefined)}
@@ -377,13 +377,13 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
 // --- The settings of all IP lists
 
 interface IPDraft {
-  place: PfbPlace; combined: PfbClass[]; token: string; dropToken: boolean; storedToken?: SecretView;
+  place: PfbPlace; combined: PfbClass[];
   reservedFilter: boolean; limitV4: number; limitV6: number; killStates: boolean;
 }
 
 function ipDraftOf(s: PfbIPSettings | null): IPDraft {
   return {
-    place: s?.place ?? pfbDefaultSettings.place, combined: s?.combined ?? [], token: '', dropToken: false, storedToken: s?.ipinfoToken,
+    place: s?.place ?? pfbDefaultSettings.place, combined: s?.combined ?? [],
     reservedFilter: s?.reservedFilter ?? pfbDefaultSettings.reservedFilter,
     limitV4: (s ?? pfbDefaultSettings).cidrLimitV4 ?? 0, limitV6: (s ?? pfbDefaultSettings).cidrLimitV6 ?? 0, killStates: Boolean(s?.killStates),
   };
@@ -393,12 +393,10 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, shown, onRef
   api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; counters?: FirewallCounters; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
   const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: ipDraftOf, shown, onRefused, onSaved, onConflict, onSessionLost });
-  const { draft, patch, err, saved } = form;
-  const storedToken = saved?.ipinfoToken;
+  const { draft, patch, err } = form;
   const change = () => ({
     place: draft.place,
     combined: draft.combined.length > 0 ? pfbClasses.filter((c) => draft.combined.includes(c)) : undefined,
-    ipinfoToken: draft.dropToken ? undefined : secretPayload(draft.token, storedToken, 'pfb_ipinfo'),
     reservedFilter: draft.reservedFilter,
     cidrLimitV4: draft.limitV4 || undefined,
     cidrLimitV6: draft.limitV6 || undefined,
@@ -456,22 +454,26 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, shown, onRef
             <Text size="sm" c="dimmed">{t('pfb.ipSettings.killStates.exempt')}</Text>
           </Stack>
         </Paper>
-        <Paper withBorder p="md" component="section" aria-labelledby="pfb-asn">
-          <Stack gap="sm">
-            <Title order={3} size="h5" id="pfb-asn">{t('pfb.ipSettings.asn.title')}</Title>
-            <Text size="sm" c="dimmed">{t('pfb.ipSettings.asn.intro')}</Text>
-            <SecretField label={t('pfb.ipSettings.asn.token')} stored={storedToken} value={draft.token} dropped={draft.dropToken} error={err('ipinfoToken')}
-              onChange={(token) => patch({ token, dropToken: false })} onDrop={() => patch({ dropToken: !draft.dropToken, token: '' })} />
-          </Stack>
-        </Paper>
       </Stack>
     </SettingsFrame>
   );
 }
 
-// --- GeoIP: the access to MaxMind, where the country data comes from
+// --- GeoIP: where the data of countries and of AS numbers comes from, and the access to it
 
-const geoipDraftOf = (s: PfbIPSettings | null) => ({ account: s?.maxmind?.account ?? '', key: '', dropKey: false, storedKey: s?.maxmind?.licenseKey });
+// What a token field holds: what was typed, and whether the stored one goes.
+interface TokenDraft { typed: string; drop: boolean; stored?: SecretView }
+
+const tokenDraftOf = (stored?: SecretView): TokenDraft => ({ typed: '', drop: false, stored });
+const tokenPayload = (d: TokenDraft, prefix: string) => (d.drop ? undefined : secretPayload(d.typed, d.stored, prefix));
+
+const geoipDraftOf = (s: PfbIPSettings | null) => ({
+  countrySource: s?.countrySource ?? 'maxmind' as PfbSource, asnSource: s?.asnSource ?? 'ipinfo' as PfbASNSource,
+  account: s?.maxmind?.account ?? '', maxmind: tokenDraftOf(s?.maxmind?.licenseKey), ipinfo: tokenDraftOf(s?.ipinfoToken), ip2location: tokenDraftOf(s?.ip2locationToken),
+});
+
+const signup: Record<PfbSource, string> = { maxmind: 'https://www.maxmind.com/en/geolite2/signup', ipinfo: 'https://ipinfo.io/signup', ip2location: 'https://www.ip2location.com/register' };
+const sourceSite: Record<PfbSource, string> = { maxmind: 'https://www.maxmind.com', ipinfo: 'https://ipinfo.io', ip2location: 'https://lite.ip2location.com' };
 
 function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, onRefused, onSaved, onConflict, onSessionLost }: FormOnTab & {
   api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; status?: PfbStatus; timeZone: string; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
@@ -479,37 +481,89 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, on
   const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: geoipDraftOf, shown, onRefused, onSaved, onConflict, onSessionLost });
   const { draft, patch, err, saved } = form;
   // Without an access Core counts a daily check that asked nothing, and an old failure is not one of this access.
-  const access = hasCountryAccess(saved);
+  const access = missingCountryAccess(saved) === undefined;
   const checkedAt = access ? status?.countriesCheckedAt : undefined;
-  const failed = access ? countryDataFailure(status) : undefined;
-  const stored = saved?.maxmind?.licenseKey;
+  const failure = countryDataFailure(status);
+  const failed = access || failure?.reason?.key === 'pfblockerng.failed.countryOldToken' ? failure : undefined;
+  // A source that was chosen, with its token still to come.
+  const noToken = (source?: PfbSource) => source && source !== 'maxmind' && !saved?.[`${source}Token`]?.isSet
+    && <Alert color="yellow" role="status">{t('pfb.geoip.noToken', { source: sourceName[source] })}</Alert>;
   const account = draft.account.trim();
-  const licenseKey = draft.dropKey ? undefined : secretPayload(draft.key, stored, 'pfb_maxmind');
+  const licenseKey = tokenPayload(draft.maxmind, 'pfb_maxmind');
   // Both or neither: MaxMind takes no account without a key, nor the other way round.
   const check = () => {
     const found = new Map<string, string>();
     // The field of a removed key is disabled, so the account ID says it.
-    if (account && draft.dropKey) found.set('maxmind/account', t('pfb.geoip.check.dropped'));
+    if (account && draft.maxmind.drop) found.set('maxmind/account', t('pfb.geoip.check.dropped'));
     else if (account && !licenseKey) found.set('maxmind/licenseKey', t('pfb.geoip.check.key'));
     if (!account && licenseKey) found.set('maxmind/account', t('pfb.geoip.check.account'));
     return found;
   };
+  const change = () => ({
+    countrySource: draft.countrySource === 'maxmind' ? undefined : draft.countrySource,
+    asnSource: draft.asnSource === 'ipinfo' ? undefined : draft.asnSource,
+    maxmind: account && licenseKey ? { account, licenseKey } : undefined,
+    ipinfoToken: tokenPayload(draft.ipinfo, 'pfb_ipinfo'),
+    ip2locationToken: tokenPayload(draft.ip2location, 'pfb_ip2location'),
+  });
+  // The access of a source in use, and any other that is stored or typed: what is saved is never hidden.
+  const used = (s: PfbSource) => s === draft.countrySource || s === draft.asnSource;
+  const kept = (s: PfbSource) => !used(s) && Boolean(draft[s].stored || draft[s].typed || (s === 'maxmind' && account));
+  const accesses = [...pfbCountrySources.filter(used), ...pfbCountrySources.filter(kept)];
+  const secret = (source: PfbSource, label: string, field: string) => (
+    <SecretField label={label} stored={draft[source].stored} value={draft[source].typed} dropped={draft[source].drop} error={err(field)}
+      onChange={(typed) => patch({ [source]: { ...draft[source], typed, drop: false } })} onDrop={() => patch({ [source]: { ...draft[source], typed: '', drop: !draft[source].drop } })} />
+  );
   return (
-    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.geoip.save')} onSubmit={(e) => void form.submit(e, check, () => ({ maxmind: account && licenseKey ? { account, licenseKey } : undefined }))}>
-      <Paper withBorder p="md" component="section" aria-labelledby="pfb-geoip">
-        <Stack gap="sm">
-          <Title order={3} size="h5" id="pfb-geoip">{t('pfb.geoip.title')}</Title>
-          <Text size="sm" c="dimmed">{t('pfb.geoip.intro')}</Text>
-          <Text size="sm" c="dimmed">{t('pfb.geoip.where')}</Text>
-          <TextInput label={t('pfb.geoip.account')} inputMode="numeric" autoComplete="off" maxLength={20} classNames={{ input: 'mono-input' }} value={draft.account} error={err('maxmind/account') ?? err('maxmind')}
-            onChange={(e) => patch({ account: e.currentTarget.value })} />
-          <SecretField label={t('pfb.geoip.key')} stored={stored} value={draft.key} dropped={draft.dropKey} error={err('maxmind/licenseKey')}
-            onChange={(key) => patch({ key, dropKey: false })} onDrop={() => patch({ dropKey: !draft.dropKey, key: '' })} />
-          <Text size="sm" c="dimmed">{t('pfb.geoip.when')}</Text>
-          {failed && <Alert color="orange" role="status" title={failed.since ? t('pfb.geoip.failed', { time: formatTimestamp(failed.since, timeZone) }) : undefined}>{engineText(failed.reason!)}</Alert>}
-          {checkedAt && <Text size="sm" className="tabular">{t('pfb.geoip.checked', { time: formatTimestamp(checkedAt, timeZone) })}</Text>}
-        </Stack>
-      </Paper>
+    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.geoip.save')} onSubmit={(e) => void form.submit(e, check, change)}>
+      <Stack>
+        <Paper withBorder p="md" component="section" aria-labelledby="pfb-geoip">
+          <Stack gap="sm">
+            <Title order={3} size="h5" id="pfb-geoip">{t('pfb.geoip.countries.title')}</Title>
+            <Text size="sm" c="dimmed">{t('pfb.geoip.where')}</Text>
+            <Radio.Group label={t('pfb.geoip.countries.source')} value={draft.countrySource} onChange={(v) => patch({ countrySource: v as PfbSource })} error={err('countrySource')}>
+              <Stack gap="xs" mt="xs">
+                {pfbCountrySources.map((s) => <Radio key={s} value={s} label={t(`pfb.geoip.source.${s}`)} description={t(`pfb.geoip.countries.${s}`)} />)}
+              </Stack>
+            </Radio.Group>
+            <Text size="sm" c="dimmed">{t('pfb.geoip.when')}</Text>
+            {failed && <Alert color="orange" role="status" title={failed.since ? t('pfb.geoip.failed', { time: formatTimestamp(failed.since, timeZone) }) : undefined}>{engineText(failed.reason!)}</Alert>}
+            {!failed && noToken(saved?.countrySource)}
+            {checkedAt && <Text size="sm" className="tabular">{t('pfb.geoip.checked', { time: formatTimestamp(checkedAt, timeZone) })}</Text>}
+          </Stack>
+        </Paper>
+        <Paper withBorder p="md" component="section" aria-labelledby="pfb-asn">
+          <Stack gap="sm">
+            <Title order={3} size="h5" id="pfb-asn">{t('pfb.geoip.asn.title')}</Title>
+            <Text size="sm" c="dimmed">{t('pfb.geoip.asn.intro')}</Text>
+            <Radio.Group label={t('pfb.geoip.asn.source')} value={draft.asnSource} onChange={(v) => patch({ asnSource: v as PfbASNSource })} error={err('asnSource')}>
+              <Stack gap="xs" mt="xs">
+                {pfbASNSources.map((s) => <Radio key={s} value={s} label={t(`pfb.geoip.source.${s}`)} description={t(`pfb.geoip.asn.${s}`)} />)}
+              </Stack>
+            </Radio.Group>
+            <Text size="sm" c="dimmed">{t('pfb.geoip.asn.when')}</Text>
+            {noToken(saved?.asnSource)}
+          </Stack>
+        </Paper>
+        {accesses.map((s) => (
+          <Paper key={s} withBorder p="md" component="section" aria-labelledby={`pfb-access-${s}`}>
+            <Stack gap="sm">
+              <Title order={3} size="h5" id={`pfb-access-${s}`}>{t('pfb.geoip.access.title', { source: sourceName[s] })}</Title>
+              <Text size="sm" c="dimmed"><Linked text={(place) => t(`pfb.geoip.access.${s}`, { place })} href={signup[s]} place={t('pfb.geoip.access.signup')} /></Text>
+              {!used(s) && <Text size="sm">{t('pfb.geoip.access.unused')}</Text>}
+              {s === 'maxmind' ? (
+                <>
+                  <TextInput label={t('pfb.geoip.account')} inputMode="numeric" autoComplete="off" maxLength={20} classNames={{ input: 'mono-input' }} value={draft.account} error={err('maxmind/account') ?? err('maxmind')}
+                    onChange={(e) => patch({ account: e.currentTarget.value })} />
+                  {secret(s, t('pfb.geoip.key'), 'maxmind/licenseKey')}
+                </>
+              ) : secret(s, t('pfb.geoip.token', { source: sourceName[s] }), `${s}Token`)}
+              <Text size="xs" c="dimmed"><Linked text={(place) => t(`pfb.geoip.attribution.${s}`, { place })} href={sourceSite[s]} place={sourceSite[s].replace('https://', '')} /></Text>
+            </Stack>
+          </Paper>
+        ))}
+        <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.geoip.now', { kind: t('pfb.update.kind.all'), more: t('pfb.update.more'), place })} to="/pfblockerng/update" place={t('page.pfblockerng.update')} /></Text>
+      </Stack>
     </SettingsFrame>
   );
 }
@@ -593,7 +647,7 @@ function ReputationForm({ api, loaded, readSeq, canWrite, status, shown, onRefus
   // A limit set elsewhere, such as by the command line, is offered with pfBlockerNG's own.
   const limits = (current: number) => [...new Set([...reputationLimits, current])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }));
   // Core tells no list of missing country data, so the page says what it means where it matters.
-  const uncertain = !hasCountryAccess(saved) || Boolean(countryDataFailure(status));
+  const uncertain = missingCountryAccess(saved) !== undefined || Boolean(countryDataFailure(status));
   const missing = (what: 'dMax' | 'excluded') => uncertain && <Alert color="yellow" role="status" title={t('pfb.countries.missing.title')}>{t(`pfb.countries.missing.${what}`, { place: t('pfb.page.geoip') })}</Alert>;
   const mode = (name: 'max' | 'dMax' | 'pMax') => {
     const limit = `${name}Limit` as const;

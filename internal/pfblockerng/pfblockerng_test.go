@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -14,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -46,10 +49,10 @@ const declaration = `{"links":[],"pfblockerng":{"ipFeeds":[
 		{"id":"fcr_2","name":"my account","secrets":{"user":{"secret":"fu","version":"3"},"token":{"secret":"ft","version":"4"}}}],
 	"ipSettings":{"place":"ownFirst","combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":1,"hour":2,"minute":15},
 		"maxFailures":3,"checkText":true,"blockPrivateHosts":true,"allowedHosts":["10.0.0.0/8"],
-		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"ipinfoToken":{"secret":"it"},"maxmind":{"account":"123456","licenseKey":{"secret":"mk"}},
+		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"countrySource":"ip2location","asnSource":"ip2location","ipinfoToken":{"secret":"it"},"ip2locationToken":{"secret":"lt"},"maxmind":{"account":"123456","licenseKey":{"secret":"mk"}},
 		"reservedFilter":true,"cidrLimitV4":16,"cidrLimitV6":48,"reputation":{"max":true,"maxLimit":5,"dMax":true,"dMaxLimit":10,"pMax":false,"pMaxLimit":50,"excludedCountries":["DE","NL"]},"killStates":true}}}`
 
-var secrets = map[string]secret.SecretValue{"fu": "some/one", "ft": "s3cret-token", "pp": "proxy-pass", "it": "ipinfo-token", "mk": "maxmind_key", "other": "unused-value"}
+var secrets = map[string]secret.SecretValue{"fu": "some/one", "ft": "s3cret-token", "pp": "proxy-pass", "it": "ipinfo-token", "lt": "ip2location-token", "mk": "maxmind_key", "other": "unused-value"}
 
 func read(t *testing.T) *Settings {
 	t.Helper()
@@ -80,7 +83,7 @@ func TestFileGolden(t *testing.T) {
 			t.Errorf("the shown content holds a secret:\n%s", shown)
 		}
 	}
-	if strings.Count(shown, "<redacted>") != 5 { // the two fields, the proxy's password, the token and the license key; ftp's two are escaped
+	if strings.Count(shown, "<redacted>") != 6 { // the two fields, the proxy's password, the two tokens and the license key; ftp's two are escaped
 		t.Errorf("%d redacted:\n%s", strings.Count(shown, "<redacted>"), shown)
 	}
 }
@@ -214,13 +217,15 @@ func TestRevisionFollowsWhatMakesTheLists(t *testing.T) {
 			s.IPFeeds = append(s.IPFeeds, unused)
 		}},
 		// Core takes the kept copy of the catalog's feed for a new version of it, in an Update.
-		"what a feed is a variant of": {change: func(s *Settings) { s.IPFeeds[0].CatalogFeed = feedID(98) }, follows: true},
-		"a feed that a list has":      {change: func(s *Settings) { s.IPFeeds[0].Source = "https://x.example/b" }, follows: true},
-		"a list turned off":           {change: func(s *Settings) { s.IPLists[1].Enabled = false }, follows: true},
-		"a list turned on":            {change: func(s *Settings) { s.IPLists[2].Enabled = true }, follows: true},
-		"an entry turned off":         {change: func(s *Settings) { s.IPLists[0].Entries[0].Enabled = false }, follows: true},
-		"a list made Exempt":          {change: func(s *Settings) { s.IPLists[1].Action = "exempt" }, follows: true},
-		"an entry turned on":          {change: func(s *Settings) { s.IPLists[0].Entries[4].Enabled = true }, follows: true},
+		"what a feed is a variant of":  {change: func(s *Settings) { s.IPFeeds[0].CatalogFeed = feedID(98) }, follows: true},
+		"a feed that a list has":       {change: func(s *Settings) { s.IPFeeds[0].Source = "https://x.example/b" }, follows: true},
+		"a list turned off":            {change: func(s *Settings) { s.IPLists[1].Enabled = false }, follows: true},
+		"a list turned on":             {change: func(s *Settings) { s.IPLists[2].Enabled = true }, follows: true},
+		"an entry turned off":          {change: func(s *Settings) { s.IPLists[0].Entries[0].Enabled = false }, follows: true},
+		"a list made Exempt":           {change: func(s *Settings) { s.IPLists[1].Action = "exempt" }, follows: true},
+		"another source of countries":  {change: func(s *Settings) { s.IPSettings.CountrySource = SourceIPinfo }, follows: true},
+		"another source of AS numbers": {change: func(s *Settings) { s.IPSettings.ASNSource = SourceIPinfo }, follows: true},
+		"an entry turned on":           {change: func(s *Settings) { s.IPLists[0].Entries[4].Enabled = true }, follows: true},
 	} {
 		now, changed := file(c.change)
 		if (now != was) != c.follows {
@@ -388,6 +393,9 @@ func TestPaths(t *testing.T) {
 		"ingest.feedHostAllowlist[0].cidr":                    p + "/ipSettings/allowedHosts/0",
 		"ingest.proxyUrl":                                     p + "/ipSettings/proxy/url",
 		"extras.ipinfoToken":                                  p + "/ipSettings/ipinfoToken",
+		"extras.ip2locationToken":                             p + "/ipSettings/ip2locationToken",
+		"extras.countryProvider":                              p + "/ipSettings/countrySource",
+		"extras.asnProvider":                                  p + "/ipSettings/asnSource",
 		"credentials.sets[0].values[0].value":                 p + "/credentials/1/secrets/token",
 		"credentials.sets[4].values[0].value":                 p,
 		"feeds/ipv4.feeds[0].skipCertificateCheck":            p + "/ipFeeds/0/skipCertificateCheck",
@@ -1127,9 +1135,9 @@ func TestRealCore(t *testing.T) {
 	}
 }
 
-// updatedCore is a Core with s in force and countries as its data of countries (the networks of each, by code), once an Update of it
+// updatedCore is a Core with s in force and the files geoip, by their names, as its data of countries, once an Update of it
 // has ended.
-func updatedCore(t *testing.T, program string, s *Settings, countries map[string]string) Client {
+func updatedCore(t *testing.T, program string, s *Settings, geoip map[string]string) Client {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute) // Core looks domain names up for one at most
 	defer cancel()
@@ -1140,8 +1148,8 @@ func updatedCore(t *testing.T, program string, s *Settings, countries map[string
 	}
 	content, _ := s.File(secrets, DNSForward)
 	write := map[string]string{"settings": content}
-	for code, networks := range countries {
-		write["geoip/cc/"+code+"_v4.txt"] = networks
+	for name, text := range geoip {
+		write["geoip/"+name] = text
 	}
 	for name, text := range write {
 		if err := os.WriteFile(file(name), []byte(text), 0o600); err != nil {
@@ -1238,7 +1246,7 @@ func TestRealCoreExempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core := updatedCore(t, program, s, map[string]string{"BR": "198.51.100.0/24\n203.0.113.0/24\n", "DE": "203.0.113.128/25\n"})
+	core := updatedCore(t, program, s, map[string]string{"cc/BR_v4.txt": "198.51.100.0/24\n203.0.113.0/24\n", "cc/DE_v4.txt": "203.0.113.128/25\n"})
 	if text, err := core.Metrics(t.Context()); err != nil || !strings.Contains(string(text), "\npfblockerng_metrics_source_up{") {
 		t.Errorf("metrics: %q %v", text, err)
 	}
@@ -1263,6 +1271,53 @@ func TestRealCoreExempt(t *testing.T) {
 		if err != nil || !slices.Equal(got, want) {
 			t.Errorf("%s: %v, not %v (%v)", address, got, want, err)
 		}
+	}
+}
+
+// Once other sources of the data of countries and of AS numbers are chosen, an Update asks those for it, and while they give none the
+// lists made of the former source's data stay.
+func TestRealCoreSources(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	var mu sync.Mutex
+	asked := map[string]bool{}
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // no request leaves this machine
+		mu.Lock()
+		defer mu.Unlock()
+		asked[r.Method+" "+r.Host] = true
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer proxy.Close()
+	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"One","enabled":true,"family":"ipv4","action":"alias",
+		"entries":[{"kind":"country","ref":"BR","enabled":true},{"kind":"asn","ref":"AS64500","enabled":true}]}],
+		"ipSettings":{"updateAt":{"weekday":7,"hour":0,"minute":0},"proxy":{"url":"` + proxy.URL + `"},
+			"countrySource":"ipinfo","asnSource":"ip2location","ipinfoToken":{"secret":"it"},"ip2locationToken":{"secret":"lt"}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := updatedCore(t, program, s, map[string]string{"cc/BR_v4.txt": "198.51.100.0/24\n",
+		// The rest of what an Update with MaxMind's data leaves, without which Core asks any source.
+		"cc/.geoip_isos": "BR\n", "cc/Top_Spammers_v4.info": "BR\n", "cc/.geoip_locale": "en"})
+	mu.Lock()
+	if want := map[string]bool{"CONNECT ipinfo.io:443": true, "CONNECT www.ip2location.com:443": true}; !maps.Equal(asked, want) {
+		t.Errorf("asked %v, not %v", asked, want)
+	}
+	mu.Unlock()
+	if holders, err := core.Holders(t.Context(), []string{"pfB_One_v4"}, netip.MustParseAddr("198.51.100.7")); err != nil || len(holders) != 1 {
+		t.Errorf("the country's list did not stay: %v %v", holders, err)
+	}
+	failures, err := core.Failures(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[msg.Key]any{}
+	for _, f := range s.Failed(failures) {
+		got[f.Reason.Key] = f.Reason.Params["source"]
+	}
+	if want := map[msg.Key]any{failedCountryData: nil, failedASNDownload: nil, failedASNData: "IP2Location"}; !maps.Equal(got, want) {
+		t.Errorf("failed: %v, of %+v", got, failures)
 	}
 }
 

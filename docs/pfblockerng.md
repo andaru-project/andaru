@@ -23,7 +23,7 @@ pfBlockerNG changes follow Andaru's standard **save → preview → apply → co
 
 1. **Apply changes rules:** Applying a configuration updates `nftables` set declarations and firewall rules immediately behind the confirmation rollback timer.
 2. **Updates populate sets:** List contents are runtime state, not part of a configuration generation. Andaru signals Core that new settings are pending only **after** you confirm the apply (so an unconfirmed apply that rolls back does not leave new list contents under old rules).
-3. **When an Update runs:** Once confirmed, Core runs an Update automatically at the next quarter-hour (even if no feed download is due), or immediately when you click **Run now** on **pfBlockerNG › Update**.
+3. **When an Update runs:** Once confirmed, Core runs an Update automatically at the next quarter-hour (even if no feed download is due), or immediately when you click **Run now** on **pfBlockerNG › Update**. A changed account ID, license key or token for country and AS number data is the exception: while there is country data, the next daily check is the first to use it, and the first to download AS number data. To use it at once, choose **All feeds and country data** under **More options** there.
 
 A newly enabled group matches nothing until its first Update completes.
 
@@ -55,7 +55,7 @@ Important details:
 - **Local `file://` feeds:** Supported from `/var/lib/andaru/pfblockerng/feeds/<name>` (must be world-readable). Local feed files are not included in portable backups.
 - **Starlark-only scripts and hooks:** Administrator-supplied list pre-scripts (`ip_pre_*.star`) and Update hooks (`hook_pre_*.star`, `hook_post_*.star`) are restricted to sandboxed **Starlark** — shell and Python execution is not permitted on the firewall. Scripts and hooks are stored in Andaru's configuration, validated on save, and included in backups.
   - Note: Hooks currently do not receive stored credential sets; avoid hardcoding sensitive secrets in hook source code.
-- **Secrets:** Feed API keys, credential sets, MaxMind license keys, IPinfo tokens, and the key of the CrowdSec bouncer are stored in Andaru's secret store and never appear in logs, events, or notifications.
+- **Secrets:** Feed API keys, credential sets, MaxMind license keys, the tokens of IPinfo and IP2Location, and the key of the CrowdSec bouncer are stored in Andaru's secret store and never appear in logs, events, or notifications.
 
 ## Backups, resets, and memory sizing
 
@@ -66,6 +66,6 @@ Important details:
 ## What is included
 
 - **IP filtering:** IPv4 and IPv6 groups (`deny`, `permit`, `match`, `alias`, `exempt`), aggregated aliases, per-group direction/zone/address/port filters, and CIDR limits.
-- **Feeds & enrichment:** Curated feeds catalog, shared feeds, Custom Lists, local `file://` feeds, GeoIP country selection, Reputation, Kill States, and Temporary Unlocks.
+- **Feeds & enrichment:** Curated feeds catalog, shared feeds, Custom Lists, local `file://` feeds, GeoIP country selection with data from MaxMind, IPinfo, or IP2Location, AS numbers with data from IPinfo or IP2Location, Reputation, Kill States, and Temporary Unlocks.
 - **CrowdSec:** Blocks the addresses that a CrowdSec server elsewhere bans, in both directions (Andaru runs no CrowdSec server itself). Its rules stand where the Deny groups' rules stand, so the rule order under **IP › General** places them the same way, and a Permit group wins over a ban for traffic through the firewall. A ban of a single address ends its open connections, a ban of a range does not; an Exempt group or a temporary unlock does not lift it.
 - **Automation:** Scheduled and manual Updates, Starlark list scripts and Update hooks, failure notifications, and live entry/hit counters.

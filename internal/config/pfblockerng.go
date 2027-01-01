@@ -213,18 +213,22 @@ func (c *pfbCredentials) stored() map[string]*secretReference {
 
 // pfbIPSettings are the settings of all IP lists. Those of the downloads hold for the feeds of the DNS lists too.
 type pfbIPSettings struct {
-	Place             string           `json:"place"`
-	Combined          []string         `json:"combined,omitempty"`
-	ScheduledUpdates  bool             `json:"scheduledUpdates"`
-	UpdateAt          pfbSlot          `json:"updateAt"`
-	MaxFailures       int              `json:"maxFailures,omitempty"`
-	CheckText         bool             `json:"checkText"`
-	BlockPrivateHosts bool             `json:"blockPrivateHosts"`
-	AllowedHosts      []string         `json:"allowedHosts,omitempty"`
-	Proxy             *pfbProxy        `json:"proxy,omitempty"`
-	IPinfoToken       *secretReference `json:"ipinfoToken,omitempty"`
-	MaxMind           *pfbMaxMind      `json:"maxmind,omitempty"`
-	CrowdSec          *pfbCrowdSec     `json:"crowdsec,omitempty"`
+	Place             string    `json:"place"`
+	Combined          []string  `json:"combined,omitempty"`
+	ScheduledUpdates  bool      `json:"scheduledUpdates"`
+	UpdateAt          pfbSlot   `json:"updateAt"`
+	MaxFailures       int       `json:"maxFailures,omitempty"`
+	CheckText         bool      `json:"checkText"`
+	BlockPrivateHosts bool      `json:"blockPrivateHosts"`
+	AllowedHosts      []string  `json:"allowedHosts,omitempty"`
+	Proxy             *pfbProxy `json:"proxy,omitempty"`
+	// CountrySource and ASNSource are where the data of countries and of AS numbers comes from; left out, MaxMind and IPinfo.
+	CountrySource    string           `json:"countrySource,omitempty"`
+	ASNSource        string           `json:"asnSource,omitempty"`
+	IPinfoToken      *secretReference `json:"ipinfoToken,omitempty"`
+	IP2LocationToken *secretReference `json:"ip2locationToken,omitempty"`
+	MaxMind          *pfbMaxMind      `json:"maxmind,omitempty"`
+	CrowdSec         *pfbCrowdSec     `json:"crowdsec,omitempty"`
 	// ReservedFilter keeps private and reserved addresses out of every list's feeds, and holds feeds to the limits: a wider
 	// network becomes the address it was written with. 0 is no limit.
 	ReservedFilter bool           `json:"reservedFilter"`
@@ -317,6 +321,9 @@ func (s *pfbIPSettings) secrets() []channelSecret {
 	var out []channelSecret
 	if s != nil && s.IPinfoToken != nil {
 		out = append(out, channelSecret{"/ipinfoToken", s.IPinfoToken})
+	}
+	if s != nil && s.IP2LocationToken != nil {
+		out = append(out, channelSecret{"/ip2locationToken", s.IP2LocationToken})
 	}
 	if s != nil && s.MaxMind != nil && s.MaxMind.LicenseKey != nil {
 		out = append(out, channelSecret{"/maxmind/licenseKey", s.MaxMind.LicenseKey})

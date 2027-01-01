@@ -11227,6 +11227,19 @@
           ],
           "additionalProperties": false
         },
+        "countrySource": {
+          "enum": [
+            "maxmind",
+            "ipinfo",
+            "ip2location"
+          ]
+        },
+        "asnSource": {
+          "enum": [
+            "ipinfo",
+            "ip2location"
+          ]
+        },
         "killStates": {
           "type": "boolean"
         }
@@ -11309,6 +11322,9 @@
               "additionalProperties": false
             },
             "ipinfoToken": {
+              "$ref": "#/$defs/secretRef"
+            },
+            "ip2locationToken": {
               "$ref": "#/$defs/secretRef"
             }
           }
@@ -11462,6 +11478,28 @@
                   "maxProperties": 0
                 }
               ]
+            },
+            "ip2locationToken": {
+              "oneOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/secretWrite"
+                    },
+                    {
+                      "properties": {
+                        "set": {
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "maxProperties": 0
+                }
+              ]
             }
           }
         }
@@ -11537,6 +11575,9 @@
               "additionalProperties": false
             },
             "ipinfoToken": {
+              "$ref": "#/$defs/secretView"
+            },
+            "ip2locationToken": {
               "$ref": "#/$defs/secretView"
             }
           }

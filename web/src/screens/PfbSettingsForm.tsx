@@ -83,12 +83,15 @@ export function CrowdSecOn({ link }: { link: boolean }) {
   return link ? <Linked text={(mark) => t('pfb.crowdsec.onAlone', { place: mark })} to="/pfblockerng/ip?tab=crowdsec" place={place} /> : <>{t('pfb.crowdsec.onAlone', { place })}</>;
 }
 
-// Linked is a text with a page named in it as a link: the {place} placeholder marks where, wherever the language puts it.
-export function Linked({ text, to, onClick, place }: { text(place: string): string; to?: string; onClick?(): void; place: string }) {
+// Linked is a text with a page named in it as a link: the {place} placeholder marks where, wherever the language puts it. A page of
+// somebody else's, by its href, opens beside this one.
+export function Linked({ text, to, href, onClick, place }: { text(place: string): string; to?: string; href?: string; onClick?(): void; place: string }) {
   const mark = '\u0000';
   const [before, after] = text(mark).split(mark);
   if (after === undefined) return before;
   // A place on the same page, such as a tab, is a button.
-  const anchor = to ? <Anchor component={Link} to={to} inherit>{place}</Anchor> : <Anchor component="button" type="button" fz="inherit" onClick={onClick}>{place}</Anchor>;
+  let anchor = <Anchor component="button" type="button" fz="inherit" onClick={onClick}>{place}</Anchor>;
+  if (to) anchor = <Anchor component={Link} to={to} inherit>{place}</Anchor>;
+  if (href) anchor = <Anchor href={href} target="_blank" rel="noopener noreferrer" fz="inherit">{place}</Anchor>;
   return <>{before}{anchor}{after}</>;
 }

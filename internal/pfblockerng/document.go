@@ -195,6 +195,24 @@ type Secret struct {
 	Version string `json:"version"`
 }
 
+// Source is where the data of countries or of AS numbers comes from, by Core's name for it.
+type Source string
+
+const (
+	SourceMaxMind     Source = "maxmind"
+	SourceIPinfo      Source = "ipinfo"
+	SourceIP2Location Source = "ip2location"
+)
+
+// sourceNames are the names that the texts have for the sources.
+var sourceNames = map[Source]string{SourceMaxMind: "MaxMind", SourceIPinfo: "IPinfo", SourceIP2Location: "IP2Location"}
+
+// countries is the source of the data of countries.
+func (s *IPSettings) countries() Source { return cmp.Or(s.CountrySource, SourceMaxMind) }
+
+// asns is the source of the data of AS numbers.
+func (s *IPSettings) asns() Source { return cmp.Or(s.ASNSource, SourceIPinfo) }
+
 type IPSettings struct {
 	Place             string   `json:"place"`
 	Combined          []string `json:"combined"`
@@ -209,8 +227,11 @@ type IPSettings struct {
 		Username string  `json:"username"`
 		Password *Secret `json:"password"`
 	} `json:"proxy"`
-	IPinfoToken *Secret `json:"ipinfoToken"`
-	MaxMind     *struct {
+	CountrySource    Source  `json:"countrySource"`
+	ASNSource        Source  `json:"asnSource"`
+	IPinfoToken      *Secret `json:"ipinfoToken"`
+	IP2LocationToken *Secret `json:"ip2locationToken"`
+	MaxMind          *struct {
 		Account    string `json:"account"`
 		LicenseKey Secret `json:"licenseKey"`
 	} `json:"maxmind"`
@@ -419,6 +440,9 @@ func (s *Settings) Refs() map[string]Secret {
 	}
 	if t := s.IPSettings.IPinfoToken; t != nil {
 		out["/pfblockerng/ipSettings/ipinfoToken"] = *t
+	}
+	if t := s.IPSettings.IP2LocationToken; t != nil {
+		out["/pfblockerng/ipSettings/ip2locationToken"] = *t
 	}
 	if m := s.IPSettings.MaxMind; m != nil {
 		out["/pfblockerng/ipSettings/maxmind/licenseKey"] = m.LicenseKey
@@ -642,15 +666,18 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		}
 		sets = append(sets, map[string]any{"id": s.setID(c.ID), "values": fields})
 	}
-	proxyURL, proxyUser, proxyPassword, ipinfo, account, licenseKey := "", "", "", "", "", ""
+	proxyURL, proxyUser, proxyPassword, account, licenseKey := "", "", "", "", ""
 	if p := ip.Proxy; p != nil {
 		proxyURL, proxyUser = p.URL, p.Username
 		if p.Password != nil {
 			proxyPassword = value(p.Password.Secret)
 		}
 	}
-	if ip.IPinfoToken != nil {
-		ipinfo = value(ip.IPinfoToken.Secret)
+	token := func(t *Secret) string {
+		if t == nil {
+			return ""
+		}
+		return value(t.Secret)
 	}
 	if m := ip.MaxMind; m != nil {
 		account, licenseKey = m.Account, value(m.LicenseKey.Secret)
@@ -710,8 +737,9 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		},
 		"maintenance": {"enabled": true, "scheduledWorkDisabled": false, "metricsExport": false, "clearIpCounters": "never", "clearDnsblCounters": "never"},
 		// The locale names countries in Core's own texts, which Andaru does not show.
-		"extras": {"ipinfoToken": ipinfo, "maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en", "top1mProvider": names.Top1MSource},
-		"hooks":  {"rows": hooks},
+		"extras": {"countryProvider": ip.countries(), "asnProvider": ip.asns(), "ipinfoToken": token(ip.IPinfoToken), "ip2locationToken": token(ip.IP2LocationToken),
+			"maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en", "top1mProvider": names.Top1MSource},
+		"hooks": {"rows": hooks},
 		// Core's default is to log each answer, which writes far too much to the disk (#841).
 		"dns": {"pfbDnsEnabled": dns != DNSOff, "replyLogging": false, "control": false, "tldWildcard": names.Wildcard,
 			"pslIncludePrivate": names.SharedSuffixes, "pslAllowPrivate": names.AllowSharedSuffixes, "pslFeedPrivatePolicy": names.FeedsAtSharedSuffixes, "pslFeedIcannPolicy": names.FeedsAtPublicSuffixes,

@@ -721,9 +721,9 @@ describe('PfbIPScreen', () => {
     });
     const onSaved = vi.fn();
     renderIP(allCaps, onSaved);
-    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'GeoIP' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(body).not.toHaveProperty('ipinfoToken');
     expect(body.proxy).toEqual({ url: 'http://proxy:3128', password: {} });
@@ -835,9 +835,9 @@ describe('PfbIPScreen', () => {
   });
 
   it.each([
-    ['General', 'Remove'],
-    ['GeoIP', 'License key'],
-  ])('says that the secret of %s was changed elsewhere, and does not save over it', async (tab, field) => {
+    ['License key'],
+    ['IPinfo token'],
+  ])('says that the secret of %s was changed elsewhere, and does not save over it', async (field) => {
     const secret = (version: string) => ({ secret: 'pfb_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version });
     const settings = (version: string) => ({ ...base, ipinfoToken: secret(version), maxmind: { account: '42', licenseKey: secret(version) } });
     let now = { value: settings('2'), version: '4' };
@@ -850,9 +850,8 @@ describe('PfbIPScreen', () => {
       },
     });
     renderIP();
-    fireEvent.click(await screen.findByRole('tab', { name: tab }));
-    if (field === 'Remove') fireEvent.click(await screen.findByRole('button', { name: field }));
-    else fireEvent.change(await screen.findByLabelText(field), { target: { value: 'mine' } });
+    fireEvent.click(await screen.findByRole('tab', { name: 'GeoIP' }));
+    fireEvent.change(await screen.findByLabelText(field), { target: { value: 'mine' } });
     now = { value: settings('3'), version: '5' };
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByText('Changed elsewhere')).toBeInTheDocument();
@@ -1096,7 +1095,7 @@ describe('PfbIPScreen', () => {
     expect(drawer.getByRole('checkbox', { name: 'All countries of Europe' })).toBeChecked();
     expect(drawer.getByText('2 countries chosen: France and Germany.')).toBeInTheDocument();
     // No access is a hint, not a refusal.
-    expect(drawer.getByText('No MaxMind access is saved')).toBeInTheDocument();
+    expect(drawer.getByText('No access to MaxMind is saved')).toBeInTheDocument();
     const europe = drawer.getByRole('button', { name: 'Europe (2 of 2)' });
     expect(europe).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(europe);
@@ -1128,7 +1127,7 @@ describe('PfbIPScreen', () => {
     const drawer = within(await screen.findByRole('dialog'));
     expect(await drawer.findByText('The list of countries is unavailable')).toBeInTheDocument();
     expect(drawer.getByText('1 country chosen: Germany.')).toBeInTheDocument();
-    expect(drawer.queryByText('No MaxMind access is saved')).toBeNull();
+    expect(drawer.queryByText('No access to MaxMind is saved')).toBeNull();
     const search = drawer.getByRole('searchbox', { name: 'Search countries' });
     fireEvent.change(search, { target: { value: 'nowhere' } });
     expect(drawer.getByText('No country matches.')).toBeInTheDocument();
@@ -1213,7 +1212,7 @@ describe('PfbIPScreen', () => {
     let stored: Record<string, unknown> = { value: base, version: '4' };
     routes({
       '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, stored),
-      '/api/v1/pfblockerng/status': { ...status, countriesCheckedAt: '2026-12-21T07:45:00Z', failures: [{ kind: 'shared', id: '', name: '', family: '', since: '2026-12-21T09:30:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.countryKey' } }] },
+      '/api/v1/pfblockerng/status': { ...status, countriesCheckedAt: '2026-12-21T07:45:00Z', failures: [{ kind: 'shared', id: '', name: '', family: '', since: '2026-12-21T09:30:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.countryKey', params: { source: 'MaxMind' } } }] },
       'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
         const body = JSON.parse(String(init.body)); bodies.push(body);
         const saved = body.maxmind && { account: body.maxmind.account, licenseKey: { secret: 'pfb_maxmind_1', isSet: true, updatedAt: '2026-12-21T08:00:00Z', version: '1' } };
@@ -1247,7 +1246,7 @@ describe('PfbIPScreen', () => {
     expect(bodies[1]).toMatchObject({ maxmind: { account: '43', licenseKey: {} } });
     expect(await screen.findByText(/^The last successful check for new country data was at 2026-12-21 07:45/)).toBeInTheDocument();
     expect(screen.getByText(/^Problem with the country data since 2026-12-21 09:30/)).toBeInTheDocument();
-    expect(screen.getByText(/^MaxMind refused the account ID or the license key/)).toBeInTheDocument();
+    expect(screen.getByText(/^MaxMind refused the access saved for it/)).toBeInTheDocument();
     // A removed key leaves its field disabled, so the account ID says what to do.
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
@@ -1256,6 +1255,63 @@ describe('PfbIPScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
     await waitFor(() => expect(bodies).toHaveLength(3));
     expect(bodies[2]).not.toHaveProperty('maxmind');
+  });
+
+  it('takes the data of countries and AS numbers from the chosen sources, and shows the access of each', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const key = { secret: 'pfb_maxmind_1', isSet: true, updatedAt: '', version: '1' };
+    let stored: Record<string, unknown> = { value: { ...base, maxmind: { account: '42', licenseKey: key } }, version: '4' };
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, stored),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        const body = JSON.parse(String(init.body)); bodies.push(body);
+        stored = { value: { ...body, maxmind: { account: '42', licenseKey: key }, ip2locationToken: { ...key, secret: 'pfb_ip2location_1' } }, version: '5' };
+        return jsonResponse(200, stored);
+      },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'GeoIP' }));
+    const countries = within(await screen.findByRole('radiogroup', { name: 'Source of the country data' }));
+    const numbers = within(screen.getByRole('radiogroup', { name: 'Source of the AS number data' }));
+    const access = () => screen.getAllByRole('heading', { name: /^Access to/ }).map((h) => h.textContent);
+    expect(countries.getByRole('radio', { name: 'MaxMind GeoLite2' })).toBeChecked();
+    expect(numbers.getByRole('radio', { name: 'IPinfo Lite' })).toBeChecked();
+    expect(access()).toEqual(['Access to MaxMind', 'Access to IPinfo']);
+    expect(screen.getByText(/^To use a changed account ID, key or token at once/)).toHaveTextContent('apply the change, then choose All feeds and country data under More options on pfBlockerNG › Update.');
+    fireEvent.click(countries.getByRole('radio', { name: 'IP2Location LITE' }));
+    fireEvent.click(numbers.getByRole('radio', { name: 'IP2Location LITE' }));
+    // One token is for both, and a stored access of a source that is not chosen stays in sight.
+    expect(access()).toEqual(['Access to IP2Location', 'Access to MaxMind']);
+    expect(within(screen.getByRole('region', { name: 'Access to MaxMind' })).getByText(/^Not used by the sources chosen above/)).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Create a free account' }).map((a) => a.getAttribute('href'))).toContain('https://www.ip2location.com/register');
+    fireEvent.change(screen.getByLabelText('IP2Location token'), { target: { value: 'abc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ ...base, countrySource: 'ip2location', asnSource: 'ip2location', maxmind: { account: '42', licenseKey: {} },
+      ip2locationToken: { secret: expect.stringMatching(/^pfb_ip2location_/), set: 'abc', expectedVersion: '0' } });
+    // The sources without a word in the settings are the default ones.
+    await waitFor(() => expect(screen.getByLabelText('IP2Location token')).toHaveValue(''));
+    fireEvent.click(countries.getByRole('radio', { name: 'MaxMind GeoLite2' }));
+    fireEvent.click(numbers.getByRole('radio', { name: 'IPinfo Lite' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual({ ...base, maxmind: { account: '42', licenseKey: {} }, ip2locationToken: {} });
+  });
+
+  it('says that the token of a chosen source is missing, and what Core says of it', async () => {
+    let failures: unknown[] = [];
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: { ...base, countrySource: 'ipinfo', asnSource: 'ip2location' }, version: '4' },
+      '/api/v1/pfblockerng/status': () => jsonResponse(200, { ...status, failures }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'GeoIP' }));
+    expect(await screen.findByText(/^No IPinfo token is saved/)).toBeInTheDocument();
+    expect(screen.getByText(/^No IP2Location token is saved/)).toBeInTheDocument();
+    failures = [{ kind: 'shared', id: '', name: '', family: '', since: '2026-12-21T09:30:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.countryOldToken', params: { date: '2026-12-21', source: 'IPinfo' } } }];
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/^The country data has had no successful check since 2026-12-21, because no IPinfo token/)).toBeInTheDocument();
+    expect(screen.queryByText(/^No IPinfo token is saved/)).toBeNull();
   });
 
   it('saves the CrowdSec server and its key on its tab, and says what the connection does', async () => {

@@ -48,6 +48,9 @@
     },
     "extras": {
       "values": {
+        "asnProvider": "ip2location",
+        "countryProvider": "ip2location",
+        "ip2locationToken": "ip2location-token",
         "ipinfoToken": "ipinfo-token",
         "maxmindAccount": "123456",
         "maxmindKey": "maxmind_key",
@@ -482,5 +485,5 @@
       }
     }
   },
-  "revision": 911850307035391
+  "revision": 986087825372976
 }

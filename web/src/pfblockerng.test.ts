@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
 import {
-  asNumber, countryDataFailure, directions, hasCountryAccess, pfbDefaultSettings, checkFeed, checkList, combinedEntries, dropRowErrors, feedCheck, feedDraftOf, feedErrors, feedPayload, holdsNames, latestCheck, listFailures, listFigures, listDraftOf, listErrors, listPayload, placeFeed, secretPayload, settingsErrors, settingsPayload, slotLabel,
+  asNumber, countryDataFailure, directions, missingCountryAccess, pfbDefaultSettings, checkFeed, checkList, combinedEntries, dropRowErrors, feedCheck, feedDraftOf, feedErrors, feedPayload, holdsNames, latestCheck, listFailures, listFigures, listDraftOf, listErrors, listPayload, placeFeed, secretPayload, settingsErrors, settingsPayload, slotLabel,
   type PfbEntry, type PfbFailure, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbStatus,
 } from './pfblockerng';
 
@@ -50,11 +50,15 @@ describe('pfblockerng', () => {
     expect(settingsPayload(withCrowdSec, {}).crowdsec).toEqual({ enabled: true, url: 'http://c.example', key: {} });
     expect([...settingsErrors(refusal('/pfblockerng/ipSettings/crowdsec/url')).keys()]).toEqual(['crowdsec/url']);
     expect([...settingsErrors(refusal('/pfblockerng/ipSettings/crowdsec/key')).keys()]).toEqual(['crowdsec/key']);
-    expect(hasCountryAccess(settings)).toBe(true);
-    expect(hasCountryAccess({ maxmind: { account: '42', licenseKey: { ...stored, isSet: false } } })).toBe(false);
-    expect(hasCountryAccess(null)).toBe(false);
-    const refused = settingsErrors(refusal('/pfblockerng/ipSettings/maxmind/licenseKey', '/pfblockerng/ipSettings/reputation/dMaxLimit', '/pfblockerng/ipSettings/reputation/excludedCountries/0'));
-    expect([...refused.keys()]).toEqual(['maxmind/licenseKey', 'reputation/dMaxLimit', 'reputation/excludedCountries']);
+    expect(missingCountryAccess(settings)).toBeUndefined();
+    expect(missingCountryAccess({ maxmind: { account: '42', licenseKey: { ...stored, isSet: false } } })).toBe('MaxMind');
+    expect(missingCountryAccess(null)).toBe('MaxMind');
+    // Only the access of the chosen source counts.
+    expect(missingCountryAccess({ ...settings, countrySource: 'ip2location' })).toBe('IP2Location');
+    expect(missingCountryAccess({ countrySource: 'ip2location', ip2locationToken: stored })).toBeUndefined();
+    expect(missingCountryAccess({ countrySource: 'ipinfo', ipinfoToken: { ...stored, isSet: false } })).toBe('IPinfo');
+    const refused = settingsErrors(refusal('/pfblockerng/ipSettings/countrySource', '/pfblockerng/ipSettings/asnSource', '/pfblockerng/ipSettings/ip2locationToken', '/pfblockerng/ipSettings/maxmind/licenseKey', '/pfblockerng/ipSettings/reputation/dMaxLimit', '/pfblockerng/ipSettings/reputation/excludedCountries/0'));
+    expect([...refused.keys()]).toEqual(['countrySource', 'asnSource', 'ip2locationToken', 'maxmind/licenseKey', 'reputation/dMaxLimit', 'reputation/excludedCountries']);
   });
 
   it('knows a failure of the country data from those of lists and feeds', () => {
@@ -188,10 +192,10 @@ describe('pfblockerng', () => {
 
   it('writes the saved settings back with their secrets kept, and a change over them', () => {
     const saved: PfbIPSettings = { place: 'ownFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, reservedFilter: true,
-      allowedHosts: ['192.0.2.1'], proxy: { url: 'http://proxy:3128', username: 'u', password: stored }, ipinfoToken: { ...stored, secret: 'pfb_ipinfo_1' } };
+      allowedHosts: ['192.0.2.1'], proxy: { url: 'http://proxy:3128', username: 'u', password: stored }, ipinfoToken: { ...stored, secret: 'pfb_ipinfo_1' }, ip2locationToken: stored };
     expect(settingsPayload(saved, { scheduledUpdates: false, allowedHosts: undefined })).toEqual({
       place: 'ownFirst', scheduledUpdates: false, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, reservedFilter: true,
-      proxy: { url: 'http://proxy:3128', username: 'u', password: {} }, ipinfoToken: {},
+      proxy: { url: 'http://proxy:3128', username: 'u', password: {} }, ipinfoToken: {}, ip2locationToken: {},
     });
     const lost = { ...stored, isSet: false, unresolved: true };
     expect(settingsPayload({ ...saved, proxy: { url: 'http://proxy:3128', password: lost }, ipinfoToken: lost }, {})).toMatchObject({ proxy: { url: 'http://proxy:3128', password: {} }, ipinfoToken: {} });
