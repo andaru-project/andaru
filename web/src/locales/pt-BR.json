@@ -2350,7 +2350,6 @@
   "engine.api.notifications.unavailable": "As notificações estão temporariamente indisponíveis.",
   "engine.api.pfblockerng.catalogUnavailable": "O catálogo de feeds não pode ser lido. Você ainda pode adicionar seus próprios feeds.",
   "engine.api.pfblockerng.countriesUnavailable": "A lista de países que acompanha o pfBlockerNG não pode ser lida.",
-  "engine.api.pfblockerng.off": "Nenhum grupo está em vigor. Adicione ou habilite um grupo e aplique-o primeiro.",
   "engine.api.pfblockerng.pending": "Uma aplicação está em andamento ou aguardando confirmação. Aguarde a conclusão, confirme-a ou reverta-a primeiro.",
   "engine.api.pfblockerng.runs": "Uma atualização já está em execução.",
   "engine.api.pfblockerng.statusUnavailable": "O status do pfBlockerNG está indisponível. Tente novamente em um minuto. Sistema › Logs pode indicar o motivo.",
