@@ -428,7 +428,8 @@ func TestRealCoreDNSSettings(t *testing.T) {
 }
 
 // categoriesDeclaration has categories in a list that is on, one of them switched off there, and in one that is off.
-const categoriesDeclaration = `{"pfblockerng":{"dnsLists":[
+const categoriesDeclaration = `{"pfblockerng":{"dnsSettings":{"response":"null","top1mSource":"tranco","top1mCount":1000,"idn":"off","youtube":"off","parsing":"ports",
+	"feedsAtPublicSuffixes":"honor","feedsAtSharedSuffixes":"honor","categories":"weekly"},"dnsLists":[
 	{"id":"dnl_1","name":"Adults","enabled":true,"entries":[{"kind":"category","ref":"ut1/mixed_adult","enabled":true,"action":"deny"},
 		{"kind":"category","ref":"ut1/gone","enabled":true,"action":"deny"},{"kind":"category","ref":"ut1/games","enabled":false,"action":"deny"}]},
 	{"id":"dnl_2","name":"Off","entries":[{"kind":"category","ref":"ut1/press","enabled":true,"action":"deny"}]}]}}`
@@ -439,10 +440,10 @@ func TestCategories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, on := range []bool{true, false} {
+	for on, frequency := range map[bool]string{true: "Weekly", false: "Never"} {
 		s.DNSLists[0].Enabled = on
 		schedule := s.document(func(string) string { return "" }, DNSForward)["schedule"]
-		if p := schedule["categoryProviders"].([]any)[0].(map[string]any); schedule["categoryUpdates"] != on || p["selected"] != on || schedule["categoryFrequency"] != "EveryDay" {
+		if providers := schedule["categoryProviders"].([]any); schedule["categoryUpdates"] != on || (len(providers) == 1) != on || schedule["categoryFrequency"] != frequency {
 			t.Errorf("%v: %v", on, schedule)
 		}
 	}

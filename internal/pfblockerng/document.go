@@ -745,9 +745,11 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	}
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"] = ip.ScheduledUpdates
-	categories := len(s.categories()) > 0
-	schedule["categoryUpdates"], schedule["categoryFrequency"] = categories, every[names.Categories]
-	schedule["categoryProviders"] = []any{map[string]any{"id": "ut1", "title": "UT1", "feed": ut1, "selected": categories, "username": "", "password": ""}}
+	schedule["categoryUpdates"], schedule["categoryFrequency"], schedule["categoryProviders"] = false, "Never", []any{}
+	if len(s.categories()) > 0 {
+		schedule["categoryUpdates"], schedule["categoryFrequency"] = true, every[names.Categories]
+		schedule["categoryProviders"] = []any{map[string]any{"id": "ut1", "title": "UT1", "feed": ut1, "selected": true, "username": "", "password": ""}}
+	}
 	rep := ip.Reputation
 	hooks := []any{}
 	for i, h := range s.Hooks {

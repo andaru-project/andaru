@@ -198,6 +198,7 @@ func TestPfBlockerNGDNSSettings(t *testing.T) {
 		"a suffix for TOP1M":      {map[string]any{"top1mTlds": []any{"co.uk"}}, "/top1mTlds/0", ""},
 		"Core's word for a mode":  {map[string]any{"youtube": "Strict"}, "/youtube", ""},
 		"a source with a token":   {map[string]any{"top1mSource": "cloudflare"}, "/top1mSource", ""},
+		"Core's word for a time":  {map[string]any{"categories": "EveryDay"}, "/categories", ""},
 		"no domain":               {map[string]any{"top1mCount": 0}, "/top1mCount", ""},
 	} {
 		t.Run(name, func(t *testing.T) { refusedKey(t, fixture(c.fields), settings+c.path, c.key) })
