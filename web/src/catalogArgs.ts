@@ -520,6 +520,7 @@ export interface CatalogArgs {
   "aliases.url.required": Record<never, never>;
   "aliases.url.tooLong": { limit: string | number };
   "aliases.use.alias": { name: string | number };
+  "aliases.use.ipList": { name: string | number };
   "aliases.use.management": Record<never, never>;
   "aliases.use.oneToOne": { name: string | number };
   "aliases.use.portForward": { name: string | number };
