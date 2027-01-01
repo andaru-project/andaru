@@ -115,7 +115,7 @@ func TestSaveChecksAddedDoHServers(t *testing.T) {
 	s.SetCoreCheck(func(context.Context, json.RawMessage, map[string]secret.SecretValue) (*pfblockerng.Report, error) {
 		return nil, nil
 	})
-	s.dohServers = filepath.Join(t.TempDir(), "doh.conf")
+	s.dohServers = filepath.Join(t.TempDir(), "doh_servers.txt")
 	save := func(version string, servers ...any) error {
 		value, err := json.Marshal(pfbDNSSettingsMap(map[string]any{"blockDoh": true, "dohServers": servers}))
 		if err != nil {
@@ -131,7 +131,7 @@ func TestSaveChecksAddedDoHServers(t *testing.T) {
 	if err := save("0", "old.example"); err != nil {
 		t.Fatalf("refused without a list: %v", err)
 	}
-	if err := os.WriteFile(s.dohServers, []byte("local-zone: \"dns.google\" always_nxdomain\n"), 0o600); err != nil {
+	if err := os.WriteFile(s.dohServers, []byte("dns.google\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := save("1", "dns.google", "new.example", "old.example"); err == nil {

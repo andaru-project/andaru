@@ -37,8 +37,8 @@ func TestPfBlockerNGCheckedWithSecretsWhileOff(t *testing.T) {
 // A save adds only DNS over HTTPS servers of Core's list, as Core would block nothing for another one. One that is saved already
 // stays: a later version of Core may have dropped it.
 func TestPfBlockerNGDoHServers(t *testing.T) {
-	list := filepath.Join(t.TempDir(), "doh.conf")
-	if err := os.WriteFile(list, []byte("local-zone: \"dns.google\" always_nxdomain\n"), 0o600); err != nil {
+	list := filepath.Join(t.TempDir(), "doh_servers.txt")
+	if err := os.WriteFile(list, []byte("dns.google\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s := &Store{dohServers: list}
@@ -66,7 +66,7 @@ func TestPfBlockerNGDoHServers(t *testing.T) {
 	if got := refused(added, added); got != "" {
 		t.Errorf("what is saved already is refused: %s", got)
 	}
-	s.dohServers = "/nowhere/doh.conf"
+	s.dohServers = "/nowhere/doh_servers.txt"
 	if got := refused(&declaration{}, added); got != "" {
 		t.Errorf("refused without a list: %s", got)
 	}
