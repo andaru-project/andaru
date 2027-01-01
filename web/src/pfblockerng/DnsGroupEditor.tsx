@@ -147,7 +147,7 @@ export function DnsGroupEditor({ api, saved, initial, lists, feeds, scripts, cre
                     const name = category ? categoryName(entry.ref) : feed ? feedTitle(catalog.data, feed) : t('pfb.list.unknownFeed');
                     const actions: PfbDNSAction[] = ['deny', 'permit', ...(takesNoAaaa(feed) || entry.action === 'noAaaa' ? ['noAaaa' as const] : [])];
                     return (
-                      <EntryRow key={`${entry.kind}/${entry.ref}`} name={name} note={category ? t('pfb.dns.group.category') : feed?.kind === 'custom' ? t('pfb.feeds.kind.custom') : undefined} enabled={entry.enabled} readOnly={readOnly} error={errors.get(`entries/${i}`)}
+                      <EntryRow key={`${entry.kind}/${entry.ref}`} stackActionsOnPhone name={name} note={category ? t('pfb.dns.group.category') : feed?.kind === 'custom' ? t('pfb.feeds.kind.custom') : undefined} enabled={entry.enabled} readOnly={readOnly} error={errors.get(`entries/${i}`)}
                         onToggle={() => setEntry(i, { enabled: !entry.enabled })} onEdit={item && (() => setEditingFeed({ feed: item.value, saved: item }))}
                         onRemove={() => { setEntries((all) => all.filter((_, j) => j !== i)); setErrors((e) => dropRowErrors(e, i)); }}>
                         {readOnly ? <Text size="sm">{t(`pfb.dns.action.${entry.action}`)}</Text> : (

@@ -1876,9 +1876,18 @@ body:has([aria-modal="true"]) .notification-toast-stack {
   border: 0;
 }
 
+/* Reserve space for the switch and name when they share a row with the actions. */
+.pfb-entry-name {
+  flex: 1 1 16rem;
+}
+
 /* The pfBlockerNG list editor nests fieldsets: at phone width they keep little padding, so fields keep their width.
    The actions at the foot reach the edges through that padding, not through the wider one of other drawers. */
 @media (max-width: 36em) {
+  .pfb-entry-name {
+    flex-basis: 100%;
+  }
+
   .pfb-editor .mantine-Drawer-body,
   .pfb-editor .mantine-Fieldset-root {
     padding-inline: var(--mantine-spacing-xs);
