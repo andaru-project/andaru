@@ -1488,6 +1488,34 @@ describe('PfbIPScreen', () => {
     });
   });
 
+  it('does not save over a CAPTCHA secret rotated before Refresh', async () => {
+    const settings = (version: string) => ({
+      ...base, haproxy: true, crowdsec: {
+        enabled: true, url: 'http://192.0.2.10:8080', key: { secret: 'pfb_crowdsec_1', isSet: true, version: '1' },
+        captcha: { provider: 'turnstile', siteKey: 'site-key', secret: { secret: 'pfb_captcha_1', isSet: true, version } },
+      },
+    });
+    let now = { value: settings('3'), version: '4' };
+    let match: string | null = null;
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, now),
+      '/api/v1/pfblockerng/status': () => jsonResponse(200, status),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        match = new Headers(init.headers).get('If-Match');
+        return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'The settings changed.' } });
+      },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'CrowdSec' }));
+    fireEvent.change(await screen.findByLabelText('CAPTCHA secret'), { target: { value: 'my-replacement' } });
+    now = { value: settings('4'), version: '5' };
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Changed elsewhere')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save CrowdSec' }));
+    await waitFor(() => expect(match).toBe('"pfblockerng.ipSettings.4"'));
+    expect(await screen.findByText(/This group of settings was changed by someone else/)).toBeInTheDocument();
+  });
+
   it('saves the CrowdSec server and its key on its tab, and says what the connection does', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     let stored: Record<string, unknown> = { value: base, version: '4' };

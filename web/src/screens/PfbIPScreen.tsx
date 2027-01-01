@@ -505,6 +505,7 @@ const crowdsecDraftOf = (s: PfbIPSettings | null) => ({
   captchaProvider: s?.crowdsec?.captcha?.provider ?? ('' as const),
   captchaSiteKey: s?.crowdsec?.captcha?.siteKey ?? '',
   captchaSecret: '',
+  storedCaptchaSecret: s?.crowdsec?.captcha?.secret, // keep Refresh from rebasing a draft over a credential rotation
 });
 
 function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, onRefused, onSaved, onConflict, onSessionLost }: FormOnTab & {

@@ -74,7 +74,7 @@ pfBlockerNG can now block the addresses that a CrowdSec server bans, in both dir
 
 The HAProxy add-on can ask pfBlockerNG about each client and refuse one that is in a Deny group or that CrowdSec bans. Turn on "Let HAProxy ask pfBlockerNG" under pfBlockerNG > IP > HAProxy, then "Ask pfBlockerNG about each client" for a frontend in the add-on's settings, which needs a version of the add-on that has it. HAProxy lets requests pass when pfBlockerNG does not answer, unless AppSec is set to refuse them. An add-on that asks pfBlockerNG says so when it is installed.
 
-Update the HAProxy add-on to 0.1.7 or later before using AppSec or CAPTCHA. Set an AppSec address or choose a CAPTCHA provider under pfBlockerNG > IP > CrowdSec to use them on HAProxy frontends that ask pfBlockerNG. HAProxy shows its block and CAPTCHA pages in the visitor’s browser language when available.
+Update the HAProxy add-on to 0.1.7 or later before using AppSec or CAPTCHA. Under pfBlockerNG > IP > CrowdSec, turn on “Block the addresses that CrowdSec bans” and set an AppSec address or choose a CAPTCHA provider. The settings take effect on HAProxy frontends that ask pfBlockerNG. HAProxy shows its block and CAPTCHA pages in the visitor’s browser language when available.
 
 Spaces and line breaks around what you type or paste into a setting are now removed when it is saved, also around keys, tokens and passwords of services and VPNs. The password of an account of Andaru and of an IPsec user, and the settings of an add-on, are kept as typed.
 

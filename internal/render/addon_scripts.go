@@ -77,28 +77,36 @@ type pfblockerngAddonOptions struct {
 	ProcessingMillis int64  `json:"processingMillis"`
 }
 
+const (
+	spoaAddressProcessingMillis  = 100
+	appSecProcessingMarginMillis = 250
+	appSecMinProcessingMillis    = 500
+	captchaMinProcessingMillis   = 250
+	captchaVerificationMillis    = 3000
+)
+
 func addonPfBlockerNGOptions(declaration json.RawMessage) (*pfblockerngAddonOptions, error) {
 	s, err := pfblockerng.Read(declaration)
 	if err != nil {
 		return nil, err
 	}
-	opt := &pfblockerngAddonOptions{Pages: addonSPOAPagesDir, ProcessingMillis: 100}
+	opt := &pfblockerngAddonOptions{Pages: addonSPOAPagesDir, ProcessingMillis: spoaAddressProcessingMillis}
 	if s == nil || !s.CrowdSec() || !s.IPSettings.HAProxy {
 		return opt, nil
 	}
 	c := s.IPSettings.CrowdSec
 	if a := c.AppSec; a != nil {
-		opt.AppSec, opt.DenyOnError = true, a.FailureAction == "deny"
+		opt.AppSec, opt.DenyOnError = true, a.FailureAction == pfblockerng.AppSecFailureDeny
 		timeout, err := time.ParseDuration(a.Timeout)
 		if err != nil {
-			timeout = 500 * time.Millisecond
+			timeout = pfblockerng.DefaultAppSecTimeout
 		}
-		opt.ProcessingMillis = max(timeout.Milliseconds()+250, 500)
+		opt.ProcessingMillis = max(timeout.Milliseconds()+appSecProcessingMarginMillis, appSecMinProcessingMillis)
 	}
 	if c.Captcha != nil {
 		opt.Captcha = true
 		// Core may wait up to three seconds for the CAPTCHA provider.
-		opt.ProcessingMillis = max(opt.ProcessingMillis, 250) + 3000
+		opt.ProcessingMillis = max(opt.ProcessingMillis, captchaMinProcessingMillis) + captchaVerificationMillis
 	}
 	return opt, nil
 }

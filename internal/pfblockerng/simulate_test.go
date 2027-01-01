@@ -380,6 +380,17 @@ func TestUnchangedTables(t *testing.T) {
 			t.Fatalf("the switch for the log changes CrowdSec's sets: %v", got)
 		}
 	}
+	httpSettings := strings.Replace(crowdsec, `"key": {"secret": "ck"}`,
+		`"key": {"secret": "ck"}, "appsec": {"url": "http://c.example:7422"}, "captcha": {"provider": "turnstile", "siteKey": "site-key", "secret": {"secret": "captcha"}}`, 1)
+	withHTTP := strings.Replace(base, `"ipSettings": {`, httpSettings, 1)
+	for name, running := range map[string]*pfblockerng.Settings{
+		"same HTTP settings": read(withHTTP),
+		"no HTTP settings":   withCrowdSec,
+	} {
+		if got := read(withHTTP).UnchangedTables(running); !got["crowdsec_v4"] || !got["crowdsec_v6"] {
+			t.Errorf("%s: HTTP settings changed CrowdSec's IP tables: %v", name, got)
+		}
+	}
 	other := read(strings.Replace(base, `"ipSettings": {`, strings.Replace(crowdsec, "c.example", "d.example", 1), 1))
 	if got := other.UnchangedTables(withCrowdSec); got["crowdsec_v4"] || got["crowdsec_v6"] {
 		t.Fatalf("another CrowdSec server has the same sets: %v", got)

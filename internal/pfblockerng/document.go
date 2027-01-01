@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/secret"
 )
@@ -224,6 +225,15 @@ func (s *IPSettings) countries() Source { return cmp.Or(s.CountrySource, SourceM
 // asns is the source of the data of AS numbers.
 func (s *IPSettings) asns() Source { return cmp.Or(s.ASNSource, SourceIPinfo) }
 
+// AppSecFailureAction controls what HAProxy does if an AppSec request cannot be checked.
+type AppSecFailureAction string
+
+const (
+	DefaultAppSecTimeout                         = 500 * time.Millisecond
+	AppSecFailurePassthrough AppSecFailureAction = "passthrough"
+	AppSecFailureDeny        AppSecFailureAction = "deny"
+)
+
 type IPSettings struct {
 	Place             string   `json:"place"`
 	Combined          []string `json:"combined"`
@@ -269,9 +279,9 @@ type IPSettings struct {
 		// Log is the administrator's part, as a list's is: the firewall's rules log, and Core does not know it.
 		Log    bool `json:"log"`
 		AppSec *struct {
-			URL           string `json:"url"`
-			Timeout       string `json:"timeout"`
-			FailureAction string `json:"failureAction"`
+			URL           string              `json:"url"`
+			Timeout       string              `json:"timeout"`
+			FailureAction AppSecFailureAction `json:"failureAction"`
 		} `json:"appsec"`
 		Captcha *struct {
 			Provider string `json:"provider"`
@@ -778,8 +788,8 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		if ip.HAProxy {
 			if appsec := c.AppSec; appsec != nil {
 				crowdsec["appsecUrl"] = appsec.URL
-				crowdsec["appsecTimeout"] = cmp.Or(appsec.Timeout, "500ms")
-				crowdsec["appsecFailureAction"] = cmp.Or(appsec.FailureAction, "passthrough")
+				crowdsec["appsecTimeout"] = cmp.Or(appsec.Timeout, DefaultAppSecTimeout.String())
+				crowdsec["appsecFailureAction"] = cmp.Or(appsec.FailureAction, AppSecFailurePassthrough)
 			}
 			if captcha := c.Captcha; captcha != nil {
 				crowdsec["captchaProvider"], crowdsec["captchaSiteKey"] = captcha.Provider, captcha.SiteKey
