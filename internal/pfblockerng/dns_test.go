@@ -352,6 +352,22 @@ func TestDNSSettingsDocument(t *testing.T) {
 	}
 }
 
+// The Core named by PFB_CORE refuses a long expression of a Custom List only while the settings limit their length.
+func TestRealCoreRegexLength(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	feed := `"pfblockerng":{"dnsFeeds":[{"id":"` + feedID(1) + `","name":"Long","kind":"custom","content":"regex","text":"\n` + strings.Repeat("a", 201) + `"}],`
+	declaration := strings.Replace(settingsDeclaration, `"pfblockerng":{`, feed, 1)
+	for limit, want := range map[string][]Problem{`"shortRegex":true`: {{"/pfblockerng/dnsFeeds/0/text", msg.New(typedRegexLong).With(map[string]any{"line": 2, "max": 200})}}, `"shortRegex":false`: nil} {
+		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"shortRegex":true`, limit, 1)), nil)
+		if err != nil || !reflect.DeepEqual(r.Problems, want) {
+			t.Errorf("%s: %+v %v", limit, r, err)
+		}
+	}
+}
+
 // The Core named by PFB_CORE takes the settings, and with no list on makes what they say: the search sites, and every DNS over
 // HTTPS server that it knows, or the ones named.
 func TestRealCoreDNSSettings(t *testing.T) {

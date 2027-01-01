@@ -3743,6 +3743,7 @@
   "engine.pfblockerng.check.typedNoAaaaLine": "Line {line} is not one domain name: {value}. A Custom List with the action No AAAA takes nothing else.",
   "engine.pfblockerng.check.typedOtherFamily": "Line {line} is an address of the other kind: {value}. An IPv4 Custom List takes IPv4 addresses only, and an IPv6 Custom List IPv6 addresses only.",
   "engine.pfblockerng.check.typedRegex": "Line {line} is not a regular expression that pfBlockerNG can use: {detail}",
+  "engine.pfblockerng.check.typedRegexLong": "Line {line} is longer than {max} characters. Shorten it, or turn off the limit for the length of regular expressions in the DNS settings.",
   "engine.pfblockerng.check.unknownCredentials": "This feed needs a credential set with the name {set}. Add it, or give yours that name.",
   "engine.pfblockerng.checkFailed": "pfBlockerNG could not check its settings: {detail}",
   "engine.pfblockerng.checkTimedOut": "pfBlockerNG took too long to check its settings. Try again.",

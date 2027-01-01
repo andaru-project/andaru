@@ -14,7 +14,7 @@ Two pfBlockerNG binaries ship inside the Andaru appliance image, each running un
 Key integration principles:
 
 - **Andaru owns the configuration and firewall rules.** Every pfBlockerNG setting lives in Andaru's saved configuration store (with full history, API/CLI access, backups, and settings sync). Andaru writes every `nftables` rule; pfBlockerNG only populates the sets those rules reference.
-- **No on/off switch:** A fresh Andaru appliance has no groups enabled, so nothing is blocked until you enable a group. Core and Outpost run while a group is enabled or `pfB-DNS` answers DNS.
+- **No on/off switch:** A fresh Andaru appliance has no groups enabled, so nothing is blocked until you enable a group or a DNS setting that blocks by itself: TLD Allow, IDN Blocking, SafeSearch, YouTube Restrictions or Block DNS over HTTPS Servers. Core and Outpost run while one of them is enabled or `pfB-DNS` answers DNS.
 - **Engine-mediated access:** The web UI never talks to Core directly; Andaru's engine enforces RBAC, validates settings against `pfb-core --check-settings`, and translates status and failure codes without leaking feed URLs or credentials.
 
 ## Configuration, apply, and Updates

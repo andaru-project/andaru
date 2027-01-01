@@ -32,7 +32,7 @@ function LastState({ api, onSessionLost }: WidgetProps) {
   return (
     <Loaded resource={status} what={t('pfb.update.what')}>
       {(s) => {
-        if (!s.enabled) return <Text size="sm">{t('pfb.unlocks.off')}</Text>;
+        if (!s.enabled) return <Text size="sm">{t('pfb.update.off.title')}</Text>;
         const down = partsDown(s);
         const failures = s.failures ?? [];
         return (

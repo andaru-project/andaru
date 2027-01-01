@@ -38,7 +38,7 @@ var (
 type pfbLive struct {
 	// pending says that an apply or a rollback has not ended.
 	pending bool
-	// id is the generation that runs, and settings its own, nil while no list is on.
+	// id is the generation that runs, and settings its own, nil while no list and no DNS setting that blocks by itself is on.
 	id       int
 	settings *pfblockerng.Settings
 	// damaged is the last generation, when it failed on a list's file that does not read, else 0.
