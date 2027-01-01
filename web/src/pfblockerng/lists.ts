@@ -2,7 +2,6 @@ import { locale, t } from '../i18n';
 import type { SavedList } from '../types';
 
 export const byName = <T extends { name: string }>({ items }: SavedList<T>) => items.toSorted((a, b) => a.value.name.localeCompare(b.value.name, locale));
-export const listed = (items: string[]) => new Intl.ListFormat(locale).format(items);
 
 // listErrors is what the engine said about the entries of the list at path, each after the entry it is about.
 export function listErrors(errors: Map<string, string>, path: string, entries: string[]) {

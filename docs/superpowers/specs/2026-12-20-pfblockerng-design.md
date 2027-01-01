@@ -373,7 +373,7 @@ publish. A Custom List says in `content` what its `text` is: `domains`, `regex` 
 - **What fails of them is beside what fails of the IP lists,** in the status and the notification, with the family `dns`: their
   feeds, and what they share, such as TOP1M and the new lists that could not be put in use.
 
-**The DNS settings** (`pfblockerng.dnsSettings`, one object, without a page yet) are those of pfSense's tabs DNSBL and DNSBL
+**The DNS settings** (`pfblockerng.dnsSettings`, one object, on **pfBlockerNG › DNS › Settings**) are those of pfSense's tabs DNSBL and DNSBL
 SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest`, `schedule` and `extras`. Left out, they are those of a fresh install there:
 
 | Field | What it does |
@@ -381,12 +381,12 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest`, `schedule` an
 | `response` | The answer to a blocked name: `null` (the address `0.0.0.0` or `::`), `nxdomain` or `nodata` |
 | `wildcard`, `wildcardExclusions` | Blocks the domains of feeds with all below them, but for these |
 | `tldAllow`, `tlds` | Only names of these TLDs or public suffixes work, such as `com` or `co.uk`. Another domain in the list does nothing |
-| `top1m`, `top1mSource`, `top1mCount`, `top1mTlds` | The most visited domains of these TLDs are not blocked by the lists that say so |
+| `top1m`, `top1mSource`, `top1mCount`, `top1mTlds` | The most visited domains of these TLDs are not blocked by the lists that say so. In a policy, its own `top1m` counts and not that of its lists |
 | `cloudflareToken` | `extras.top1mToken`, the API token that Cloudflare Radar asks for, with the permission Account › Radar › Read. Its list is in no order, so a smaller `top1mCount` takes any of its domains. Part of the source `cloudflare`, and gone with it |
 | `idn`, `idnMalicious`, `idnSuspicious` | Blocks names with letters of other alphabets: all, or those that can be confused |
 | `cnameValidation` | Checks the names that an answer leads to as well |
 | `safeSearch`, `youtube` | Search sites and YouTube give restricted results |
-| `blockDoh`, `dohServers` | Blocks the DNS over HTTPS servers that pfBlockerNG knows: all, or only those of them that are named. |
+| `blockDoh`, `dohServers` | Blocks the DNS over HTTPS servers that pfBlockerNG knows: all, or only those of them that are named |
 | `categories` | How often the category blacklists update, as the `every` of a feed |
 | `parsing`, `shortRegex`, `sharedSuffixes`, `allowSharedSuffixes`, `feedsAtPublicSuffixes`, `feedsAtSharedSuffixes` | How the lines of feeds are read, and what counts as a public suffix. With `shortRegex`, a longer expression in a Custom List is refused |
 

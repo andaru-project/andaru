@@ -9,7 +9,8 @@ import { AliasMultiSelect, type AliasOption } from '../screens/AliasPicker';
 import { Loaded } from '../screens/Loaded';
 import type { LeaseState, LeaseView, SavedObject, Session } from '../types';
 import { useResource } from '../useResource';
-import { byName, listed, listErrors, without } from './lists';
+import { names } from './catalogText';
+import { byName, listErrors, without } from './lists';
 import { EditorDrawer, Name, Names, Rows } from './parts';
 
 interface PfbUsersScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
@@ -246,7 +247,7 @@ function DeletePanel({ what, saved, usedBy, ...panel }: PanelProps & { what: Ope
       <Stack>
         {/* A group or a policy may have begun to use it: once the page has read that, the text below says so. */}
         {!used && alert}
-        <Text size="sm">{used ? t(`pfb.${what}s.delete.used`, { count: usedBy.length, name, names: listed(usedBy) }) : t(`pfb.${what}s.delete.text`)}</Text>
+        <Text size="sm">{used ? t(`pfb.${what}s.delete.used`, { count: usedBy.length, name, names: names(usedBy) }) : t(`pfb.${what}s.delete.text`)}</Text>
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>{t(used ? 'common.close' : 'common.cancel')}</Button>
           {!used && <Button color="red" loading={busy} onClick={() => void save(remove, t(`pfb.${what}s.deleted`, { name }))}>{t('common.delete')}</Button>}

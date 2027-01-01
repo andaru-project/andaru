@@ -2,7 +2,7 @@ import { Anchor, Button, Drawer, Fieldset, Group, ScrollArea, Stack, Table, Text
 import type { FormEvent, ReactNode, RefObject } from 'react';
 import { Link } from 'react-router';
 import { t } from '../i18n';
-import { listed } from './lists';
+import { names } from './catalogText';
 
 // What the pages for policies and for users share.
 
@@ -22,8 +22,8 @@ export function Name({ name, description }: { name: string; description?: string
 }
 
 export function Names({ of, none, to }: { of: string[]; none: string; to?: string }) {
-  if (of.length > 0 && to) return <Anchor component={Link} to={to} size="sm">{listed(of)}</Anchor>;
-  return of.length > 0 ? <Text size="sm">{listed(of)}</Text> : <Text size="sm" c="dimmed">{none}</Text>;
+  if (of.length > 0 && to) return <Anchor component={Link} to={to} size="sm">{names(of)}</Anchor>;
+  return of.length > 0 ? <Text size="sm">{names(of)}</Text> : <Text size="sm" c="dimmed">{none}</Text>;
 }
 
 export function EditorDrawer({ title, submitLabel, form, alert, busy, onClose, submit, children }: { title: string; submitLabel: string; form: RefObject<HTMLFormElement | null>; alert: ReactNode; busy: boolean; onClose(): void; submit(event: FormEvent): void; children: ReactNode }) {

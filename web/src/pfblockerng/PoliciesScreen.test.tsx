@@ -52,7 +52,7 @@ it('shows the policies in their order, what each does, and the DNS settings last
   expect(within(first).getByRole('switch')).toBeChecked();
   expect(within(second).getByRole('switch')).not.toBeChecked();
   // The group for policies alone and the one that is off block for nobody else.
-  expect(last).toHaveTextContent('LastDNS settingsEveryoneAlwaysDNS groups: Ads');
+  expect(last!.textContent).toBe('LastDNS settingsEveryoneAlwaysDNS groups: Ads');
   expect(rest).toEqual([]);
   expect(screen.getByRole('heading', { level: 2, name: 'Policies' })).toBeInTheDocument();
   expect(screen.queryByText(/The DNS service is not on/)).not.toBeInTheDocument();
@@ -254,17 +254,17 @@ it('takes the settings out of a policy that blocks nothing', async () => {
 
 it('leaves out what belongs to a setting that is not on, and a setting for the next policy to decide', async () => {
   const user = userEvent.setup();
-  const top = { ...school, top1m: true, top1mCount: 500, top1mTlds: ['com'] };
+  const top = { ...school, top1m: true, top1mCount: 500, top1mTlds: ['com'], tldAllow: true, tlds: ['com'], idn: 'confusable', idnMalicious: false, blockDoh: true, dohServers: ['dns.google'] };
   const { fetch, onSaved } = show({ [policies]: list(top, guests), [`PUT ${policies}/pol_school`]: ok });
   const panel = await edit(user, 'School nights');
   // What is set shows without a click on More settings.
   expect(within(panel).getByRole('textbox', { name: 'Number of domains' })).toHaveValue('500');
-  await choose(user, panel, 'TOP1M', 'Off');
+  for (const name of ['TOP1M', 'TLD Allow', 'IDN Blocking', 'Block DNS over HTTPS Servers']) await choose(user, panel, name, 'Off');
   await choose(user, panel, 'SafeSearch', 'Next policy decides');
   await choose(user, panel, 'When', 'Always');
   await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
-  expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ name: 'School nights', description: 'No games', enabled: true, userGroups: ['pug_children'], dnsLists: ['dnl_games'], youtube: 'strict', blockDoh: false, top1m: false }]);
+  expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ name: 'School nights', description: 'No games', enabled: true, userGroups: ['pug_children'], dnsLists: ['dnl_games'], youtube: 'strict', blockDoh: false, top1m: false, tldAllow: false, idn: 'off' }]);
 });
 
 it('shows a refusal beside its field', async () => {
@@ -273,7 +273,9 @@ it('shows a refusal beside its field', async () => {
   const panel = await edit(user, 'School nights');
   await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
   await waitFor(() => expect(within(panel).getByRole('combobox', { name: 'DNS groups' })).toHaveAccessibleDescription(/The DNS group Games is off\./));
-  expect(within(panel).getByRole('combobox', { name: 'Servers to block' })).toHaveAccessibleDescription(/x_y: Not a name\./);
+  expect(within(panel).getByRole('combobox', { name: 'Servers to block' })).toHaveAccessibleDescription(/Not a name\./);
+  // The engine names the server itself.
+  expect(within(panel).getByRole('combobox', { name: 'Servers to block' })).not.toHaveAccessibleDescription(/x_y:/);
 });
 
 it('offers the DNS over HTTPS servers that pfBlockerNG knows, and keeps one it does not know any more until it is taken out', async () => {

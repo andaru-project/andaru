@@ -189,7 +189,8 @@ export function DnsGroupEditor({ api, saved, initial, lists, feeds, scripts, cre
                   <Stack gap="sm" mt="xs">
                     <NativeSelect label={t('pfb.dns.response')} w="fit-content" maw="100%" value={draft.response ?? ''} error={errors.get('response')} data={[{ value: '', label: t('pfb.dns.group.response.settings') }, ...responses.map((v) => ({ value: v, label: t(`pfb.dns.response.${v}`) }))]}
                       onChange={(e) => patch({ response: (e.currentTarget.value || undefined) as PfbResponse | undefined })} />
-                    <Toggle readOnly={readOnly} label={t('pfb.dns.top1m')} description={t(top1m ? 'pfb.dns.group.top1m.help' : 'pfb.dns.group.top1m.off')} checked={Boolean(draft.top1m)} error={errors.get('top1m')} onChange={(on) => patch({ top1m: on || undefined })} />
+                    {/* A policy goes by its own TOP1M, whatever its groups say. */}
+                    {!draft.policyOnly && <Toggle readOnly={readOnly} label={t('pfb.dns.top1m')} description={t(top1m ? 'pfb.dns.group.top1m.help' : 'pfb.dns.group.top1m.off')} checked={Boolean(draft.top1m)} error={errors.get('top1m')} onChange={(on) => patch({ top1m: on || undefined })} />}
                   </Stack>
                 </Collapse>
               </div>

@@ -58,7 +58,8 @@ type Store struct {
 type CoreCheck func(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*pfblockerng.Report, error)
 
 // SetCoreCheck has each save that changes pfBlockerNG's section judged by check. A restore and a sync are not: the
-// preflight judges what they saved, but for the DNS over HTTPS servers, which only a save looks up. It must be called before the store is shared across goroutines.
+// preflight judges what they saved, but for the DNS over HTTPS servers, which only a save looks up. It must be called
+// before the store is shared across goroutines.
 func (s *Store) SetCoreCheck(check CoreCheck) { s.coreCheck = check }
 
 // SetCatalog attaches the add-on catalog source so add-on writes are checked against their manifests.
@@ -99,12 +100,9 @@ func (s *Store) checkPfBlockerNG(ctx context.Context, old *pfbSettings, d *decla
 // unknownDoHServers are the DNS over HTTPS servers that settings add to those of old and that Core's list lacks: Core would block
 // nothing for them. One of old stays, as Core may have known it before. A list that does not read refuses none.
 func (s *Store) unknownDoHServers(ctx context.Context, old, settings *pfbSettings) (out []FieldError) {
-	saved := slices.Sorted(maps.Values(old.dohServers()))
+	saved := slices.Collect(maps.Values(old.dohServers()))
 	added := settings.dohServers()
-	maps.DeleteFunc(added, func(_, server string) bool {
-		_, found := slices.BinarySearch(saved, server)
-		return found
-	})
+	maps.DeleteFunc(added, func(_, server string) bool { return slices.Contains(saved, server) })
 	if len(added) == 0 {
 		return nil
 	}

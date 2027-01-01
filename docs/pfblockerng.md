@@ -81,7 +81,7 @@ By default, pfB-DNS blocks the same for everyone. A policy changes that for some
 
 - **A user** (**pfBlockerNG › Users**) is a person or a device, by IP addresses, networks or MAC addresses. **A user group** has users, networks and address aliases as members.
 - **A policy** (**pfBlockerNG › Policies**) is for one or more user groups, always or while a schedule is active. It adds DNS groups and turns settings such as SafeSearch or TLD Allow on or off, or it blocks nothing for its groups.
-- **A DNS group only for policies** (**pfBlockerNG › DNS**, in the group) blocks only for the clients of the policies that name it. Without this switch, a group blocks for everyone.
+- **A DNS group only for policies** (**pfBlockerNG › DNS**, in the group) blocks only for the user groups of the policies that use it, and its own **TOP1M** does not count there: the policy has one. Without this switch, a group blocks for everyone.
 - **The policies have an order.** What a policy says nothing about is for the next policy of the client to decide, and at last for the DNS settings. Your own Custom Lists are stronger than TLD Allow and IDN Blocking, and these are stronger than feeds, whichever policy they are in.
 - **Policies work in pfB-DNS only.** They need the DNS service to be on, and change no firewall rule.
 

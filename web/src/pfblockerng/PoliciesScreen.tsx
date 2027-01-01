@@ -11,9 +11,10 @@ import { Loaded } from '../screens/Loaded';
 import { ActiveBadge } from '../screens/SchedulesScreen';
 import type { PfbBlocks, SavedObject, Schedule, Session } from '../types';
 import { useResource } from '../useResource';
+import { names } from './catalogText';
 import { responses, type PfbResponse } from './dnsApi';
 import { DohServers } from './DohServers';
-import { listed, listErrors, without } from './lists';
+import { listErrors, without } from './lists';
 import { EditorDrawer, Name, Names, Rows } from './parts';
 
 interface PfbPoliciesScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
@@ -41,11 +42,11 @@ const forEveryone = ({ tldAllow, idn, safeSearch, youtube, blockDoh }: PfbBlocks
 // The settings that are on or off, as the list and the editor name them.
 const switches = ['safeSearch', 'blockDoh', 'tldAllow', 'cnameValidation', 'wildcard', 'top1m'] as const;
 type Switchable = typeof switches[number];
-const label = {
+const labels = {
   safeSearch: t('pfb.dns.settings.safeSearch'), blockDoh: t('pfb.dns.settings.blockDoh'), tldAllow: t('pfb.dns.settings.tldAllow'), cnameValidation: t('pfb.dns.settings.cname'),
   wildcard: t('pfb.dns.settings.wildcard'), top1m: t('pfb.dns.top1m'), noAaaa: t('pfb.dns.action.noAaaa'),
 };
-const help = {
+const helps = {
   safeSearch: t('pfb.dns.settings.safeSearch.help'), blockDoh: t('pfb.dns.settings.blockDoh.help'), tldAllow: t('pfb.dns.settings.tldAllow.help'), cnameValidation: t('pfb.dns.settings.cname.help'),
   wildcard: t('pfb.policies.wildcard.help'), top1m: t('pfb.policies.top1m.help'),
 };
@@ -55,7 +56,7 @@ function whatItDoes(policy: Partial<PfbPolicy>) {
   return [
     ...(policy.youtube ? [t(`pfb.policies.youtube.does.${policy.youtube}`)] : []),
     ...(policy.idn ? [t(`pfb.policies.idn.does.${policy.idn}`)] : []),
-    ...([...switches, 'noAaaa'] as const).flatMap((key) => (policy[key] === undefined ? [] : [t(policy[key] ? 'pfb.policies.state.on' : 'pfb.policies.state.off', { name: label[key] })])),
+    ...([...switches, 'noAaaa'] as const).flatMap((key) => (policy[key] === undefined ? [] : [t(policy[key] ? 'pfb.policies.state.on' : 'pfb.policies.state.off', { name: labels[key] })])),
   ];
 }
 
@@ -97,8 +98,7 @@ export function PfbPoliciesScreen({ api, session, onSaved, onSessionLost }: PfbP
     setFailure('');
     try {
       await run();
-      setNotice(message);
-      onSaved();
+      return saved(message);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       const stale = error instanceof ApiError && [404, 412].includes(error.status);
@@ -196,7 +196,7 @@ export function PfbPoliciesScreen({ api, session, onSaved, onSessionLost }: PfbP
 function Does({ groups, settings }: { groups: string[]; settings: string[] }) {
   return (
     <div>
-      {groups.length > 0 && <Text size="sm">{t('pfb.policies.dnsGroups', { names: listed(groups) })}</Text>}
+      {groups.length > 0 && <Text size="sm">{t('pfb.policies.dnsGroups', { names: names(groups) })}</Text>}
       {settings.length > 0 && <Text size="sm">{settings.join(' · ')}</Text>}
     </div>
   );
@@ -266,18 +266,18 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
   const onOff = [{ value: 'on', label: t('pfb.policies.on') }, { value: 'off', label: t('pfb.policies.off') }];
   const feature = (key: Switchable, belongs?: ReactNode) => (
     <>
-      <Feature label={label[key]} description={help[key]} unset={key === 'wildcard' ? t('pfb.dns.group.response.settings') : undefined} choices={onOff} value={policy[key] === undefined ? undefined : policy[key] ? 'on' : 'off'} onChange={(value) => set({ [key]: value === undefined ? undefined : value === 'on' })} />
+      <Feature label={labels[key]} description={helps[key]} unset={key === 'wildcard' ? t('pfb.dns.group.response.settings') : undefined} choices={onOff} value={policy[key] === undefined ? undefined : policy[key] ? 'on' : 'off'} onChange={(value) => set({ [key]: value === undefined ? undefined : value === 'on' })} />
       {policy[key] && belongs}
     </>
   );
-  const names = (key: 'tlds' | 'top1mTlds' | 'wildcardExclusions', required = false) => (
+  const tags = (key: 'tlds' | 'top1mTlds' | 'wildcardExclusions', required = false) => (
     <TagsInput required={required} clearable splitChars={[',', ' ', '\t', '\n', '\r']} label={t(`pfb.dns.settings.${key}`)} description={t(`pfb.policies.${key}.help`)} value={policy[key] ?? []} error={listErrors(errors, key, policy[key] ?? [])}
       onChange={(entries) => set({ [key]: [...new Set(entries.flatMap((entry) => entry.toLowerCase().split(/[\s,]+/)).map((entry) => entry.replace(/^\./, '')).filter(Boolean))] })} />
   );
   // One that is off says so: the engine refuses it in a policy that is on.
   const groupOptions = [
     ...dnsGroups.map(({ id, name, enabled }) => ({ value: id, label: enabled ? name : t('pfb.policies.dnsLists.off', { name }) })),
-    ...(policy.dnsLists ?? []).filter((id) => !dnsGroups.some((group) => group.id === id)).map((id) => ({ value: id, label: groupIn(dnsGroups)(id) })),
+    ...(policy.dnsLists ?? []).filter((id) => !dnsGroups.some((group) => group.id === id)).map((id) => ({ value: id, label: t('pfb.policies.dnsLists.deleted') })),
   ];
 
   return (
@@ -299,11 +299,11 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
           <div><Title order={3} size="h5">{t('pfb.policies.features')}</Title><Text size="sm" c="dimmed">{t('pfb.policies.features.help')}</Text></div>
           {feature('safeSearch')}
           <Feature label={t('pfb.dns.settings.youtube')} description={t('pfb.dns.settings.youtube.help')} choices={(['moderate', 'strict', 'off'] as const).map((value) => ({ value, label: t(`pfb.dns.youtube.${value}`) }))} value={policy.youtube} onChange={(value) => set({ youtube: value as PfbPolicy['youtube'] })} />
-          {feature('blockDoh', <DohServers api={api} value={policy.dohServers ?? []} error={listErrors(errors, 'dohServers', policy.dohServers ?? [])} onChange={(dohServers) => set({ dohServers })} onSessionLost={panel.onSessionLost} />)}
+          {feature('blockDoh', <DohServers api={api} value={policy.dohServers ?? []} error={[...errors].filter(([path]) => path.startsWith('dohServers')).map(([, message]) => message).join(' ')} onChange={(dohServers) => set({ dohServers })} onSessionLost={panel.onSessionLost} />)}
           {!more && <Button variant="subtle" size="compact-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setMore(true)}>{t('pfb.policies.more')}</Button>}
           {more && (
             <>
-              {feature('tldAllow', names('tlds', true))}
+              {feature('tldAllow', tags('tlds', true))}
               <Feature label={t('pfb.dns.settings.idn')} description={t('pfb.dns.settings.idn.help')} choices={(['confusable', 'all', 'off'] as const).map((value) => ({ value, label: t(`pfb.dns.idn.${value}`) }))} value={policy.idn} onChange={(value) => set({ idn: value as PfbPolicy['idn'] })} />
               {policy.idn === 'confusable' && (
                 <>
@@ -312,15 +312,15 @@ function PolicyEditor({ saved, userGroups, dnsGroups, schedules, ...panel }: Pan
                 </>
               )}
               {feature('cnameValidation')}
-              {feature('wildcard', names('wildcardExclusions'))}
+              {feature('wildcard', tags('wildcardExclusions'))}
               {feature('top1m', (
                 <>
                   <NumberInput label={t('pfb.dns.settings.top1mCount')} min={1} max={1_000_000} allowDecimal={false} allowNegative={false} placeholder="1000" value={count} error={errors.get('top1mCount')} onChange={(value) => { setCount(value); setErrors(without(errors, 'top1mCount')); }} />
-                  {names('top1mTlds', true)}
+                  {tags('top1mTlds', true)}
                 </>
               ))}
-              <Feature label={label.noAaaa} description={t('pfb.policies.noAaaa.help')} choices={[{ value: 'off', label: t('pfb.policies.off') }]} value={policy.noAaaa === false ? 'off' : undefined} onChange={(value) => set({ noAaaa: value ? false : undefined })} />
-              <Select label={t('pfb.dns.response')} description={t('pfb.policies.response.help')} allowDeselect={false} data={[{ value: '', label: t('pfb.dns.group.response.settings') }, ...responses.map((value) => ({ value, label: t(`pfb.dns.response.${value}`) }))]} value={policy.response ?? ''} onChange={(chosen) => set({ response: (chosen || undefined) as PfbResponse | undefined })} />
+              <Feature label={labels.noAaaa} description={t('pfb.policies.noAaaa.help')} choices={[{ value: 'off', label: t('pfb.policies.off') }]} value={policy.noAaaa === false ? 'off' : undefined} onChange={(value) => set({ noAaaa: value ? false : undefined })} />
+              <Feature label={t('pfb.dns.response')} description={t('pfb.policies.response.help')} unset={t('pfb.dns.group.response.settings')} choices={responses.map((value) => ({ value, label: t(`pfb.dns.response.${value}`) }))} value={policy.response} onChange={(value) => set({ response: value as PfbResponse | undefined })} />
             </>
           )}
         </>

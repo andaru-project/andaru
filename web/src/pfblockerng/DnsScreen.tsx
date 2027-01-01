@@ -15,11 +15,11 @@ import type { LoadedSettings } from '../pfbSettingsForm';
 import { useTimeZone } from '../timezone';
 import type { OrderedList, SavedObject, Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
+import { names } from './catalogText';
 import { deleteDnsList, orderDnsLists, readDnsFeeds, readDnsLists, readDnsSettings, saveDnsList, type PfbDNSList, type PfbDNSSettings } from './dnsApi';
 import { DnsGroupEditor } from './DnsGroupEditor';
 import { DnsSettingsForm } from './DnsSettingsForm';
 import { GroupState } from './GroupState';
-import { listed } from './lists';
 import { useGroupOrder } from './useGroupOrder';
 
 // contents says what a group is made of: feeds and categories, those that are off left out.
@@ -32,8 +32,8 @@ function contents(list: PfbDNSList): string {
 // forWhom says for whom a group blocks: for everyone, or for the policies that are on and name it.
 function forWhom({ id, policyOnly }: PfbDNSList, policies: PfbPolicy[]): string {
   if (!policyOnly) return t('pfb.policies.everyone');
-  const names = policies.filter((p) => p.enabled && p.dnsLists?.includes(id)).map((p) => p.name);
-  return names.length > 0 ? t('pfb.dns.groups.for.policies', { count: names.length, names: listed(names) }) : t('pfb.dns.groups.for.nobody');
+  const on = policies.filter((p) => p.enabled && p.dnsLists?.includes(id)).map((p) => p.name);
+  return on.length > 0 ? t('pfb.dns.groups.for.policies', { count: on.length, names: names(on) }) : t('pfb.dns.groups.for.nobody');
 }
 
 function Row({ item, policies, position, status, statusRead, canWrite, unlocked, busy, timeZone, onToggle, onEdit, onDelete }: {
@@ -61,7 +61,7 @@ function Row({ item, policies, position, status, statusRead, canWrite, unlocked,
         {list.description && <Text size="xs" c="dimmed">{list.description}</Text>}
       </Table.Td>
       <Table.Td data-label={t('pfb.list.entries')} data-column="does"><Text size="sm">{contents(list)}</Text></Table.Td>
-      <Table.Td data-label={t('pfb.dns.groups.for')}><Text size="sm">{forWhom(list, policies)}</Text></Table.Td>
+      <Table.Td className="labelled" data-label={t('pfb.dns.groups.for')} data-column="does"><Text size="sm">{forWhom(list, policies)}</Text></Table.Td>
       <Table.Td data-label={t('pfb.lists.column.state')}><GroupState list={list} status={status} statusRead={statusRead} timeZone={timeZone} /></Table.Td>
       <Table.Td className="rule-actions row-actions">
         {canWrite ? (
