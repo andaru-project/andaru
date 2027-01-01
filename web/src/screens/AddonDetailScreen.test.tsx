@@ -1247,12 +1247,13 @@ it('asks to confirm an update that newly reads the journal even when it names no
   await vi.waitFor(() => expect(calls).toEqual(['save update']));
 });
 
-it('asks nothing more of an update of an add-on that already reads the journal', async () => {
+it('asks nothing more of an update of an add-on that already reads the journal and asks pfBlockerNG', async () => {
   const user = userEvent.setup();
   const detail = makeDetail();
   detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
   detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' }, interfaces: [{ name: 'sample0', zone: 'zone-vpn' }] };
   detail.manifest.journalAccess = { reasons: ['Ships the logs to your server.'] };
+  detail.manifest.pfblockerngAccess = { reasons: ['Refuse clients that pfBlockerNG blocks.'] };
   detail.runtime.updateAvailable = true;
   detail.update = {
     manifestDigest: 'c'.repeat(64),
