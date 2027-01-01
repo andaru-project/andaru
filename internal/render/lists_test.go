@@ -468,7 +468,9 @@ func TestCrowdSecSets(t *testing.T) {
 	}
 	logged := listsFixture(t, "filter-two-zones", `{`+strings.Replace(crowdsec, `"enabled":true`, `"enabled":true,"log":true`, 1)+`}`)
 	logged.Secrets["CK"] = "bouncer-key"
-	f, _ = nftFile(t, render(t, logged))
+	if f, ok = nftFile(t, render(t, logged)); !ok {
+		t.Fatal("CrowdSec with its log on: no filter")
+	}
 	for _, line := range []string{
 		`iifname @uplinks ip saddr @crowdsec_v4 log prefix "pfB block crowdsec_v4 source crowdsec" group 2 counter name "crowdsec_v4" counter goto block_drop comment "list:crowdsec"`,
 		`ip6 saddr @crowdsec_v6 log prefix "pfB block crowdsec_v6 source crowdsec" group 2 `,

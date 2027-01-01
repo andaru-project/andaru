@@ -28,8 +28,11 @@ func TestPfBlockerNGCrowdSecLogWrite(t *testing.T) {
 	if err := write(`,"log":true`); err != nil {
 		t.Fatalf("with the switch: %v", err)
 	}
-	if write(`,"log":"yes"`) == nil || write(`,"logs":true`) == nil {
-		t.Fatal("a switch that is no boolean, or an unknown field, is taken")
+	if write(`,"log":"yes"`) == nil {
+		t.Error("a switch that is no boolean is taken")
+	}
+	if write(`,"logs":true`) == nil {
+		t.Error("an unknown field is taken")
 	}
 }
 

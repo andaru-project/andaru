@@ -1404,7 +1404,28 @@ describe('PfbIPScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save CrowdSec' }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0].crowdsec).toEqual({ enabled: true, url: 'http://192.0.2.10:8080', key: {}, log: true });
-    await waitFor(() => expect(screen.getByRole('switch', { name })).toBeChecked());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save CrowdSec' })).toBeDisabled());
+    expect(screen.getByRole('switch', { name })).toBeChecked();
+    // Off again is no field at all.
+    fireEvent.click(screen.getByRole('switch', { name }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save CrowdSec' }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1].crowdsec).toEqual({ enabled: true, url: 'http://192.0.2.10:8080', key: {} });
+  });
+
+  it('asks for the server before it saves the switch for the log of CrowdSec, which is stored with the server', async () => {
+    const bodies: unknown[] = [];
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, { value: base, version: '4' }),
+      '/api/v1/pfblockerng/status': () => jsonResponse(200, status),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => { bodies.push(JSON.parse(String(init.body))); return jsonResponse(200, { value: base, version: '5' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'CrowdSec' }));
+    fireEvent.click(await screen.findByRole('switch', { name: /^Log what CrowdSec blocks/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save CrowdSec' }));
+    expect(await screen.findByText("Enter the server's address.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
   });
 
   it('saves the CrowdSec server and its key on its tab, and says what the connection does', async () => {

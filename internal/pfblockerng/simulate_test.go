@@ -372,8 +372,13 @@ func TestUnchangedTables(t *testing.T) {
 	const crowdsec = `"ipSettings": {"crowdsec": {"enabled": true, "url": "http://c.example:8080", "key": {"secret": "ck"}}, `
 	withCrowdSec := read(strings.Replace(base, `"ipSettings": {`, crowdsec, 1))
 	logged := read(strings.Replace(base, `"ipSettings": {`, strings.Replace(crowdsec, `"enabled": true`, `"enabled": true, "log": true`, 1), 1))
-	if got := logged.UnchangedTables(withCrowdSec); !got["crowdsec_v4"] || !got["crowdsec_v6"] {
-		t.Fatalf("the switch for the log changes CrowdSec's sets: %v", got)
+	if !logged.IPSettings.CrowdSec.Log || withCrowdSec.IPSettings.CrowdSec.Log {
+		t.Fatalf("the switch is read as %v and %v", logged.IPSettings.CrowdSec.Log, withCrowdSec.IPSettings.CrowdSec.Log)
+	}
+	for _, got := range []map[string]bool{logged.UnchangedTables(withCrowdSec), withCrowdSec.UnchangedTables(logged)} {
+		if !got["crowdsec_v4"] || !got["crowdsec_v6"] {
+			t.Fatalf("the switch for the log changes CrowdSec's sets: %v", got)
+		}
 	}
 	other := read(strings.Replace(base, `"ipSettings": {`, strings.Replace(crowdsec, "c.example", "d.example", 1), 1))
 	if got := other.UnchangedTables(withCrowdSec); got["crowdsec_v4"] || got["crowdsec_v6"] {
