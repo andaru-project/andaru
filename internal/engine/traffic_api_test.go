@@ -57,6 +57,35 @@ func TestTrafficSetComparisonRequiresAppliedInputs(t *testing.T) {
 	}
 }
 
+func TestTrafficSetComparisonRetainsObservedFullUpdate(t *testing.T) {
+	placed := time.Date(2027, time.January, 1, 0, 0, 0, 500, time.UTC)
+	inputs := pfbListInputs{token: "revision-one", settingsAt: placed, hooksAt: placed}
+	full := pfblockerng.UpdateState{Scope: pfblockerng.UpdateBoth, Trigger: pfblockerng.UpdateManual, Result: pfblockerng.Succeeded, Started: placed.Unix() + 1}
+	scheduled := full
+	scheduled.Trigger, scheduled.Started = "scheduled", full.Started+1
+	var proof pfbListProof
+	if proof.reusable(inputs, scheduled) || !proof.reusable(inputs, full) || !proof.reusable(inputs, scheduled) {
+		t.Fatal("scheduled work should preserve an observed full rebuild without establishing one")
+	}
+	for name, change := range map[string]func(*pfbListInputs, *pfblockerng.UpdateState){
+		"changed token":    func(i *pfbListInputs, _ *pfblockerng.UpdateState) { i.token = "revision-two" },
+		"replaced file":    func(i *pfbListInputs, _ *pfblockerng.UpdateState) { i.settingsAt = placed.Add(time.Second) },
+		"changed hook":     func(i *pfbListInputs, _ *pfblockerng.UpdateState) { i.hooksAt = placed.Add(time.Second) },
+		"pending settings": func(_ *pfbListInputs, u *pfblockerng.UpdateState) { u.PendingApply = true },
+		"running Update":   func(_ *pfbListInputs, u *pfblockerng.UpdateState) { u.Running = true },
+		"partial Update":   func(_ *pfbListInputs, u *pfblockerng.UpdateState) { u.Scope = "dnsbl" },
+		"failed Update":    func(_ *pfbListInputs, u *pfblockerng.UpdateState) { u.Result = pfblockerng.Failed },
+	} {
+		t.Run(name, func(t *testing.T) {
+			nextInputs, nextUpdate := inputs, scheduled
+			change(&nextInputs, &nextUpdate)
+			if proof.reusable(nextInputs, nextUpdate) {
+				t.Fatal("used old proof for different inputs or an unsettled Update")
+			}
+		})
+	}
+}
+
 func (f *fakeTrafficStore) Snapshot(context.Context) (config.SnapshotView, error) {
 	return config.SnapshotView{SavedVersion: f.head, Value: f.versions[f.head]}, nil
 }

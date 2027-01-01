@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"sync/atomic"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
@@ -57,6 +58,7 @@ type trafficAPI struct {
 	core       trafficsim.CoreClient
 	pfbWaiting func() bool
 	setInputs  func(context.Context, *config.Version) (config.RealizationInput, error)
+	listProof  *pfbListProof
 }
 
 func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -206,38 +208,15 @@ func (a *trafficAPI) compareSets(ctx context.Context, version config.Version, sa
 	if a.core == nil || a.setInputs == nil {
 		return nil
 	}
-	file, err := os.Open(systemRoot + pfblockerng.SettingsFile)
+	raw, current, inputs, err := readPfbListInputs()
 	if err != nil {
 		return nil
 	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil
-	}
-	raw, err := io.ReadAll(file)
-	if err != nil {
-		return nil
-	}
-	current, err := pfblockerng.ReadFile(raw)
-	if err != nil {
-		return nil
-	}
-	// An applied token covers a full Update of the file, but hooks are outside the token. Require the latest full
-	// Update to have started after both the settings and hook placement. Hooks are replaced by rename in this directory.
 	update, err := a.core.Update(ctx)
 	if err != nil {
 		return nil
 	}
-	hooks, err := os.Stat(systemRoot + pfblockerng.HookDir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	var hooksChangedAt time.Time
-	if hooks != nil {
-		hooksChangedAt = hooks.ModTime()
-	}
-	listsMatch := current.Token != "" && updateUsesInstalledInputs(update, info.ModTime(), hooksChangedAt) &&
+	listsMatch := a.listProof != nil && a.listProof.reusable(inputs, update) &&
 		reflect.DeepEqual(saved.Scripts, live.Scripts) && reflect.DeepEqual(saved.Hooks, live.Hooks)
 	// The confirmed apply loaded the file for CrowdSec, which needs no list Update.
 	if !listsMatch && !current.CrowdSec {
@@ -259,13 +238,78 @@ func (a *trafficAPI) compareSets(ctx context.Context, version config.Version, sa
 	return tables
 }
 
-func updateUsesInstalledInputs(update pfblockerng.UpdateState, settingsAt, hooksAt time.Time) bool {
+type pfbListInputs struct {
+	token      string
+	settingsAt time.Time
+	hooksAt    time.Time
+}
+
+func readPfbListInputs() ([]byte, pfblockerng.FileState, pfbListInputs, error) {
+	file, err := os.Open(systemRoot + pfblockerng.SettingsFile)
+	if err != nil {
+		return nil, pfblockerng.FileState{}, pfbListInputs{}, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, pfblockerng.FileState{}, pfbListInputs{}, err
+	}
+	raw, err := io.ReadAll(file)
+	if err != nil {
+		return nil, pfblockerng.FileState{}, pfbListInputs{}, err
+	}
+	current, err := pfblockerng.ReadFile(raw)
+	if err != nil {
+		return nil, pfblockerng.FileState{}, pfbListInputs{}, err
+	}
+	// Hooks are replaced by rename in this directory. They are outside the settings token.
+	hooks, err := os.Stat(systemRoot + pfblockerng.HookDir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, pfblockerng.FileState{}, pfbListInputs{}, err
+	}
+	inputs := pfbListInputs{token: current.Token, settingsAt: info.ModTime()}
+	if hooks != nil {
+		inputs.hooksAt = hooks.ModTime()
+	}
+	return raw, current, inputs, nil
+}
+
+// pfbListProof retains the inputs of a full rebuild that this engine has observed.
+type pfbListProof struct {
+	applied atomic.Pointer[pfbAppliedLists]
+}
+
+type pfbAppliedLists struct {
+	inputs  pfbListInputs
+	started int64
+}
+
+func (p *pfbListProof) reusable(inputs pfbListInputs, update pfblockerng.UpdateState) bool {
+	if inputs.token == "" || !completedFullUpdate(update) {
+		return false
+	}
+	if updateUsesInstalledInputs(update, inputs.settingsAt, inputs.hooksAt) {
+		p.applied.Store(&pfbAppliedLists{inputs: inputs, started: update.Started})
+		return true
+	}
+	// A scheduled success might have built nothing. It can preserve earlier evidence for the same inputs.
+	applied := p.applied.Load()
+	return applied != nil && applied.inputs == inputs && update.Started >= applied.started
+}
+
+func completedFullUpdate(update pfblockerng.UpdateState) bool {
+	return !update.Running && !update.PendingApply && update.Scope == pfblockerng.UpdateBoth && update.Result == pfblockerng.Succeeded
+}
+
+func rebuiltBothLists(update pfblockerng.UpdateState) bool {
 	// An automatic check of scheduled feeds can report success without rebuilding either set family.
-	built := update.Trigger == pfblockerng.UpdateApply || update.Trigger == pfblockerng.UpdateManual
+	return completedFullUpdate(update) && (update.Trigger == pfblockerng.UpdateApply || update.Trigger == pfblockerng.UpdateManual)
+}
+
+func updateUsesInstalledInputs(update pfblockerng.UpdateState, settingsAt, hooksAt time.Time) bool {
 	started := time.Unix(update.Started, 0)
 	// The applied token establishes the ordering for settings written in the same second. It says nothing about hooks.
-	return !update.Running && !update.PendingApply && update.Scope == pfblockerng.UpdateBoth && update.Result == pfblockerng.Succeeded &&
-		built && !started.Before(settingsAt.Truncate(time.Second)) && started.After(hooksAt)
+	return rebuiltBothLists(update) && !started.Before(settingsAt.Truncate(time.Second)) && started.After(hooksAt)
 }
 
 func (a *trafficAPI) readLiveDeclaration(ctx context.Context) (ver config.Version, decl json.RawMessage, pending bool, err error) {

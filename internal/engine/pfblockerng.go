@@ -75,6 +75,7 @@ type pfbUpdates struct {
 	// settledToken mirrors settled for lock-free reads by the traffic simulator.
 	settled      string
 	settledToken atomic.Value
+	listProof    pfbListProof
 	// refusing is since when Core refuses, or does not answer, zero while it does.
 	refusing time.Time
 	// repaired says that an Update was asked for the damaged file that damaged tells of, and mended is the last generation
@@ -299,12 +300,29 @@ func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
 	if changed {
 		u.ended = &seen.update
 	}
+	if !seen.live.pending && u.follows(seen.file) {
+		u.rememberListProof(seen.file.Token, seen.update)
+	}
 	failed := seen.live.settings.Failed(failures)
 	if was := u.failed.Swap(&failed); changed || was == nil || !reflect.DeepEqual(*was, failed) {
 		u.updated()
 	}
 	u.tell()
 	return seen, nil
+}
+
+// rememberListProof records a full rebuild before a scheduled Update replaces its status, even when nobody simulates traffic.
+func (u *pfbUpdates) rememberListProof(token string, update pfblockerng.UpdateState) {
+	if !rebuiltBothLists(update) {
+		return
+	}
+	if applied := u.listProof.applied.Load(); applied != nil && applied.started == update.Started && applied.inputs.token == token {
+		return
+	}
+	_, _, inputs, err := readPfbListInputs()
+	if err == nil && inputs.token == token {
+		u.listProof.reusable(inputs, update)
+	}
 }
 
 // damage says whether a list's file does not read and no Update was asked for it yet.
