@@ -38,6 +38,10 @@ const (
 	kea6TemplatePath = "/run/andaru-kea/kea-dhcp6.template.json"
 	unboundPath      = "/run/andaru-unbound/andaru.conf"
 	resolvedPath     = "/run/systemd/resolved.conf.d/50-andaru.conf"
+
+	// RFC 9463 DHCPv4 / DHCPv6 option codes for Discovery of Network-designated Resolvers (DNR).
+	dhcp4OptionDNR = 162
+	dhcp6OptionDNR = 144
 )
 
 type dhcpEntry struct {
@@ -70,6 +74,8 @@ type dnsService struct {
 		DoT, DoH, DoQ     bool
 		DoHPort           int
 		Name, Certificate string
+		DNR               bool
+		DNRDoHPort        int
 	} `json:"encrypted"`
 }
 
@@ -162,6 +168,52 @@ func (r *renderer) encryptedDNS() pfblockerng.Encrypted {
 	return pfblockerng.Encrypted{DoT: e.DoT, DoH: e.DoH, DoQ: e.DoQ, DoHPort: e.DoHPort, Name: e.Name}
 }
 
+// dnrInstances formats RFC 9463 DNR option instances for Kea (v4-dnr / v6-dnr) using addrs as the resolver IP(s).
+func (r *renderer) dnrInstances(addrs ...string) []string {
+	var valid []string
+	for _, a := range addrs {
+		if a != "" {
+			valid = append(valid, a)
+		}
+	}
+	if len(valid) == 0 || r.d.DNS == nil || r.d.DNS.Encrypted == nil {
+		return nil
+	}
+	e := r.d.DNS.Encrypted
+	if !e.DNR || e.Name == "" || (!e.DoT && !e.DoH && !e.DoQ) {
+		return nil
+	}
+	adn := strings.TrimSuffix(e.Name, ".") + "."
+	addrList := strings.Join(valid, " ")
+	dohPort := cmp.Or(e.DNRDoHPort, e.DoHPort, pfblockerng.DoHListenPort)
+	dohDefault := dohPort == pfblockerng.DNSHTTPSPort
+
+	var baseALPN []string
+	if e.DoT {
+		baseALPN = append(baseALPN, "dot")
+	}
+	if e.DoQ {
+		baseALPN = append(baseALPN, "doq")
+	}
+	if e.DoH && dohDefault {
+		baseALPN = append(baseALPN, "h2")
+	}
+
+	var instances []string
+	if len(baseALPN) > 0 {
+		params := "alpn=" + strings.Join(baseALPN, `\,`)
+		if e.DoH && dohDefault {
+			params += " dohpath=/dns-query{?dns}"
+		}
+		instances = append(instances, fmt.Sprintf("%d, %s, %s, %s", len(instances)+1, adn, addrList, params))
+	}
+	if e.DoH && !dohDefault {
+		params := fmt.Sprintf("alpn=h2 port=%d dohpath=/dns-query{?dns}", dohPort)
+		instances = append(instances, fmt.Sprintf("%d, %s, %s, %s", len(instances)+1, adn, addrList, params))
+	}
+	return instances
+}
+
 // dnsCertificate renders the certificate of DNS over TLS, HTTPS and QUIC.
 func (r *renderer) dnsCertificate() {
 	if r.encryptedDNS() == (pfblockerng.Encrypted{}) {
@@ -228,9 +280,13 @@ func (r *renderer) services() {
 		}
 		interfaces = append(interfaces, name)
 		servers := e.DNSServers
+		var dnrAddr string
 		if len(servers) == 0 && dnsServes(e.Segment) {
 			dns, _ := r.dnsV4(e.Segment)
 			servers = []string{dns.Addr().String()}
+			if !dns.Addr().IsLinkLocalUnicast() {
+				dnrAddr = dns.Addr().String()
+			}
 		}
 		if len(servers) == 0 {
 			r.find("warning", "DHCP_WITHOUT_DNS", fmt.Sprintf("/dhcp/%d/dnsServers", i), msg.New(servicesDhcpWithoutDns))
@@ -238,6 +294,11 @@ func (r *renderer) services() {
 		options := []map[string]any{{"name": "routers", "data": cmp.Or(e.Gateway, own.Addr().String())}}
 		if len(servers) > 0 {
 			options = append(options, map[string]any{"name": "domain-name-servers", "data": strings.Join(servers, ", ")})
+		}
+		if !hasCustomDHCPOption(e.Options, dhcp4OptionDNR) {
+			if insts := r.dnrInstances(dnrAddr); len(insts) > 0 {
+				options = append(options, map[string]any{"name": "v4-dnr", "data": strings.Join(insts, " | ")})
+			}
 		}
 		domain := ""
 		if d.DNS != nil {
@@ -539,14 +600,22 @@ func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []pf
 		}
 		interfaces = append(interfaces, name)
 		servers := e.DNSServers
+		var dnrAddr string
 		if len(servers) == 0 && dnsServes(e.Segment) {
 			if _, stable, _, ok := r.servedV6(e.Segment); ok {
 				servers = []string{stable.Addr().String()}
+				dnrAddr = stable.Addr().String()
 			}
 		}
 		options := []map[string]any{} // Kea refuses null
 		if len(servers) > 0 {
 			options = append(options, map[string]any{"name": "dns-servers", "data": strings.Join(servers, ", ")})
+		}
+		if !hasCustomDHCPOption(e.Options, dhcp6OptionDNR) {
+			if insts := r.dnrInstances(dnrAddr); len(insts) > 0 {
+				// Kea's Option6Dnr parses one instance per option-data entry and Dhcpv6Srv sends one option per code.
+				options = append(options, map[string]any{"name": "v6-dnr", "data": insts[0]})
+			}
 		}
 		domain := ""
 		if d.DNS != nil {
@@ -653,6 +722,10 @@ func (r *renderer) raMode(id string) RAMode {
 		}
 	}
 	return RADisabled
+}
+
+func hasCustomDHCPOption(opts []dhcpOption, code int) bool {
+	return slices.ContainsFunc(opts, func(opt dhcpOption) bool { return opt.Code == code })
 }
 
 func customDHCPOptions(opts []dhcpOption) []map[string]any {

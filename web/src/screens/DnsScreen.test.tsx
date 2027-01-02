@@ -75,7 +75,7 @@ const existingDns: DnsService = {
   registerLeases: true,
 };
 
-const encryptedOff = { dot: false, doh: false, doq: false, encryptedName: '', certificate: '', dohPort: '4443' };
+const encryptedOff = { dot: false, doh: false, doq: false, encryptedName: '', certificate: '', dohPort: '4443', dnr: false, dnrDohPort: '' };
 
 function renderDns(caps = rwCaps, onSaved = vi.fn(), onSessionLost = vi.fn()) {
   const api = new ApiClient('');
@@ -858,6 +858,15 @@ describe('dnsEdit helpers', () => {
     for (const dohPort of ['443', '65536', '', 'x']) {
       expect([...checkDns({ ...draft, doh: true, dohPort }).keys()]).toEqual(['encrypted/dohPort']);
       expect(checkDns({ ...draft, dot: true, dohPort }).size).toBe(0);
+    }
+    expect(dnsPayload({ ...draft, doh: true, dnr: true, dnrDohPort: '443' }).encrypted).toEqual({
+      ...encrypted, doh: true, dnr: true, dnrDohPort: 443,
+    });
+    expect(dnsPayload({ ...draft, doh: true, dnr: true, dnrDohPort: '' }).encrypted).toEqual({
+      ...encrypted, doh: true, dnr: true,
+    });
+    for (const badPort of ['0', '65536', 'x']) {
+      expect([...checkDns({ ...draft, doh: true, dnr: true, dnrDohPort: badPort }).keys()]).toEqual(['encrypted/dnrDohPort']);
     }
   });
 

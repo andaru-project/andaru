@@ -137,7 +137,12 @@ func TestEncryptedDNSValidation(t *testing.T) {
 		change func(*declaration)
 		want   string
 	}{
-		"valid":                  {func(*declaration) {}, ""},
+		"valid":          {func(*declaration) {}, ""},
+		"valid with DNR": {func(d *declaration) { d.DNS.Encrypted.DNR, d.DNS.Encrypted.DNRDoHPort = true, pfblockerng.DNSHTTPSPort }, ""},
+		"DNR without transport": {func(d *declaration) {
+			d.DNS.Encrypted = &encryptedDNS{DNR: true, Name: "client.example.com", Certificate: "crt_1"}
+		}, "/dns/encrypted/dnr"},
+		"DNR without name":       {func(d *declaration) { d.DNS.Encrypted.DNR, d.DNS.Encrypted.Name = true, "" }, "/dns/encrypted/name"},
 		"no certificate":         {func(d *declaration) { d.DNS.Encrypted.Certificate = "" }, "/dns/encrypted/certificate"},
 		"an unknown certificate": {func(d *declaration) { d.DNS.Encrypted.Certificate = "crt_2" }, "/dns/encrypted/certificate"},
 		"no name":                {func(d *declaration) { d.DNS.Encrypted.Name = "" }, "/dns/encrypted/name"},

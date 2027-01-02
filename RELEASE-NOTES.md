@@ -18,6 +18,8 @@ In forward mode, pfB-DNS can now ask the upstream servers over HTTPS or QUIC, as
 
 Network > DNS offers Oblivious DNS over HTTPS (ODoH) in forward mode. Enter the DNS server hostname and the relay’s full HTTPS URL for each upstream. The firewall contacts the server directly to fetch its public key. DNS queries go through the relay.
 
+Network > DNS can now advertise encrypted DNS (DoT, DoH, DoQ) to DHCPv4 and DHCPv6 clients via DNR (RFC 9463), including an optional advertised DoH port (such as 443 when fronted by a reverse proxy). DHCPv6 can announce only one port, so with DoT or DoQ enabled, DoH is announced over DHCPv6 only on port 443. IPv6 Router Advertisement DNR is not yet emitted because the shipped `systemd-networkd` does not yet support `[IPv6SendRA]` DNR options.
+
 pfBlockerNG can now block other names for some people or devices than for everyone, always or at set times. Add users and user groups under pfBlockerNG > Users, schedules under Firewall > Schedules, and what is blocked under pfBlockerNG > Policies.
 
 In recursive mode, Unbound now uses port 10053 inside the firewall. No change can be applied while SSH, WireGuard, OpenVPN or an add-on is set to that port. Give that service another port.

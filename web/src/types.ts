@@ -418,6 +418,8 @@ export interface DnsEncrypted {
   dohPort?: number;
   name?: string;
   certificate?: string;
+  dnr?: boolean;
+  dnrDohPort?: number;
 }
 
 export interface UpnpRule {

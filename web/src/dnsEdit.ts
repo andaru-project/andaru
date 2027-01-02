@@ -26,6 +26,8 @@ export interface DnsDraft {
   encryptedName: string;
   certificate: string;
   dohPort: string;
+  dnr: boolean;
+  dnrDohPort: string;
 }
 
 const defaultDohPort = 4443;
@@ -39,6 +41,14 @@ export const encryptedDnsName = (draft: DnsDraft) => draft.encryptedName.trim().
 export function dohPort(draft: DnsDraft): number | null {
   const port = parseDecimalInt(draft.dohPort.trim());
   return port >= firstDohPort && port <= 65535 ? port : null;
+}
+
+// dnrDohPort is the optional DoH port advertised via DNR (1-65535), or null when unset or invalid.
+export function dnrDohPort(draft: DnsDraft): number | null {
+  const trimmed = draft.dnrDohPort.trim();
+  if (!trimmed) return null;
+  const port = parseDecimalInt(trimmed);
+  return port >= 1 && port <= 65535 ? port : null;
 }
 
 const words = (raw: string) => raw.split(/[\s,]+/).filter(Boolean);
@@ -113,6 +123,8 @@ export function dnsDraftOf(dns: DnsService | null | undefined, snapshot: Snapsho
     encryptedName: dns?.encrypted?.name ?? '',
     certificate: dns?.encrypted?.certificate ?? '',
     dohPort: String(dns?.encrypted?.dohPort || defaultDohPort),
+    dnr: dns?.encrypted?.dnr ?? false,
+    dnrDohPort: dns?.encrypted?.dnrDohPort ? String(dns.encrypted.dnrDohPort) : '',
   };
 }
 
@@ -168,6 +180,9 @@ export function checkDns(draft: DnsDraft): Map<string, string> {
   if (draft.doh && dohPort(draft) === null) {
     found.set('encrypted/dohPort', t('dns.validation.dohPort'));
   }
+  if (draft.dnr && draft.doh && draft.dnrDohPort.trim() && dnrDohPort(draft) === null) {
+    found.set('encrypted/dnrDohPort', t('dns.validation.dnrDohPort'));
+  }
   return found;
 }
 
@@ -195,6 +210,7 @@ export function dnsPayload(draft: DnsDraft): DnsService {
   }
   // Off, it goes as a whole: a certificate that it still named could not be deleted.
   if (encryptedDnsOn(draft)) {
+    const advertisedDohPort = draft.dnr && draft.doh ? dnrDohPort(draft) : null;
     value.encrypted = {
       dot: draft.dot,
       doh: draft.doh,
@@ -203,6 +219,8 @@ export function dnsPayload(draft: DnsDraft): DnsService {
       dohPort: dohPort(draft) ?? defaultDohPort,
       name: encryptedDnsName(draft),
       certificate: draft.certificate,
+      ...(draft.dnr ? { dnr: true } : {}),
+      ...(advertisedDohPort !== null ? { dnrDohPort: advertisedDohPort } : {}),
     };
   }
   return value;
@@ -218,7 +236,7 @@ export function dnsErrors(error: unknown, protocol?: DnsUpstreamProtocol): Map<s
     if (/^upstreams\/\d+\/address$/.test(clean)) return protocol === 'odoh' ? 'upstreams' : clean;
     if (/^upstreams\/\d+\/tlsName$/.test(clean)) return protocol === 'do53' ? 'upstreams' : clean;
     if (/^upstreams\/\d+\/relay$/.test(clean)) return protocol === 'odoh' ? clean : 'upstreams';
-    if (/^encrypted\/(dot|doq|dohPort|name|certificate)$/.test(clean)) return clean;
+    if (/^encrypted\/(dot|doq|dohPort|name|certificate|dnr|dnrDohPort)$/.test(clean)) return clean;
     if (clean === 'mode' || clean === 'localDomain' || clean === 'registerLeases') return clean;
     return '';
   });
