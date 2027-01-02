@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -90,6 +91,10 @@ const (
 	dnsCertificateOtherName     msg.Key = "config.dns.certificateOtherName"
 	dnsUpstreamAddressInvalid   msg.Key = "config.dns.upstreamAddressInvalid"
 	dnsUpstreamProtocolMixed    msg.Key = "config.dns.upstreamProtocolMixed"
+	dnsUpstreamODoHHost         msg.Key = "config.dns.upstreamODoHHost"
+	dnsUpstreamODoHRelay        msg.Key = "config.dns.upstreamODoHRelay"
+	dnsUpstreamODoHAddress      msg.Key = "config.dns.upstreamODoHAddress"
+	dnsUpstreamRelayOnlyODoH    msg.Key = "config.dns.upstreamRelayOnlyODoH"
 	dnsUpstreamResolvedLoop     msg.Key = "config.dns.upstreamResolvedLoop"
 	dnsUpstreamSelf             msg.Key = "config.dns.upstreamSelf"
 	objectDuplicateId           msg.Key = "config.object.duplicateId"
@@ -317,18 +322,34 @@ func validateServices(d *declaration) []FieldError {
 	}
 	for j, u := range s.Upstreams {
 		up := fmt.Sprintf("/dns/upstreams/%d", j)
-		at, err := render.UpstreamAddress(u.Address, u.Protocol)
-		a, port := at.Addr(), at.Port()
-		// A zone could carry any text into the rendered file, and an upstream needs none.
-		if err != nil || a.Zone() != "" {
-			bad(up+"/address", msg.New(dnsUpstreamAddressInvalid))
-		} else if port == pfblockerng.DNSPort && resolvedListens(a.Unmap()) {
-			bad(up+"/address", msg.New(dnsUpstreamResolvedLoop))
-		} else if s.serves(int(port)) && listensOn(d, a.Unmap()) {
-			bad(up+"/address", msg.New(dnsUpstreamSelf))
-		}
-		if u.Protocol.Encrypted() && !searchDomain.MatchString(u.TLSName) {
-			bad(up+"/tlsName", msg.New(dnsTlsNameRequired))
+		if u.Protocol == render.UpstreamODoH {
+			target := strings.TrimSuffix(u.TLSName, ".")
+			if net.ParseIP(target) != nil || !searchDomain.MatchString(strings.ToLower(target)) {
+				bad(up+"/tlsName", msg.New(dnsUpstreamODoHHost))
+			}
+			if !odohRelay(u.Relay) {
+				bad(up+"/relay", msg.New(dnsUpstreamODoHRelay))
+			}
+			if u.Address != "" {
+				bad(up+"/address", msg.New(dnsUpstreamODoHAddress))
+			}
+		} else {
+			if u.Relay != "" {
+				bad(up+"/relay", msg.New(dnsUpstreamRelayOnlyODoH))
+			}
+			at, err := render.UpstreamAddress(u.Address, u.Protocol)
+			a, port := at.Addr(), at.Port()
+			// A zone could carry any text into the rendered file, and an upstream needs none.
+			if err != nil || a.Zone() != "" {
+				bad(up+"/address", msg.New(dnsUpstreamAddressInvalid))
+			} else if port == pfblockerng.DNSPort && resolvedListens(a.Unmap()) {
+				bad(up+"/address", msg.New(dnsUpstreamResolvedLoop))
+			} else if s.serves(int(port)) && listensOn(d, a.Unmap()) {
+				bad(up+"/address", msg.New(dnsUpstreamSelf))
+			}
+			if u.Protocol.Encrypted() && !searchDomain.MatchString(u.TLSName) {
+				bad(up+"/tlsName", msg.New(dnsTlsNameRequired))
+			}
 		}
 		// Encryption is set for all of pfB-DNS's upstreams, not for each.
 		if j > 0 && u.Protocol != s.Upstreams[0].Protocol {
@@ -399,6 +420,24 @@ const (
 )
 
 var encryptedFields = map[string]string{dotListener: "dot", dohListener: "dohPort", doqListener: "doq"}
+
+func odohRelay(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	hostname := u.Hostname()
+	host := strings.TrimSuffix(hostname, ".")
+	ip, _ := netip.ParseAddr(host)
+	if !validHost(host) || ip.Is6() != strings.HasPrefix(u.Host, "[") || (ip.IsValid() && host != hostname) {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		return err == nil && n != 0
+	}
+	return true
+}
 
 // serves is whether the DNS service answers on port, plain or encrypted.
 func (s *dnsService) serves(port int) bool {

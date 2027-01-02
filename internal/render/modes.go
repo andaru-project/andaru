@@ -60,6 +60,7 @@ const (
 	UpstreamDoT  UpstreamProtocol = "dot"  // DNS over TLS
 	UpstreamDoH  UpstreamProtocol = "doh"  // DNS over HTTPS
 	UpstreamDoQ  UpstreamProtocol = "doq"  // DNS over QUIC
+	UpstreamODoH UpstreamProtocol = "odoh" // Oblivious DNS over HTTPS
 )
 
 // Encrypted says whether the server proves its name with a certificate.

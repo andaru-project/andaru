@@ -13,6 +13,8 @@ import (
 	"net/netip"
 	"slices"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 const (
@@ -354,9 +356,47 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script) error {
 	return nil
 }
 
+const upstreamCheckFailed msg.Key = "pfblockerng.upstreamCheckFailed"
+
+// UpstreamCheck is the result of asking one DNS server through its ODoH relay.
+type UpstreamCheck struct {
+	Works  bool       `json:"works"`
+	Reason *msg.Error `json:"reason,omitempty"`
+}
+
+func (c Client) CheckObliviousDNS(ctx context.Context, host, relay string) (UpstreamCheck, error) {
+	var answer struct {
+		Servers []struct {
+			Reason    string `json:"reason"`
+			Addresses []struct {
+				Works  bool   `json:"works"`
+				Reason string `json:"reason"`
+			} `json:"addresses"`
+		} `json:"servers"`
+	}
+	err := c.call(ctx, "CheckUpstreamServers", map[string]any{"row": map[string]string{
+		"transport": "odoh", "host": host, "relay": relay,
+	}}, &answer)
+	if err != nil {
+		return UpstreamCheck{}, err
+	}
+	if len(answer.Servers) != 1 {
+		return UpstreamCheck{}, errors.New("CheckUpstreamServers did not return one server")
+	}
+	server := answer.Servers[0]
+	result, detail := UpstreamCheck{}, server.Reason
+	if len(server.Addresses) == 1 {
+		result.Works, detail = server.Addresses[0].Works, server.Addresses[0].Reason
+	}
+	if detail != "" {
+		result.Reason = msg.New(upstreamCheckFailed).With(map[string]any{"detail": detail})
+	}
+	return result, nil
+}
+
 // noID are the methods that take no ID of the request.
 var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "PlatformChanged": true, "GetUpdate": true, "GetSchedule": true, "GetUpdateFailures": true, "ListListScripts": true, "ReadListScript": true,
-	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true, "GetFeedCatalog": true, "GetDNSStatus": true, "GetMetrics": true, "LookupListed": true, "SimulateTraffic": true, "CrowdSecStatus": true, "GetSPOAStatus": true}
+	"CheckUpstreamServers": true, "GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true, "GetFeedCatalog": true, "GetDNSStatus": true, "GetMetrics": true, "LookupListed": true, "SimulateTraffic": true, "CrowdSecStatus": true, "GetSPOAStatus": true}
 
 // Metrics are the series of pfBlockerNG in the Prometheus text format.
 func (c Client) Metrics(ctx context.Context) ([]byte, error) {

@@ -31,6 +31,7 @@ const (
 	pfbUnavailable        msg.Key = "api.pfblockerng.unavailable"
 	pfbUpdateInvalid      msg.Key = "api.pfblockerng.updateInvalid"
 	pfbTextInvalid        msg.Key = "api.pfblockerng.textInvalid"
+	pfbUpstreamInvalid    msg.Key = "api.pfblockerng.upstreamInvalid"
 )
 
 const (
@@ -43,7 +44,8 @@ const (
 	// pfbDoHServersPath serves the DNS over HTTPS servers that can be blocked (pfblockerng.ReadDoHServers).
 	pfbDoHServersPath = "/api/v1/pfblockerng/doh-servers"
 	// pfbTextCheckPath tells which lines of a Custom List a save would refuse (pfbAPI.checkText).
-	pfbTextCheckPath = "/api/v1/pfblockerng/text-check"
+	pfbTextCheckPath     = "/api/v1/pfblockerng/text-check"
+	pfbUpstreamCheckPath = "/api/v1/pfblockerng/upstream-check"
 )
 
 // pfbStatus is what the API shows of pfBlockerNG. None of it is Core's own text.
@@ -297,6 +299,8 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.unlocks(w, r)
 	case pfbTextCheckPath:
 		a.checkText(w, r)
+	case pfbUpstreamCheckPath:
+		a.checkUpstream(w, r)
 	case pfbCatalogPath:
 		if r.Method == http.MethodPost {
 			a.acceptCatalog(w, r)
@@ -361,6 +365,32 @@ const (
 	maxCheckedText = 256 << 10
 	maxTextRequest = 1 << 20
 )
+
+func (a *pfbAPI) checkUpstream(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, r, http.MethodPost)
+		return
+	}
+	var pair struct {
+		Host  string `json:"host"`
+		Relay string `json:"relay"`
+	}
+	raw, err := readRequestBody(w, r, 16<<10)
+	if err != nil || !strictJSON(raw, &pair, "host", "relay") || pair.Host == "" || pair.Relay == "" ||
+		len(pair.Host) > 253 || len(pair.Relay) > 2048 {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(pfbUpstreamInvalid))
+		return
+	}
+	result, err := a.updates.core.CheckObliviousDNS(r.Context(), pair.Host, pair.Relay)
+	switch {
+	case errors.Is(err, pfblockerng.InvalidArgument):
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(pfbUpstreamInvalid))
+	case err != nil:
+		writeMessage(w, r, http.StatusServiceUnavailable, "PFBLOCKERNG_UNAVAILABLE", msg.New(pfbUnavailable))
+	default:
+		writeJSON(w, r, http.StatusOK, result)
+	}
+}
 
 // checkText answers which lines of a Custom List its save would refuse, and why. It saves nothing.
 func (a *pfbAPI) checkText(w http.ResponseWriter, r *http.Request) {

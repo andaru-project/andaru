@@ -77,12 +77,12 @@ const existingDns: DnsService = {
 
 const encryptedOff = { dot: false, doh: false, doq: false, encryptedName: '', certificate: '', dohPort: '4443' };
 
-function renderDns(caps = rwCaps, onSaved = vi.fn()) {
+function renderDns(caps = rwCaps, onSaved = vi.fn(), onSessionLost = vi.fn()) {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
   return render(
     <MemoryRouter>
-      <DnsScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={vi.fn()} />
+      <DnsScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={onSessionLost} />
     </MemoryRouter>,
   );
 }
@@ -264,6 +264,62 @@ describe('DnsScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(putBody?.upstreams).toEqual([{ address: '1.1.1.1', protocol, tlsName: 'dns.example' }]);
+  });
+
+  it('checks, saves and reloads an Oblivious DNS server and relay pair', async () => {
+    let checked: unknown;
+    let saved: Record<string, unknown> | undefined;
+    fetchRoutes({
+      '/api/v1/config': sampleSnapshot,
+      '/api/v1/config/dns': () => jsonResponse(200, {
+        state: 'saved', savedVersion: saved ? '9' : '8', version: saved ? '5' : '4', value: saved ?? existingDns,
+      }),
+      'POST /api/v1/pfblockerng/upstream-check': (init) => {
+        checked = JSON.parse(String(init?.body));
+        return jsonResponse(200, { works: true });
+      },
+      'PUT /api/v1/config/dns': (init) => {
+        saved = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return jsonResponse(200, { state: 'saved', savedVersion: '9', version: '5', value: saved });
+      },
+    });
+    const onSaved = vi.fn();
+    renderDns(rwCaps, onSaved);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Oblivious DNS over HTTPS (ODoH)' }));
+    expect(screen.queryByLabelText('Upstream 1 address')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Upstream 1 DNS server hostname'), { target: { value: 'target.example' } });
+    expect(screen.getByRole('button', { name: 'Check server and relay' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Upstream 1 relay URL'), { target: { value: 'https://relay.example/proxy' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check server and relay' }));
+    expect(await screen.findByText('Query answered through this relay.')).toBeInTheDocument();
+    expect(checked).toEqual({ host: 'target.example', relay: 'https://relay.example/proxy' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(saved?.upstreams).toEqual([{ protocol: 'odoh', tlsName: 'target.example', relay: 'https://relay.example/proxy' }]);
+    expect(screen.getByLabelText('Upstream 1 relay URL')).toHaveValue('https://relay.example/proxy');
+  });
+
+  it('displays an Oblivious DNS check diagnostic and handles session expiry', async () => {
+    const value = { ...existingDns, upstreams: [{ protocol: 'odoh', tlsName: 'target.example', relay: 'https://relay.example/proxy' }] };
+    let expired = false;
+    fetchRoutes({
+      '/api/v1/config': sampleSnapshot,
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value },
+      'POST /api/v1/pfblockerng/upstream-check': () => expired
+        ? jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Session expired', details: [] } })
+        : jsonResponse(200, {
+          works: false, reason: { key: 'pfblockerng.upstreamCheckFailed', message: 'The DNS check failed.', params: { detail: 'The relay did not answer.' } },
+        }),
+    });
+    const onSessionLost = vi.fn();
+    renderDns(rwCaps, vi.fn(), onSessionLost);
+    const check = await screen.findByRole('button', { name: 'Check server and relay' });
+    fireEvent.click(check);
+    expect(await screen.findByText('The DNS check failed. The relay did not answer.')).toHaveAttribute('role', 'status');
+    expired = true;
+    fireEvent.click(check);
+    await waitFor(() => expect(onSessionLost).toHaveBeenCalledTimes(1));
   });
 
   it('names pfB-DNS, which answers in both modes', async () => {

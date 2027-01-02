@@ -16,6 +16,8 @@ pfBlockerNG's pfB-DNS now answers DNS. In recursive mode, Unbound resolves for i
 
 In forward mode, pfB-DNS can now ask the upstream servers over HTTPS or QUIC, as well as over plain DNS or TLS. Choose the protocol under Network > DNS.
 
+Network > DNS offers Oblivious DNS over HTTPS (ODoH) in forward mode. Enter the DNS server hostname and the relay’s full HTTPS URL for each upstream. The firewall contacts the server directly to fetch its public key. DNS queries go through the relay.
+
 pfBlockerNG can now block other names for some people or devices than for everyone, always or at set times. Add users and user groups under pfBlockerNG > Users, schedules under Firewall > Schedules, and what is blocked under pfBlockerNG > Policies.
 
 In recursive mode, Unbound now uses port 10053 inside the firewall. No change can be applied while SSH, WireGuard, OpenVPN or an add-on is set to that port. Give that service another port.
