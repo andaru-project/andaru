@@ -748,7 +748,11 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                             {activeDraft.doh && dohPort(activeDraft) !== null && (
                               <>
                                 <Text size="xs" c="dimmed">{t('dns.encrypted.doh')}</Text>
-                                <UrlRow url={`https://${encryptedName}:${dohPort(activeDraft)}/dns-query`} />
+                                <UrlRow
+                                  url={activeDraft.resolverVip4Mode === 'auto' || activeDraft.resolverVip6Mode === 'auto'
+                                    ? `https://${encryptedName}/dns-query`
+                                    : `https://${encryptedName}:${dohPort(activeDraft)}/dns-query`}
+                                />
                               </>
                             )}
                           </div>

@@ -12,6 +12,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // Message keys of networkd findings.
@@ -545,6 +546,20 @@ func (r *renderer) heldOnLearned() {
 			r.find("warning", "HELD_ADDRESS_ON_LEARNED_SUBNET", fmt.Sprintf("/virtualAddresses/%d/address", i), msg.New(virtualAddressesHeldOnLearnedSubnet).With(map[string]any{"subnet": pool[j].String()}))
 		default:
 			r.find("warning", "HELD_ADDRESS_ON_LEARNED_SUBNET", fmt.Sprintf("/virtualAddresses/%d/address", i), msg.New(virtualAddressesBlockOverlapsSubnet).With(map[string]any{"subnet": pool[j].String()}))
+		}
+	}
+	vip4, vip6, _ := r.resolverVIPs()
+	for _, item := range []struct {
+		rv   *pfblockerng.ResolverVIP
+		path string
+	}{{vip4, "/dns/resolverVip/ipv4/address"}, {vip6, "/dns/resolverVip/ipv6/address"}} {
+		if item.rv == nil || !item.rv.Auto {
+			continue
+		}
+		if x := prefixOf(item.rv.Address); x.IsValid() {
+			if j := slices.IndexFunc(learned[:links], x.Overlaps); j >= 0 {
+				r.find("warning", "HELD_ADDRESS_ON_LEARNED_SUBNET", item.path, msg.New(virtualAddressesHeldOnLearnedSubnet).With(map[string]any{"subnet": learned[j].String()}))
+			}
 		}
 	}
 }

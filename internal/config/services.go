@@ -416,8 +416,27 @@ func normalizeResolverVIP(d *declaration) {
 // autoResolverVIPAddr picks the first deterministic non-conflicting private address for an auto-managed Resolver VIP.
 func autoResolverVIPAddr(d *declaration, isV6 bool) (netip.Addr, bool) {
 	var subnets []netip.Prefix
+	addPrefix := func(raw string) {
+		if p, err := netip.ParsePrefix(raw); err == nil && p.Bits() > 0 {
+			subnets = append(subnets, p)
+		}
+	}
 	for _, s := range d.Segments {
 		subnets = append(subnets, staticPrefixes(s)...)
+	}
+	for _, wg := range d.VPN.WireGuard {
+		for _, raw := range wg.Addresses {
+			addPrefix(raw)
+		}
+	}
+	for _, ov := range d.VPN.OpenVPN {
+		addPrefix(ov.TunnelNetwork4)
+		addPrefix(ov.TunnelNetwork6)
+	}
+	for _, rt := range d.Routes {
+		if rt.Enabled {
+			addPrefix(rt.Destination)
+		}
 	}
 	conflicts := func(a netip.Addr) bool {
 		if slices.ContainsFunc(subnets, func(p netip.Prefix) bool { return p.Contains(a) }) {
