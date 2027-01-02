@@ -759,9 +759,14 @@ func TestPfBlockerNGAccess(t *testing.T) {
 		t.Fatalf("pfblockerngAccess = %+v", m.PfBlockerNGAccess)
 	}
 	// The catalog can still name the 1.1.0 requirement during the transition.
-	legacy := strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `">=1.0.0 <2.0.0"`, `">=1.1.0 <2.0.0"`, 1)
-	if _, err := ParseManifest([]byte(legacy)); err != nil {
+	const legacyRange = ">=1.1.0 <2.0.0"
+	legacy := strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `">=1.0.0 <2.0.0"`, `"`+legacyRange+`"`, 1)
+	m, err = ParseManifest([]byte(legacy))
+	if err != nil {
 		t.Fatalf("with the 1.1.0 requirement: %v", err)
+	}
+	if len(m.Requires) != 1 || m.Requires[0].Version != legacyRange {
+		t.Fatalf("legacy manifest requirements = %+v, want %q", m.Requires, legacyRange)
 	}
 	if _, err := ParseManifest([]byte(withJournalAccess(withPfbAccess(rootlessManifest(), `"Asks."`), `"Logs."`))); err != nil {
 		t.Fatalf("with journalAccess too: %v", err)
