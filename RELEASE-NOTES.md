@@ -8,8 +8,6 @@ the release workflow publishes the section, up to the next line that starts with
 
 ## Next release
 
-Network > DNS can now advertise encrypted DNS (DoT, DoH, DoQ) to DHCPv4 and DHCPv6 clients via DNR (RFC 9463), including an optional advertised DoH port (such as 443 when fronted by a reverse proxy). IPv6 Router Advertisement DNR is not yet emitted because the shipped `systemd-networkd` does not yet support `[IPv6SendRA]` DNR options.
-
 **Install every firewall again.** A firewall with Andaru 0.5.0-a.6 or older cannot be updated to this version, because the disk is now divided differently. Do not install the update on it: the firewall would not start. This version cannot restore a backup made by those versions either. Write down your settings first, install from the new ISO, and enter them again. The disk needs at least 24 GB, and 32 GB or more is recommended.
 
 **Check devices with a DNS server typed in by hand.** DNS is no longer answered on a segment's 169.254.x.x address when the segment has another IPv4 address. Change a device that uses such an address. Network > DNS shows the addresses that answer on each segment.
@@ -19,6 +17,8 @@ pfBlockerNG's pfB-DNS now answers DNS. In recursive mode, Unbound resolves for i
 In forward mode, pfB-DNS can now ask the upstream servers over HTTPS or QUIC, as well as over plain DNS or TLS. Choose the protocol under Network > DNS.
 
 Network > DNS offers Oblivious DNS over HTTPS (ODoH) in forward mode. Enter the DNS server hostname and the relay’s full HTTPS URL for each upstream. The firewall contacts the server directly to fetch its public key. DNS queries go through the relay.
+
+Network > DNS can now advertise encrypted DNS (DoT, DoH, DoQ) to DHCPv4 and DHCPv6 clients via DNR (RFC 9463), including an optional advertised DoH port (such as 443 when fronted by a reverse proxy). DHCPv6 can announce only one port, so with DoT or DoQ enabled, DoH is announced over DHCPv6 only on port 443. IPv6 Router Advertisement DNR is not yet emitted because the shipped `systemd-networkd` does not yet support `[IPv6SendRA]` DNR options.
 
 pfBlockerNG can now block other names for some people or devices than for everyone, always or at set times. Add users and user groups under pfBlockerNG > Users, schedules under Firewall > Schedules, and what is blocked under pfBlockerNG > Policies.
 
