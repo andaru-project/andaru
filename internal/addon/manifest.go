@@ -148,7 +148,6 @@ const (
 	manifestPortsNeedRootless                   msg.Key = "addon.manifest.portsNeedRootless"
 	manifestJournalAccessNeedsRootless          msg.Key = "addon.manifest.journalAccessNeedsRootless"
 	manifestPfBlockerNGAccessNeedsRootless      msg.Key = "addon.manifest.pfblockerngAccessNeedsRootless"
-	manifestPfBlockerNGAccessNeedsAPI           msg.Key = "addon.manifest.pfblockerngAccessNeedsAPI"
 	manifestReasonCount                         msg.Key = "addon.manifest.reasonCount"
 	manifestReasonDuplicate                     msg.Key = "addon.manifest.reasonDuplicate"
 	manifestReasonInvalid                       msg.Key = "addon.manifest.reasonInvalid"
@@ -913,9 +912,8 @@ func checkCompatibility(top map[string]json.RawMessage) error {
 	return nil
 }
 
-// extensionAPI is the version of andaru.extension-api this Andaru has. 1.1.0 added pfblockerngAccess. A new manifest
-// key raises it, and validation refuses the key with a range that an older version meets: an Andaru that does not know
-// a key refuses the whole catalog, unless the entry's range leaves that Andaru out.
+// extensionAPI is the version of andaru.extension-api this Andaru advertises. Keep 1.1.0 until the published HAProxy
+// manifest has a requirement that also admits 1.0.0. Both versions use the first release's manifest fields.
 var extensionAPI = [3]int{1, 1, 0}
 
 // apiInRange checks simple semver range clauses (e.g. ">=1.0.0 <2.0.0" or "1.0.0") against an API version.
@@ -1504,9 +1502,6 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 	}
 	if m.PfBlockerNGAccess != nil {
 		checkReasons(bad, "pfblockerngAccess", m.PfBlockerNGAccess.Reasons)
-		if slices.ContainsFunc(m.Requires, func(r Requirement) bool { return apiInRange(r.Version, [3]int{1, 0, 0}) }) {
-			bad("/pfblockerngAccess", msg.New(manifestPfBlockerNGAccessNeedsAPI))
-		}
 	}
 	if m.SystemAccess == nil {
 		// A rootless add-on runs with no capabilities and no devices: its ports come bound from the host.
