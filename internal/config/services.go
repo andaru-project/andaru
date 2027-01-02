@@ -423,8 +423,13 @@ var encryptedFields = map[string]string{dotListener: "dot", dohListener: "dohPor
 
 func odohRelay(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
-		u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != "https" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	hostname := u.Hostname()
+	host := strings.TrimSuffix(hostname, ".")
+	ip, _ := netip.ParseAddr(host)
+	if !validHost(host) || ip.Is6() != strings.HasPrefix(u.Host, "[") || (ip.IsValid() && host != hostname) {
 		return false
 	}
 	if port := u.Port(); port != "" {

@@ -283,15 +283,23 @@ func TestObliviousDNSUpstreamValidation(t *testing.T) {
 	for name, tc := range map[string]struct {
 		host, relay, wantPath string
 	}{
-		"pair":                    {"target.example", "https://relay.example/proxy", ""},
-		"absolute relay hostname": {"target.example", "https://relay.example./proxy", ""},
-		"single-label target":     {"target", "https://relay.example/proxy", ""},
-		"missing server":          {"", "https://relay.example/proxy", "/dns/upstreams/0/tlsName"},
-		"IP instead of server":    {"192.0.2.53", "https://relay.example/proxy", "/dns/upstreams/0/tlsName"},
-		"missing relay":           {"target.example", "", "/dns/upstreams/0/relay"},
-		"unencrypted relay":       {"target.example", "http://relay.example/proxy", "/dns/upstreams/0/relay"},
-		"relay with a query":      {"target.example", "https://relay.example/proxy?targethost=other.example", "/dns/upstreams/0/relay"},
-		"overlong relay":          {"target.example", "https://relay.example/" + strings.Repeat("x", 2048), "/dns/upstreams/0/relay"},
+		"pair":                     {"target.example", "https://relay.example/proxy", ""},
+		"absolute relay hostname":  {"target.example", "https://relay.example./proxy", ""},
+		"IPv4 relay":               {"target.example", "https://192.0.2.1:8443/proxy", ""},
+		"IPv6 relay":               {"target.example", "https://[2001:db8::1]/proxy", ""},
+		"empty DNS name":           {"target.example", "https://./proxy", "/dns/upstreams/0/relay"},
+		"empty DNS label":          {"target.example", "https://bad..host/proxy", "/dns/upstreams/0/relay"},
+		"invalid DNS label":        {"target.example", "https://-bad/proxy", "/dns/upstreams/0/relay"},
+		"IPv4 with a trailing dot": {"target.example", "https://192.0.2.1./proxy", "/dns/upstreams/0/relay"},
+		"IPv6 with a zone":         {"target.example", "https://[fe80::1%25eth0]/proxy", "/dns/upstreams/0/relay"},
+		"bracketed DNS label":      {"target.example", "https://[bad]/proxy", "/dns/upstreams/0/relay"},
+		"single-label target":      {"target", "https://relay.example/proxy", ""},
+		"missing server":           {"", "https://relay.example/proxy", "/dns/upstreams/0/tlsName"},
+		"IP instead of server":     {"192.0.2.53", "https://relay.example/proxy", "/dns/upstreams/0/tlsName"},
+		"missing relay":            {"target.example", "", "/dns/upstreams/0/relay"},
+		"unencrypted relay":        {"target.example", "http://relay.example/proxy", "/dns/upstreams/0/relay"},
+		"relay with a query":       {"target.example", "https://relay.example/proxy?targethost=other.example", "/dns/upstreams/0/relay"},
+		"overlong relay":           {"target.example", "https://relay.example/" + strings.Repeat("x", 2048), "/dns/upstreams/0/relay"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := servicesFixture(t)
