@@ -912,9 +912,8 @@ func checkCompatibility(top map[string]json.RawMessage) error {
 	return nil
 }
 
-// extensionAPI is the version of andaru.extension-api this Andaru advertises. Keep 1.1.0 until the published HAProxy
-// manifest has a requirement that also admits 1.0.0. Both versions use the first release's manifest fields.
-var extensionAPI = [3]int{1, 1, 0}
+// extensionAPI is the version of andaru.extension-api this Andaru advertises.
+var extensionAPI = [3]int{1, 0, 0}
 
 // apiInRange checks simple semver range clauses (e.g. ">=1.0.0 <2.0.0" or "1.0.0") against an API version.
 func apiInRange(expr string, api [3]int) bool {

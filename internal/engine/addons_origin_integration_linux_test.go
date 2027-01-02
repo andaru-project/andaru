@@ -440,7 +440,7 @@ func TestConfigAPIAddonGrants(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(dir, "logs"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		manifest := `{"manifestVersion": 1, "requires": [{"name": "andaru.extension-api", "version": ">=1.1.0 <2.0.0"}],
+		manifest := `{"manifestVersion": 1, "requires": [{"name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0"}],
   "id": "` + id + `", "slug": "logs", "name": "Logs", "description": "Logs.", "version": "1.0.0", ` + grants + `
   "application": {"name": "Logs", "version": "1"}, "permissions": [{"name": "view", "title": "View"}],
   "runtime": {"image": "` + testAPIAddonDigest + `", "imageTag": "v1", "network": "host"}}`
