@@ -48,6 +48,8 @@ type Encrypted struct {
 	DoT, DoH, DoQ bool
 	DoHPort       int
 	Name          string // what clients know it as, answered with the address that was asked
+	DDR           bool   // answer _dns.resolver.arpa (RFC 9462)
+	VIPOnly       bool   // listen only on Resolver VIPs (plus loopback)
 }
 
 type IPList struct {
@@ -845,9 +847,9 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 			"idnMode": idnModes[names.IDN], "idnBlockMalicious": names.IDNMalicious, "idnEscalateSuspicious": names.IDNSuspicious, "cnameValidation": names.CNAMEValidation, "regexCap": names.ShortRegex},
 		// It answers on the addresses in the platform document, and asks Unbound or the servers in that document, and
 		// no other: Core's default is to ask public servers while Unbound does not answer.
-		"pfbdns": {"mode": mode, "servers": "system", "transport": transport, "unboundFallback": false, "interfaces": "all", "vipOnly": false,
+		"pfbdns": {"mode": mode, "servers": "system", "transport": transport, "unboundFallback": false, "interfaces": "all", "vipOnly": e.VIPOnly,
 			"dot": e.DoT, "doh": e.DoH, "doq": e.DoQ, "dotPort": dot, "dohPort": strconv.Itoa(cmp.Or(e.DoHPort, DoHListenPort)), "doqPort": dot,
-			"dotInterfaces": "all", "dohInterfaces": "all", "doqInterfaces": "all", "dnsName": e.Name, "ddr": false, "ztaMode": "off"},
+			"dotInterfaces": "all", "dohInterfaces": "all", "doqInterfaces": "all", "dnsName": e.Name, "ddr": e.DDR, "ztaMode": "off"},
 		// Core has four lists of TLDs, which it reads as one.
 		"policy/dnsbl": {"enabled": s.blocksNames(), "blockResponse": names.Response, "logBlocks": !s.Unlogged, "groups": answers,
 			"tldExclusions": items("domain", names.WildcardExclusions), "tldAllow": names.TLDAllow, "tldAllowGtld": items("tld", tlds),

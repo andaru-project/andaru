@@ -145,7 +145,11 @@ function isAllowedVirtualPrefix(prefix: ParsedPrefix): boolean {
 // Where a saved virtual IP is referenced by DNS or targeted by NAT port forwards.
 export function virtualAddressUses(vip: VirtualAddress, snapshot: Snapshot): VirtualIpUse[] {
   const found: VirtualIpUse[] = [];
-  if (snapshot.value.dns?.virtualAddresses?.includes(vip.id)) {
+  const dns = snapshot.value.dns;
+  const usedByDns = dns?.virtualAddresses?.includes(vip.id)
+    || dns?.resolverVip?.ipv4?.virtualAddressId === vip.id
+    || dns?.resolverVip?.ipv6?.virtualAddressId === vip.id;
+  if (usedByDns) {
     found.push({ key: 'dns', label: t('virtualIps.use.dns'), to: '/network/dns', locksAddress: false });
   }
   if (virtualAddressKind(vip) === 'address') {

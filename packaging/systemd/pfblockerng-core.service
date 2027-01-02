@@ -56,9 +56,10 @@ RestartSec=1s
 NoNewPrivileges=yes
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 AmbientCapabilities=CAP_NET_BIND_SERVICE
-# The capability opens every port below 1024: of those, only DNS's, and those of DNS over TLS and QUIC.
+# The capability opens every port below 1024: of those, only DNS's, HTTPS (for auto Resolver VIPs), and DNS over TLS/QUIC.
 SocketBindDeny=1-52
-SocketBindDeny=54-852
+SocketBindDeny=54-442
+SocketBindDeny=444-852
 SocketBindDeny=854-1023
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 ProtectSystem=strict

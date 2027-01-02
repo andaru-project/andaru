@@ -12,6 +12,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // Message keys of networkd findings.
@@ -231,10 +232,16 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 		if ra.DNS != nil {
 			servers, domains = ra.DNS.Servers, ra.DNS.SearchDomains
 		} else if r.d.DNS != nil && slices.Contains(r.d.DNS.Segments, s.ID) {
-			if _, own, _, ok := r.servedV6(s.ID); ok {
-				servers = []string{own.Addr().String()}
-			} else {
-				r.find("warning", "RA_DNS_UNAVAILABLE", base+"/addresses", msg.New(segmentsRaDnsUnavailable))
+			_, vip6, vipOnly := r.resolverVIPs()
+			if vip6 != nil {
+				servers = append(servers, vip6.Address)
+			}
+			if !vipOnly {
+				if _, own, _, ok := r.servedV6(s.ID); ok {
+					servers = append(servers, own.Addr().String())
+				} else if vip6 == nil {
+					r.find("warning", "RA_DNS_UNAVAILABLE", base+"/addresses", msg.New(segmentsRaDnsUnavailable))
+				}
 			}
 			domains = append([]string{r.d.DNS.LocalDomain}, r.d.DNS.SearchDomains...)
 		}
@@ -458,8 +465,16 @@ func deref(p *int, fallback int) int {
 // host kind. Without virtual addresses there are no files, and the apply deletes the device.
 func (r *renderer) virtualAddresses() {
 	r.proxyNDPOnLink()
+	vip4, vip6, _ := r.resolverVIPs()
+	var autoVIPs []string
+	if vip4 != nil && vip4.Auto {
+		autoVIPs = append(autoVIPs, vip4.Address+"/32")
+	}
+	if vip6 != nil && vip6.Auto {
+		autoVIPs = append(autoVIPs, vip6.Address+"/128")
+	}
 	// A proxy NDP entry is not the firewall's, and is on no andaru-vip.
-	if !slices.ContainsFunc(r.d.VirtualAddresses, func(v virtualAddress) bool { return !v.proxyNDP() }) {
+	if len(autoVIPs) == 0 && !slices.ContainsFunc(r.d.VirtualAddresses, func(v virtualAddress) bool { return !v.proxyNDP() }) {
 		return
 	}
 	var addresses []string
@@ -478,8 +493,14 @@ func (r *renderer) virtualAddresses() {
 			routes = append(routes, section{"Route", []string{"Destination=" + x.String(), "Type=local"}})
 		}
 	}
+	for _, raw := range autoVIPs {
+		addresses = append(addresses, "Address="+raw)
+	}
 	r.heldOnLearned()
 	sources := []string{"/virtualAddresses"}
+	if len(autoVIPs) > 0 {
+		sources = append(sources, "/dns")
+	}
 	r.file(networkDir+vipDevice+".netdev", "0644", ini(section{"NetDev", []string{"Name=" + vipDevice, "Kind=dummy"}}), sources)
 	network := append([]string{"LinkLocalAddressing=no", "LLDP=no"}, addresses...)
 	r.file(networkDir+vipDevice+".network", "0644", ini(append([]section{{"Match", []string{"Name=" + vipDevice}}, {"Link", []string{"RequiredForOnline=no"}}, {"Network", network}}, routes...)...), sources)
@@ -525,6 +546,20 @@ func (r *renderer) heldOnLearned() {
 			r.find("warning", "HELD_ADDRESS_ON_LEARNED_SUBNET", fmt.Sprintf("/virtualAddresses/%d/address", i), msg.New(virtualAddressesHeldOnLearnedSubnet).With(map[string]any{"subnet": pool[j].String()}))
 		default:
 			r.find("warning", "HELD_ADDRESS_ON_LEARNED_SUBNET", fmt.Sprintf("/virtualAddresses/%d/address", i), msg.New(virtualAddressesBlockOverlapsSubnet).With(map[string]any{"subnet": pool[j].String()}))
+		}
+	}
+	vip4, vip6, _ := r.resolverVIPs()
+	for _, item := range []struct {
+		rv   *pfblockerng.ResolverVIP
+		path string
+	}{{vip4, "/dns/resolverVip/ipv4/address"}, {vip6, "/dns/resolverVip/ipv6/address"}} {
+		if item.rv == nil || !item.rv.Auto {
+			continue
+		}
+		if x := prefixOf(item.rv.Address); x.IsValid() {
+			if j := slices.IndexFunc(learned[:links], x.Overlaps); j >= 0 {
+				r.find("warning", "HELD_ADDRESS_ON_LEARNED_SUBNET", item.path, msg.New(virtualAddressesHeldOnLearnedSubnet).With(map[string]any{"subnet": learned[j].String()}))
+			}
 		}
 	}
 }

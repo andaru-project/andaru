@@ -1,0 +1,530 @@
+### /run/andaru-kea/kea-dhcp4.conf 0644 secret=false sources=/dhcp
+{
+  "Dhcp4": {
+    "control-socket": {
+      "socket-name": "/var/run/kea/kea4-ctrl-socket",
+      "socket-type": "unix"
+    },
+    "hooks-libraries": [
+      {
+        "library": "/usr/lib64/kea/hooks/libdhcp_lease_cmds.so"
+      },
+      {
+        "library": "/usr/lib64/kea/hooks/libdhcp_run_script.so",
+        "parameters": {
+          "name": "/usr/share/kea/scripts/andaru-lease-event",
+          "sync": false
+        }
+      }
+    ],
+    "interfaces-config": {
+      "interfaces": [
+        "ens19"
+      ],
+      "service-sockets-max-retries": 30,
+      "service-sockets-retry-wait-time": 2000
+    },
+    "lease-database": {
+      "lfc-interval": 3600,
+      "persist": true,
+      "type": "memfile"
+    },
+    "subnet4": [
+      {
+        "id": 240797876,
+        "interface": "ens19",
+        "option-data": [
+          {
+            "data": "192.0.2.1",
+            "name": "routers"
+          },
+          {
+            "data": "10.255.255.53, 192.0.2.1",
+            "name": "domain-name-servers"
+          },
+          {
+            "data": "1, dns.example.com., 10.255.255.53, alpn=dot\\,doq\\,h2 dohpath=/dns-query{?dns}",
+            "name": "v4-dnr"
+          },
+          {
+            "data": "home.arpa",
+            "name": "domain-name"
+          }
+        ],
+        "pools": [
+          {
+            "pool": "192.0.2.100 - 192.0.2.200"
+          }
+        ],
+        "reservations": [],
+        "subnet": "192.0.2.0/24",
+        "user-context": {
+          "andaru": {
+            "domain": "home.arpa",
+            "register": true,
+            "segment": "seg_00000002-0000-4000-8000-000000000002"
+          }
+        },
+        "valid-lifetime": 7200
+      }
+    ]
+  }
+}
+
+### /run/andaru-kea/kea-dhcp6.conf 0644 secret=false sources=/dhcp6
+{
+  "Dhcp6": {
+    "control-socket": {
+      "socket-name": "/var/run/kea/kea6-ctrl-socket",
+      "socket-type": "unix"
+    },
+    "hooks-libraries": [
+      {
+        "library": "/usr/lib64/kea/hooks/libdhcp_lease_cmds.so"
+      },
+      {
+        "library": "/usr/lib64/kea/hooks/libdhcp_run_script.so",
+        "parameters": {
+          "name": "/usr/share/kea/scripts/andaru-lease-event",
+          "sync": false
+        }
+      }
+    ],
+    "interfaces-config": {
+      "interfaces": [
+        "ens19"
+      ],
+      "service-sockets-max-retries": 30,
+      "service-sockets-retry-wait-time": 2000
+    },
+    "lease-database": {
+      "lfc-interval": 3600,
+      "persist": true,
+      "type": "memfile"
+    },
+    "subnet6": [
+      {
+        "id": 240797876,
+        "interface": "ens19",
+        "option-data": [
+          {
+            "data": "fd00:53:53::1, fd00:1::1",
+            "name": "dns-servers"
+          },
+          {
+            "data": "1, dns.example.com., fd00:53:53::1, alpn=dot\\,doq\\,h2 dohpath=/dns-query{?dns}",
+            "name": "v6-dnr"
+          },
+          {
+            "data": "home.arpa",
+            "name": "domain-search"
+          }
+        ],
+        "pd-pools": [
+          {
+            "delegated-len": 56,
+            "excluded-prefix": "fd00:beef:1:ff::",
+            "excluded-prefix-len": 64,
+            "prefix": "fd00:beef:1::",
+            "prefix-len": 48
+          }
+        ],
+        "pools": [
+          {
+            "pool": "fd00:1::1000 - fd00:1::1fff"
+          }
+        ],
+        "preferred-lifetime": 4500,
+        "reservations": [
+          {
+            "duid": "00:01:00:01:aa:bb:cc:dd:ee:ff",
+            "hostname": "nas",
+            "ip-addresses": [
+              "fd00:1::10"
+            ],
+            "prefixes": [
+              "fd00:beef:1:100::/56"
+            ]
+          }
+        ],
+        "subnet": "fd00:1::/64",
+        "user-context": {
+          "andaru": {
+            "domain": "home.arpa",
+            "register": true,
+            "segment": "seg_00000002-0000-4000-8000-000000000002"
+          }
+        },
+        "valid-lifetime": 7200
+      }
+    ]
+  }
+}
+
+### /run/andaru-unbound/andaru.conf 0644 secret=false sources=/dhcp,/dns
+server:
+	interface: 127.0.0.1@10053
+	proxy-protocol-port: 10053
+	interface-action: 127.0.0.1@10053 allow
+	local-zone: "home.arpa." static
+	local-data: "nas.home.arpa. 3600 IN AAAA fd00:1::10"
+	local-data-ptr: "fd00:1::10 3600 nas.home.arpa."
+	prefer-ip4: yes
+
+### /run/andaru-web/engine-web.conf 0644 secret=false sources=/management,/segments
+# Rendered by Andaru from the management segment. andaru-engine.service reads it when it starts.
+ANDARU_ENGINE_WEB_ARGS=--web-socket /run/andaru-web/engine.sock --web-origin https://192.0.2.1:8443
+
+### /run/andaru-web/web.conf 0644 secret=false sources=/management,/segments
+# Rendered by Andaru from the management segment. andaru-web.service runs on this file.
+ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443
+ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt
+ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
+
+### /run/pfblockerng/dns_platform.json 0640 owner=root:pfb-core secret=false sources=/dhcp,/dhcp6,/dns,/pfblockerng,/aliases,/schedules
+{
+  "version": 1,
+  "dns": {
+    "interfaces": {
+      "state": "loaded",
+      "interfaces": {
+        "all": {
+          "state": "up",
+          "addresses": [
+            "192.0.2.1",
+            "fd00:1::1",
+            "10.255.255.53",
+            "fd00:53:53::1"
+          ]
+        }
+      },
+      "carriers": [
+        {
+          "addresses": [
+            "192.0.2.1",
+            "fd00:1::1"
+          ]
+        },
+        {
+          "addresses": [
+            "10.255.255.53",
+            "fd00:53:53::1"
+          ]
+        }
+      ],
+      "resolverVips": [
+        {
+          "address": "10.255.255.53",
+          "id": "auto-v4",
+          "auto": true
+        },
+        {
+          "address": "fd00:53:53::1",
+          "id": "auto-v6",
+          "auto": true
+        }
+      ]
+    },
+    "resolver": {
+      "state": "loaded",
+      "enabled": true,
+      "port": "53",
+      "backendPort": "10053",
+      "loopback": "127.0.0.1"
+    },
+    "system": {
+      "state": "loaded",
+      "domain": "home.arpa",
+      "domainLocal": true,
+      "servers": []
+    },
+    "overrides": {
+      "state": "absent"
+    },
+    "acls": {
+      "state": "loaded",
+      "rows": [
+        {
+          "netblock": "127.0.0.0/8",
+          "action": "allow"
+        },
+        {
+          "netblock": "::1/128",
+          "action": "allow"
+        },
+        {
+          "netblock": "192.0.2.0/24",
+          "action": "allow"
+        },
+        {
+          "netblock": "fd00:1::/64",
+          "action": "allow"
+        },
+        {
+          "netblock": "fd00:beef:1::/48",
+          "action": "allow"
+        }
+      ],
+      "openListeners": [
+        "10.255.255.53",
+        "fd00:53:53::1"
+      ]
+    },
+    "dhcp": {
+      "static": {
+        "state": "loaded",
+        "maps": [
+          {
+            "hostname": "nas",
+            "domain": "home.arpa",
+            "address": "fd00:1::10"
+          }
+        ]
+      },
+      "leases": {
+        "v4": {
+          "state": "loaded",
+          "leases": []
+        },
+        "v6": {
+          "state": "loaded",
+          "leases": []
+        }
+      }
+    }
+  },
+  "firewall": {
+    "state": "loaded",
+    "clients": {
+      "fd00:1::10": "nas"
+    }
+  },
+  "aliases": {
+    "state": "absent"
+  },
+  "schedules": {
+    "state": "absent"
+  }
+}
+
+### /run/pfblockerng/dns_tls.pem 0640 owner=root:pfb-core secret=true sources=/dns,/pki
+-----BEGIN CERTIFICATE-----
+TEVBRgo=
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+Q0EK
+-----END CERTIFICATE-----
+-----BEGIN PRIVATE KEY-----
+S0VZ
+-----END PRIVATE KEY-----
+
+### /run/pfblockerng/dns_tls.pem (as shown)
+-----BEGIN CERTIFICATE-----
+TEVBRgo=
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+Q0EK
+-----END CERTIFICATE-----
+<redacted>
+
+### /run/pfblockerng/settings.json 0640 owner=root:pfb-core secret=true sources=/dns
+### /run/pfblockerng/zoneinfo 0640 owner=root:pfb-core secret=false sources=/clock
+UTC
+
+### /run/systemd/network/50-andaru-andaru-vip.netdev 0644 secret=false sources=/dns,/virtualAddresses
+[NetDev]
+Name=andaru-vip
+Kind=dummy
+
+### /run/systemd/network/50-andaru-andaru-vip.network 0644 secret=false sources=/dns,/virtualAddresses
+[Match]
+Name=andaru-vip
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+LinkLocalAddressing=no
+LLDP=no
+Address=10.255.255.53/32
+Address=fd00:53:53::1/128
+
+### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0
+[Match]
+PermanentMACAddress=52:54:00:aa:bb:01
+
+[Link]
+Name=ens18
+
+### /run/systemd/network/50-andaru-ens18.network 0644 secret=false sources=/links/0,/segments/0
+[Match]
+PermanentMACAddress=52:54:00:aa:bb:01
+
+[Link]
+RequiredForOnline=no
+MTUBytes=1500
+
+[Network]
+LLDP=no
+IPv4Forwarding=yes
+IPv6Forwarding=yes
+DHCP=yes
+IPv6AcceptRA=yes
+
+[DHCPv4]
+UseDNS=no
+UseNTP=no
+UseHostname=no
+UseDomains=no
+
+[DHCPv6]
+UseDNS=no
+UseNTP=no
+UseHostname=no
+UseDomains=no
+PrefixDelegationHint=::/56
+SendRelease=no
+
+[IPv6AcceptRA]
+UseDNS=no
+UseDomains=no
+DHCPv6Client=always
+
+### /run/systemd/network/50-andaru-ens19.link 0644 secret=false sources=/links/1
+[Match]
+PermanentMACAddress=52:54:00:aa:bb:02
+
+[Link]
+Name=ens19
+
+### /run/systemd/network/50-andaru-ens19.network 0644 secret=false sources=/dhcp6,/links/1,/segments/1
+[Match]
+PermanentMACAddress=52:54:00:aa:bb:02
+
+[Link]
+RequiredForOnline=no
+MTUBytes=1500
+
+[Network]
+LLDP=no
+IPv4Forwarding=yes
+IPv6Forwarding=yes
+Address=192.0.2.1/24
+Address=fd00:1::1/64
+ConfigureWithoutCarrier=yes
+IgnoreCarrierLoss=no
+IPv6AcceptRA=no
+IPv6SendRA=yes
+
+[IPv6SendRA]
+RouterPreference=medium
+RouterLifetimeSec=1800
+Managed=yes
+OtherInformation=no
+EmitDNS=yes
+DNS=fd00:53:53::1 fd00:1::1
+EmitDomains=yes
+Domains=home.arpa
+
+[IPv6Prefix]
+Prefix=fd00:1::/64
+ValidLifetimeSec=86400
+PreferredLifetimeSec=14400
+AddressAutoconfiguration=no
+
+[Route]
+Destination=fd00:beef:1::/48
+Type=unreachable
+
+### /run/systemd/network/51-andaru-unclassified.network 0644 secret=false sources=
+[Match]
+Name=en*
+
+[Link]
+ActivationPolicy=down
+RequiredForOnline=no
+
+[Network]
+LinkLocalAddressing=no
+DHCP=no
+IPv6AcceptRA=no
+
+### /run/systemd/resolved.conf.d/50-andaru.conf 0644 secret=false sources=/dns
+[Resolve]
+DNS=127.0.0.1 ::1
+
+### nft:inet/andaru 0644 secret=false sources=/aliases,/management,/nat,/rules
+# interface ens18 52:54:00:aa:bb:01
+# interface ens19 52:54:00:aa:bb:02
+table inet andaru {}
+delete table inet andaru
+table inet andaru {
+	comment "sha256:f822604c31e7434b8490d469b07d54b286cd4879a0a03eb866379922915c6435"
+	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
+	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
+	set uplinks { type ifname; elements = { "ens18" }; }
+	counter connections_508 { comment "rul_00000001-0000-4000-8000-000000000001"; }
+	counter connections_1721 { comment "rul_00000002-0000-4000-8000-000000000002"; }
+	counter connections_750 { comment "rul_00000003-0000-4000-8000-000000000003"; }
+	counter attempts_2047 { comment "policy:input"; }
+	counter attempts_2046 { comment "policy:forward"; }
+	map attempts { type mark : counter; elements = { 0x07ff0000 : "attempts_2047", 0x07fe0000 : "attempts_2046" }; }
+	map connections { type mark : counter; elements = { 0x01fc0000 : "connections_508", 0x06b90000 : "connections_1721", 0x02ee0000 : "connections_750" }; }
+	set attempted_4 { type ipv4_addr . ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
+	set attempted_6 { type ipv6_addr . ipv6_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
+	chain count_attempt {
+		ct state new ct original ip saddr . ct original ip daddr . meta l4proto . ct original proto-src . ct original proto-dst != @attempted_4 counter name meta mark & 0x07ff0000 map @attempts
+		ct state new update @attempted_4 { ct original ip saddr . ct original ip daddr . meta l4proto . ct original proto-src . ct original proto-dst }
+		ct state new ct original ip6 saddr . ct original ip6 daddr . meta l4proto . ct original proto-src . ct original proto-dst != @attempted_6 counter name meta mark & 0x07ff0000 map @attempts
+		ct state new update @attempted_6 { ct original ip6 saddr . ct original ip6 daddr . meta l4proto . ct original proto-src . ct original proto-dst }
+	}
+	chain block_drop {
+		jump count_attempt
+		drop
+	}
+	chain block_reject {
+		jump count_attempt
+		reject
+	}
+	chain block_reset {
+		jump count_attempt
+		reject with tcp reset
+	}
+	chain input {
+		type filter hook input priority filter; policy drop;
+		ct state established,related counter name ct mark & 0x07ff0000 map @connections
+		ct state established,related accept
+		ct state invalid drop
+		iif lo accept
+		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert } accept
+		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
+		iifname "ens19" udp sport 68 udp dport 67 accept
+		iifname "ens19" ip6 saddr fe80::/10 udp sport 546 udp dport 547 accept
+		iifname "ens19" tcp dport 8443 accept
+		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } counter ct mark set ct mark & 0xf800ffff | 0x01fc0000 accept comment "rul_00000001-0000-4000-8000-000000000001"
+		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } counter ct mark set ct mark & 0xf800ffff | 0x06b90000 accept comment "rul_00000002-0000-4000-8000-000000000002"
+		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } counter ct mark set ct mark & 0xf800ffff | 0x06b90000 accept comment "rul_00000002-0000-4000-8000-000000000002"
+		counter meta mark set meta mark & 0xf800ffff | 0x07ff0000 goto block_drop comment "policy:input"
+	}
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related counter name ct mark & 0x07ff0000 map @connections
+		ct state established,related accept
+		ct state invalid drop
+		iifname @zon_00000002_0000_4000_8000_000000000002 counter ct mark set ct mark & 0xf800ffff | 0x02ee0000 accept comment "rul_00000003-0000-4000-8000-000000000003"
+		counter meta mark set meta mark & 0xf800ffff | 0x07fe0000 goto block_drop comment "policy:forward"
+	}
+	chain output {
+		type filter hook output priority filter; policy accept;
+		ct state established,related counter name ct mark & 0x07ff0000 map @connections
+	}
+	chain postrouting {
+		type nat hook postrouting priority srcnat;
+		fib saddr type != local oifname @uplinks meta nfproto ipv4 masquerade
+	}
+}
+
+### resolved lnk_00000001-0000-4000-8000-000000000001 -> ens18
+### resolved lnk_00000002-0000-4000-8000-000000000002 -> ens19
+### realizable=true

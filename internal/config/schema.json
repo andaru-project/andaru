@@ -6926,11 +6926,49 @@
             "doq"
           ],
           "additionalProperties": false
+        },
+        "resolverVip": {
+          "type": "object",
+          "properties": {
+            "ipv4": {
+              "$ref": "#/$defs/resolverVipFamily"
+            },
+            "ipv6": {
+              "$ref": "#/$defs/resolverVipFamily"
+            },
+            "vipOnly": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "required": [
         "mode",
         "segments"
+      ],
+      "additionalProperties": false
+    },
+    "resolverVipFamily": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "vip"
+          ]
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "virtualAddressId": {
+          "$ref": "#/$defs/virtualAddressRef"
+        }
+      },
+      "required": [
+        "mode"
       ],
       "additionalProperties": false
     },

@@ -365,7 +365,7 @@ const referencePaths: Record<string, Set<string>> = {
   'nat.portForwards': new Set(['', 'ingressZones', 'from', 'to.address', 'ports']),
   'nat.oneToOne': new Set(['', 'zone', 'destination']),
   oidc: new Set(['roles.role']),
-  dns: new Set(['segments', 'virtualAddresses', 'encrypted.certificate']),
+  dns: new Set(['segments', 'virtualAddresses', 'encrypted.certificate', 'resolverVip.ipv4.virtualAddressId', 'resolverVip.ipv6.virtualAddressId']),
   dhcp: new Set(['segment']),
   dhcp6: new Set(['segment']),
   upnp: new Set(['externalSegment', 'listenSegments']),

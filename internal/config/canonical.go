@@ -164,6 +164,7 @@ func normalizeDeclaration(d *declaration) {
 			register := true
 			d.DNS.RegisterLeases = &register
 		}
+		normalizeResolverVIP(d)
 	}
 	if d.UPnP != nil {
 		canonicalizeUPnP(d.UPnP)

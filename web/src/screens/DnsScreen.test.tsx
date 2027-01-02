@@ -75,7 +75,12 @@ const existingDns: DnsService = {
   registerLeases: true,
 };
 
-const encryptedOff = { dot: false, doh: false, doq: false, encryptedName: '', certificate: '', dohPort: '4443', dnr: false, dnrDohPort: '' };
+const encryptedOff = {
+  dot: false, doh: false, doq: false, encryptedName: '', certificate: '', dohPort: '4443', dnr: false, dnrDohPort: '',
+  resolverVip4Mode: 'none' as const, resolverVip4Address: '', resolverVip4Id: '',
+  resolverVip6Mode: 'none' as const, resolverVip6Address: '', resolverVip6Id: '',
+  resolverVipOnly: false,
+};
 
 function renderDns(caps = rwCaps, onSaved = vi.fn(), onSessionLost = vi.fn()) {
   const api = new ApiClient('');
@@ -868,6 +873,15 @@ describe('dnsEdit helpers', () => {
     for (const badPort of ['0', '65536', 'x']) {
       expect([...checkDns({ ...draft, doh: true, dnr: true, dnrDohPort: badPort }).keys()]).toEqual(['encrypted/dnrDohPort']);
     }
+    expect(dnsPayload({
+      ...draft, resolverVip4Mode: 'auto', resolverVip4Address: '10.255.255.53',
+      resolverVip6Mode: 'vip', resolverVip6Id: 'vip_dns6', resolverVipOnly: true,
+    }).resolverVip).toEqual({
+      ipv4: { mode: 'auto', address: '10.255.255.53' },
+      ipv6: { mode: 'vip', virtualAddressId: 'vip_dns6' },
+      vipOnly: true,
+    });
+    expect([...checkDns({ ...draft, resolverVip4Mode: 'vip', resolverVip4Id: '' }).keys()]).toEqual(['resolverVip/ipv4/virtualAddressId']);
   });
 
   it('maps server DNS error pointers and falls back unrendered paths to top-level banner', () => {
