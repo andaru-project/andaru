@@ -20,7 +20,7 @@ func grantCatalog(t *testing.T, grants string) *addon.Catalog {
 	if err := os.MkdirAll(filepath.Join(dir, "logs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `{"manifestVersion": 1, "requires": [{"name": "andaru.extension-api", "version": ">=1.1.0 <2.0.0"}],
+	manifest := `{"manifestVersion": 1, "requires": [{"name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0"}],
   "id": "org.andaru.logs", "slug": "logs", "name": "Logs", "description": "Logs.", "version": "1.0.0", ` + grants + `
   "application": {"name": "Logs", "version": "1"}, "permissions": [{"name": "view", "title": "View"}],
   "runtime": {"image": "ghcr.io/example/logs@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1", "network": "host"}}`

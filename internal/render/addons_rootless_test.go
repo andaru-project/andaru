@@ -226,8 +226,6 @@ func TestRenderRootlessAddonPfBlockerNGAccess(t *testing.T) {
 	service := func(grants string) string {
 		t.Helper()
 		manifest := strings.Replace(renderTestRootlessManifest, `"storage": [`, grants+` "storage": [`, 1)
-		// pfblockerngAccess came with extension API 1.1.0.
-		manifest = strings.Replace(manifest, `">=1.0.0 <2.0.0"`, `">=1.1.0 <2.0.0"`, 1)
 		res := rootlessFixtureOf(t, manifest, map[string]addon.User{"proxy": {UID: 901, GID: 901, SubUID: 1065536, SubGID: 1065536}}, true)
 		if !res.Realizable {
 			t.Fatalf("findings: %+v", res.Findings)

@@ -97,7 +97,6 @@ func scriptFixtureWithManifest(t *testing.T, manifest, section, settings string,
 func TestRenderAddonScriptCrowdSec(t *testing.T) {
 	manifest := strings.Replace(scriptManifest, `"storage": [`,
 		`"pfblockerngAccess":{"reasons":["Checks requests."]},"storage": [`, 1)
-	manifest = strings.Replace(manifest, `">=1.0.0 <2.0.0"`, `">=1.1.0 <2.0.0"`, 1)
 	const section = `"pfblockerng":{"ipSettings":{"place":"listsFirst","haproxy":true,"crowdsec":{
 		"enabled":true,"url":"http://crowdsec.example:8080","key":{"secret":"ck"},
 		"appsec":{"url":"http://crowdsec.example:7422","timeout":"750ms","failureAction":"deny"},
