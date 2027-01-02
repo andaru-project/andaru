@@ -6910,6 +6910,14 @@
             },
             "certificate": {
               "$ref": "#/$defs/certificateID"
+            },
+            "dnr": {
+              "type": "boolean"
+            },
+            "dnrDohPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
             }
           },
           "required": [

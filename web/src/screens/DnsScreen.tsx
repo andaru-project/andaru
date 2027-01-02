@@ -622,6 +622,26 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                           <TextInput label={t('dns.encrypted.dohPort')} classNames={mono} styles={{ wrapper: { maxWidth: '12rem' } }} inputMode="numeric"
                             value={activeDraft.dohPort} error={errors.get('encrypted/dohPort')} onChange={(e) => patchDraft({ dohPort: e.currentTarget.value })} />
                         )}
+                        <Switch
+                          label={t('dns.encrypted.dnr')}
+                          description={t('dns.encrypted.dnrHelp')}
+                          checked={activeDraft.dnr}
+                          error={errors.get('encrypted/dnr')}
+                          onChange={(e) => patchDraft({ dnr: e.currentTarget.checked })}
+                        />
+                        {activeDraft.dnr && activeDraft.doh && (
+                          <TextInput
+                            label={t('dns.encrypted.dnrDohPort')}
+                            description={t('dns.encrypted.dnrDohPortHelp')}
+                            placeholder={String(dohPort(activeDraft) ?? 4443)}
+                            classNames={mono}
+                            styles={{ wrapper: { maxWidth: '12rem' } }}
+                            inputMode="numeric"
+                            value={activeDraft.dnrDohPort}
+                            error={errors.get('encrypted/dnrDohPort')}
+                            onChange={(e) => patchDraft({ dnrDohPort: e.currentTarget.value })}
+                          />
+                        )}
                         {encryptedName && (
                           <div>
                             <Text size="sm" fw={600}>{t('dns.encrypted.devices')}</Text>

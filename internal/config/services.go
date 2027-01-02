@@ -84,6 +84,7 @@ const (
 	dnsSegmentInvalid           msg.Key = "config.dns.segmentInvalid"
 	dnsSegmentServersMove       msg.Key = "config.dns.segmentServersMove"
 	dnsTlsNameRequired          msg.Key = "config.dns.tlsNameRequired"
+	dnsEncryptedDnrNoTransport  msg.Key = "config.dns.encryptedDnrNoTransport"
 	dnsEncryptedName            msg.Key = "config.dns.encryptedName"
 	dnsEncryptedNoCertificate   msg.Key = "config.dns.encryptedNoCertificate"
 	dnsCertificateEnded         msg.Key = "config.dns.certificateEnded"
@@ -393,6 +394,9 @@ func validateEncryptedDNS(d *declaration, bad func(string, *msg.Error)) {
 		bad("/dns/encrypted/certificate", msg.New(objectCertificateUnknown))
 	}
 	if !e.on() {
+		if e.DNR {
+			bad("/dns/encrypted/dnr", msg.New(dnsEncryptedDnrNoTransport))
+		}
 		return
 	}
 	if e.Certificate == "" {

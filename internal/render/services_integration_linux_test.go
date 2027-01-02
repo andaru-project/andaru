@@ -25,7 +25,7 @@ func TestServiceGoldensPassTheirTools(t *testing.T) {
 	if err := os.MkdirAll("/run/andaru-kea", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"services-recursive", "services-static-leases", "dhcp6"} {
+	for _, name := range []string{"services-recursive", "services-static-leases", "dhcp6", "dnr"} {
 		dir := t.TempDir()
 		for _, f := range render(t, fixture(t, name)).Files {
 			switch f.Path {
@@ -84,6 +84,7 @@ func TestDHCPv6GoldensPassKea(t *testing.T) {
 		"dhcp6":           fixture(t, "dhcp6"),
 		"dhcp6-no-dns":    change(t, fixture(t, "dhcp6"), func(d map[string]any) { delete(d, "dns") }),
 		"dhcp6-delegated": fixture(t, "dhcp6-delegated"),
+		"dnr":             fixture(t, "dnr"),
 	} {
 		path := "/run/andaru-kea/test-" + name + ".conf"
 		t.Cleanup(func() { os.Remove(path) })

@@ -1819,6 +1819,10 @@ export interface CatalogArgs {
   "dns.encrypted.certificatePlaceholder": Record<never, never>;
   "dns.encrypted.devices": Record<never, never>;
   "dns.encrypted.devicesName": Record<never, never>;
+  "dns.encrypted.dnr": Record<never, never>;
+  "dns.encrypted.dnrDohPort": Record<never, never>;
+  "dns.encrypted.dnrDohPortHelp": Record<never, never>;
+  "dns.encrypted.dnrHelp": Record<never, never>;
   "dns.encrypted.doh": Record<never, never>;
   "dns.encrypted.dohHelp": Record<never, never>;
   "dns.encrypted.dohPort": Record<never, never>;
@@ -1911,6 +1915,7 @@ export interface CatalogArgs {
   "dns.upstream.tlsNameAria": { number: string | number };
   "dns.validation.address": Record<never, never>;
   "dns.validation.certificate": Record<never, never>;
+  "dns.validation.dnrDohPort": Record<never, never>;
   "dns.validation.dohPort": Record<never, never>;
   "dns.validation.encryptedName": Record<never, never>;
   "dns.validation.localDomainLength": Record<never, never>;

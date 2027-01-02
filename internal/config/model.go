@@ -423,6 +423,10 @@ type encryptedDNS struct {
 	// Name is what clients know the service as. The certificate has to name it, and the DNS service answers it with its address.
 	Name        string `json:"name,omitempty"`
 	Certificate string `json:"certificate,omitempty"`
+	// DNR advertises encrypted DNS to DHCPv4 and DHCPv6 clients (RFC 9463).
+	DNR bool `json:"dnr,omitempty"`
+	// DNRDoHPort is the DoH port advertised via DNR when fronted by a reverse proxy (for example 443); omitted means DoHPort.
+	DNRDoHPort int `json:"dnrDohPort,omitempty"`
 }
 type upstream struct {
 	Relay    string                  `json:"relay,omitempty"`

@@ -8,6 +8,8 @@ the release workflow publishes the section, up to the next line that starts with
 
 ## Next release
 
+Network > DNS can now advertise encrypted DNS (DoT, DoH, DoQ) to DHCPv4 and DHCPv6 clients via DNR (RFC 9463), including an optional advertised DoH port (such as 443 when fronted by a reverse proxy). IPv6 Router Advertisement DNR is not yet emitted because the shipped `systemd-networkd` does not yet support `[IPv6SendRA]` DNR options.
+
 **Install every firewall again.** A firewall with Andaru 0.5.0-a.6 or older cannot be updated to this version, because the disk is now divided differently. Do not install the update on it: the firewall would not start. This version cannot restore a backup made by those versions either. Write down your settings first, install from the new ISO, and enter them again. The disk needs at least 24 GB, and 32 GB or more is recommended.
 
 **Check devices with a DNS server typed in by hand.** DNS is no longer answered on a segment's 169.254.x.x address when the segment has another IPv4 address. Change a device that uses such an address. Network > DNS shows the addresses that answer on each segment.
