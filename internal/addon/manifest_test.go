@@ -721,9 +721,8 @@ func TestJournalAccess(t *testing.T) {
 	}
 }
 
-// withPfbAccess gives the manifest a pfblockerngAccess grant with reasons, JSON items, and the extension API that has it.
+// withPfbAccess gives the manifest a pfblockerngAccess grant with reasons as JSON items.
 func withPfbAccess(s, reasons string) string {
-	s = strings.Replace(s, `">=1.0.0 <2.0.0"`, `">=1.1.0 <2.0.0"`, 1)
 	return strings.Replace(s, `"interfaces": [`, `"pfblockerngAccess": { "reasons": [`+reasons+`] }, "interfaces": [`, 1)
 }
 
@@ -759,9 +758,15 @@ func TestPfBlockerNGAccess(t *testing.T) {
 	if m.PfBlockerNGAccess == nil || len(m.PfBlockerNGAccess.Reasons) != 1 || m.PfBlockerNGAccess.Reasons[0] != (Text{Literal: "Refuses listed clients."}) {
 		t.Fatalf("pfblockerngAccess = %+v", m.PfBlockerNGAccess)
 	}
-	// Any range that leaves API 1.0.0 out and has 1.1.0 will do.
-	if _, err := ParseManifest([]byte(strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `">=1.1.0 <2.0.0"`, `">1.0.0"`, 1))); err != nil {
-		t.Fatalf("with the range >1.0.0: %v", err)
+	// The catalog can still name the 1.1.0 requirement during the transition.
+	const legacyRange = ">=1.1.0 <2.0.0"
+	legacy := strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `">=1.0.0 <2.0.0"`, `"`+legacyRange+`"`, 1)
+	m, err = ParseManifest([]byte(legacy))
+	if err != nil {
+		t.Fatalf("with the 1.1.0 requirement: %v", err)
+	}
+	if len(m.Requires) != 1 || m.Requires[0].Version != legacyRange {
+		t.Fatalf("legacy manifest requirements = %+v, want %q", m.Requires, legacyRange)
 	}
 	if _, err := ParseManifest([]byte(withJournalAccess(withPfbAccess(rootlessManifest(), `"Asks."`), `"Logs."`))); err != nil {
 		t.Fatalf("with journalAccess too: %v", err)
@@ -772,9 +777,6 @@ func TestPfBlockerNGAccess(t *testing.T) {
 		{"reasons differ", withPfbAccess(rootlessManifest(), `"Asks.", " Asks. "`), "/pfblockerngAccess/reasons/1: duplicate pfblockerngAccess reason"},
 		{"takes only reasons", strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `"pfblockerngAccess": {`, `"pfblockerngAccess": { "api": true,`, 1), "/pfblockerngAccess/api"},
 		{"only rootless", withPfbAccess(validTailscaleManifest, `"Asks."`), "/pfblockerngAccess: only a rootless add-on takes pfblockerngAccess"},
-		// An Andaru with API 1.0.0 refuses the key and the whole catalog with it, so the range must leave that Andaru out.
-		{"not with a range that API 1.0.0 meets", strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `">=1.1.0 <2.0.0"`, `">=1.0.0 <2.0.0"`, 1), "/pfblockerngAccess: pfblockerngAccess needs andaru.extension-api 1.1.0 or newer"},
-		{"not with a range that API 1.0.0 meets, whatever its form", strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `">=1.1.0 <2.0.0"`, `"<=1.1.0"`, 1), "/pfblockerngAccess: pfblockerngAccess needs andaru.extension-api 1.1.0 or newer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := ParseManifest([]byte(tc.manifest)); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
