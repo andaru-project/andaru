@@ -40,6 +40,8 @@ type Platform struct {
 	// Listen are the addresses it is served on, beside loopback, where Core always serves: those of a segment, or a virtual
 	// one, together. Core answers a query for the name of encrypted DNS with the addresses beside the one that it was sent to.
 	Listen [][]string
+	// ResolverVIPs are active dedicated Resolver VIPs for pfB-DNS; Auto ones are served on standard ports (53, 443, 853).
+	ResolverVIPs []ResolverVIP
 	// Clients are the networks that may ask on every address. Core refuses all others, but on the addresses in Open, of Listen,
 	// where everyone may ask whom the filter lets through.
 	Clients, Open []string
@@ -50,6 +52,13 @@ type Platform struct {
 	// Aliases and Schedules are those that a policy may refer to, by their IDs.
 	Aliases   map[string]Alias
 	Schedules map[string][]PlatformRange
+}
+
+// ResolverVIP is an active Resolver VIP in Core's platform document.
+type ResolverVIP struct {
+	Address string `json:"address"`
+	ID      string `json:"id"`
+	Auto    bool   `json:"auto"`
 }
 
 // Alias is an address alias: its networks, or for one whose members are fetched or resolved, which no generation knows, the hash
@@ -118,8 +127,9 @@ type document struct {
 	DNS     struct {
 		Interfaces struct {
 			docSection
-			Interfaces map[string]listenInterface `json:"interfaces"`
-			Carriers   []carrier                  `json:"carriers"`
+			Interfaces   map[string]listenInterface `json:"interfaces"`
+			Carriers     []carrier                  `json:"carriers"`
+			ResolverVIPs []ResolverVIP              `json:"resolverVips,omitempty"`
 		} `json:"interfaces"`
 		Resolver struct {
 			docSection
@@ -182,6 +192,9 @@ func (p Platform) Document() []byte {
 	dns.Interfaces.Carriers = []carrier{}
 	for _, addresses := range p.Listen {
 		dns.Interfaces.Carriers = append(dns.Interfaces.Carriers, carrier{addresses})
+	}
+	if len(p.ResolverVIPs) > 0 {
+		dns.Interfaces.ResolverVIPs = append([]ResolverVIP{}, p.ResolverVIPs...)
 	}
 	dns.Resolver.docSection = loaded
 	dns.Resolver.Enabled = len(p.Upstreams) == 0

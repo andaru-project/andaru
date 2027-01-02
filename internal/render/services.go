@@ -77,7 +77,23 @@ type dnsService struct {
 		DNR               bool
 		DNRDoHPort        int
 	} `json:"encrypted"`
+	ResolverVIP *struct {
+		IPv4    *resolverVIPFamily `json:"ipv4"`
+		IPv6    *resolverVIPFamily `json:"ipv6"`
+		VIPOnly bool               `json:"vipOnly"`
+	} `json:"resolverVip"`
 }
+
+type resolverVIPFamily struct {
+	Mode             string `json:"mode"`
+	Address          string `json:"address"`
+	VirtualAddressID string `json:"virtualAddressId"`
+}
+
+const (
+	resolverVIPModeAuto = "auto"
+	resolverVIPModeVIP  = "vip"
+)
 
 type dnsUpstream struct {
 	Relay    string `json:"relay,omitempty"`
@@ -158,18 +174,68 @@ func (r *renderer) pfbDNS() pfblockerng.DNS {
 
 // encryptedDNS is what the DNS service answers beside plain DNS.
 func (r *renderer) encryptedDNS() pfblockerng.Encrypted {
+	v4, v6, vipOnly := r.resolverVIPs()
+	hasVIP := v4 != nil || v6 != nil
 	if r.d.DNS == nil || r.d.DNS.Encrypted == nil {
-		return pfblockerng.Encrypted{}
+		return pfblockerng.Encrypted{VIPOnly: vipOnly}
 	}
 	e := r.d.DNS.Encrypted
 	if !e.DoT && !e.DoH && !e.DoQ {
-		return pfblockerng.Encrypted{}
+		return pfblockerng.Encrypted{VIPOnly: vipOnly}
 	}
-	return pfblockerng.Encrypted{DoT: e.DoT, DoH: e.DoH, DoQ: e.DoQ, DoHPort: e.DoHPort, Name: e.Name}
+	return pfblockerng.Encrypted{DoT: e.DoT, DoH: e.DoH, DoQ: e.DoQ, DoHPort: e.DoHPort, Name: e.Name, DDR: hasVIP, VIPOnly: vipOnly}
+}
+
+// resolverVIPs resolves the active IPv4 and IPv6 Resolver VIPs and vipOnly flag.
+func (r *renderer) resolverVIPs() (v4, v6 *pfblockerng.ResolverVIP, vipOnly bool) {
+	if r.d.DNS == nil || r.d.DNS.ResolverVIP == nil {
+		return nil, nil, false
+	}
+	rv := r.d.DNS.ResolverVIP
+	resolve := func(f *resolverVIPFamily, isV6 bool) *pfblockerng.ResolverVIP {
+		if f == nil {
+			return nil
+		}
+		switch f.Mode {
+		case resolverVIPModeAuto:
+			addr := f.Address
+			if addr == "" {
+				if isV6 {
+					addr = "fd00:53:53::1"
+				} else {
+					addr = "10.255.255.53"
+				}
+			}
+			if a, err := netip.ParseAddr(addr); err == nil && a.Is6() == isV6 {
+				id := "auto-v4"
+				if isV6 {
+					id = "auto-v6"
+				}
+				return &pfblockerng.ResolverVIP{Address: a.Unmap().String(), ID: id, Auto: true}
+			}
+		case resolverVIPModeVIP:
+			for _, v := range r.d.VirtualAddresses {
+				if v.ID != f.VirtualAddressID || !v.held() {
+					continue
+				}
+				if p := prefixOf(v.Address); p.IsValid() && p.IsSingleIP() && p.Addr().Is6() == isV6 {
+					return &pfblockerng.ResolverVIP{Address: p.Addr().String(), ID: v.ID, Auto: false}
+				}
+			}
+		}
+		return nil
+	}
+	v4 = resolve(rv.IPv4, false)
+	v6 = resolve(rv.IPv6, true)
+	return v4, v6, rv.VIPOnly && (v4 != nil || v6 != nil)
 }
 
 // dnrInstances formats RFC 9463 DNR option instances for Kea (v4-dnr / v6-dnr) using addrs as the resolver IP(s).
 func (r *renderer) dnrInstances(addrs ...string) []string {
+	return r.dnrInstancesWithDoHPort(0, addrs...)
+}
+
+func (r *renderer) dnrInstancesWithDoHPort(overrideDoHPort int, addrs ...string) []string {
 	var valid []string
 	for _, a := range addrs {
 		if a != "" {
@@ -185,7 +251,7 @@ func (r *renderer) dnrInstances(addrs ...string) []string {
 	}
 	adn := strings.TrimSuffix(e.Name, ".") + "."
 	addrList := strings.Join(valid, " ")
-	dohPort := cmp.Or(e.DNRDoHPort, e.DoHPort, pfblockerng.DoHListenPort)
+	dohPort := cmp.Or(e.DNRDoHPort, overrideDoHPort, e.DoHPort, pfblockerng.DoHListenPort)
 	dohDefault := dohPort == pfblockerng.DNSHTTPSPort
 
 	var baseALPN []string
@@ -216,7 +282,7 @@ func (r *renderer) dnrInstances(addrs ...string) []string {
 
 // dnsCertificate renders the certificate of DNS over TLS, HTTPS and QUIC.
 func (r *renderer) dnsCertificate() {
-	if r.encryptedDNS() == (pfblockerng.Encrypted{}) {
+	if e := r.encryptedDNS(); !e.DoT && !e.DoH && !e.DoQ {
 		return
 	}
 	const path = "/dns/encrypted/certificate"
@@ -268,6 +334,7 @@ func (r *renderer) services() {
 	}
 	dnsServes := func(segment string) bool { return d.DNS != nil && slices.Contains(d.DNS.Segments, segment) }
 	register := d.DNS != nil && (d.DNS.RegisterLeases == nil || *d.DNS.RegisterLeases)
+	vip4, vip6, vipOnly := r.resolverVIPs()
 
 	var interfaces []string
 	var subnets []map[string]any
@@ -280,12 +347,33 @@ func (r *renderer) services() {
 		}
 		interfaces = append(interfaces, name)
 		servers := e.DNSServers
-		var dnrAddr string
+		var dnrInsts []string
 		if len(servers) == 0 && dnsServes(e.Segment) {
 			dns, _ := r.dnsV4(e.Segment)
-			servers = []string{dns.Addr().String()}
+			segAddr := ""
 			if !dns.Addr().IsLinkLocalUnicast() {
-				dnrAddr = dns.Addr().String()
+				segAddr = dns.Addr().String()
+			}
+			switch {
+			case vip4 != nil && vipOnly:
+				servers = []string{vip4.Address}
+			case vip4 != nil:
+				servers = []string{vip4.Address, dns.Addr().String()}
+			case !vipOnly:
+				servers = []string{dns.Addr().String()}
+			}
+			if !hasCustomDHCPOption(e.Options, dhcp4OptionDNR) {
+				switch {
+				case vip4 != nil && vip4.Auto:
+					// Auto-managed Resolver VIPs serve DoH directly on port 443.
+					dnrInsts = r.dnrInstancesWithDoHPort(pfblockerng.DNSHTTPSPort, vip4.Address)
+				case vip4 != nil && vipOnly:
+					dnrInsts = r.dnrInstances(vip4.Address)
+				case vip4 != nil:
+					dnrInsts = r.dnrInstances(vip4.Address, segAddr)
+				case !vipOnly:
+					dnrInsts = r.dnrInstances(segAddr)
+				}
 			}
 		}
 		if len(servers) == 0 {
@@ -295,10 +383,8 @@ func (r *renderer) services() {
 		if len(servers) > 0 {
 			options = append(options, map[string]any{"name": "domain-name-servers", "data": strings.Join(servers, ", ")})
 		}
-		if !hasCustomDHCPOption(e.Options, dhcp4OptionDNR) {
-			if insts := r.dnrInstances(dnrAddr); len(insts) > 0 {
-				options = append(options, map[string]any{"name": "v4-dnr", "data": strings.Join(insts, " | ")})
-			}
+		if len(dnrInsts) > 0 {
+			options = append(options, map[string]any{"name": "v4-dnr", "data": strings.Join(dnrInsts, " | ")})
 		}
 		domain := ""
 		if d.DNS != nil {
@@ -377,11 +463,13 @@ func (r *renderer) services() {
 	for i, id := range d.DNS.Segments {
 		var listen []string
 		if own, ok := r.dnsV4(id); ok {
-			if own.Addr().IsLinkLocalUnicast() {
-				at := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
-				r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/segments/%d", i), msg.New(servicesDnsLinkLocal).With(map[string]any{"segment": d.Segments[at].Name}))
+			if !vipOnly {
+				if own.Addr().IsLinkLocalUnicast() {
+					at := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
+					r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/segments/%d", i), msg.New(servicesDnsLinkLocal).With(map[string]any{"segment": d.Segments[at].Name}))
+				}
+				listen = append(listen, own.Addr().String())
 			}
-			listen = append(listen, own.Addr().String())
 			allow(own.Masked().String())
 			// The DHCP server's clients are in the first address's network.
 			if _, first, _ := r.served(id); first != own {
@@ -389,11 +477,15 @@ func (r *renderer) services() {
 			}
 		}
 		if _, own, mode, ok := r.servedV6(id); ok {
-			listen = append(listen, own.Addr().String())
+			if !vipOnly {
+				listen = append(listen, own.Addr().String())
+			}
 			if mode == IPv6Delegated {
 				// The delegated prefix is unknown when this is written, so every source reaching the listener is
 				// allowed; applying a delegated segment requires the filter, which decides who reaches it.
-				open(own.Addr().String())
+				if !vipOnly {
+					open(own.Addr().String())
+				}
 			} else {
 				// Every static subnet is advertised, so each one's clients may ask.
 				for _, s := range r.d.Segments {
@@ -413,13 +505,31 @@ func (r *renderer) services() {
 		}
 	}
 	// A virtual address is on no segment: every source the filter lets reach it may ask.
-	for _, id := range d.DNS.VirtualAddresses {
-		for _, v := range d.VirtualAddresses {
-			if v.ID == id {
-				platform.Listen = append(platform.Listen, []string{v.Address})
-				open(v.Address)
+	if !vipOnly {
+		for _, id := range d.DNS.VirtualAddresses {
+			for _, v := range d.VirtualAddresses {
+				if v.ID == id {
+					platform.Listen = append(platform.Listen, []string{v.Address})
+					open(v.Address)
+				}
 			}
 		}
+	}
+	var rvCarrier []string
+	for _, rv := range []*pfblockerng.ResolverVIP{vip4, vip6} {
+		if rv == nil {
+			continue
+		}
+		platform.ResolverVIPs = append(platform.ResolverVIPs, *rv)
+		if !slices.Contains(slices.Concat(platform.Listen...), rv.Address) {
+			rvCarrier = append(rvCarrier, rv.Address)
+		}
+		if !slices.Contains(platform.Open, rv.Address) {
+			open(rv.Address)
+		}
+	}
+	if len(rvCarrier) > 0 {
+		platform.Listen = append(platform.Listen, rvCarrier)
 	}
 	// Hosts behind a downstream router are numbered from the segment's delegation pool.
 	for _, e := range d.DHCP6 {
@@ -577,6 +687,7 @@ func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []pf
 	if len(d.DHCP6) == 0 {
 		return nil
 	}
+	_, vip6, vipOnly := r.resolverVIPs()
 	if !r.In.Facts.Kea6Tool || r.In.Facts.KeaHooks == "" {
 		r.find("error", "TOOL_MISSING", "/dhcp6", msg.New(servicesKea6Missing))
 	}
@@ -600,22 +711,40 @@ func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []pf
 		}
 		interfaces = append(interfaces, name)
 		servers := e.DNSServers
-		var dnrAddr string
+		var dnrInsts []string
 		if len(servers) == 0 && dnsServes(e.Segment) {
+			segAddr := ""
 			if _, stable, _, ok := r.servedV6(e.Segment); ok {
-				servers = []string{stable.Addr().String()}
-				dnrAddr = stable.Addr().String()
+				segAddr = stable.Addr().String()
+			}
+			switch {
+			case vip6 != nil && (vipOnly || segAddr == ""):
+				servers = []string{vip6.Address}
+			case vip6 != nil:
+				servers = []string{vip6.Address, segAddr}
+			case !vipOnly && segAddr != "":
+				servers = []string{segAddr}
+			}
+			if !hasCustomDHCPOption(e.Options, dhcp6OptionDNR) {
+				switch {
+				case vip6 != nil && vip6.Auto:
+					dnrInsts = r.dnrInstancesWithDoHPort(pfblockerng.DNSHTTPSPort, vip6.Address)
+				case vip6 != nil && vipOnly:
+					dnrInsts = r.dnrInstances(vip6.Address)
+				case vip6 != nil:
+					dnrInsts = r.dnrInstances(vip6.Address, segAddr)
+				case !vipOnly:
+					dnrInsts = r.dnrInstances(segAddr)
+				}
 			}
 		}
 		options := []map[string]any{} // Kea refuses null
 		if len(servers) > 0 {
 			options = append(options, map[string]any{"name": "dns-servers", "data": strings.Join(servers, ", ")})
 		}
-		if !hasCustomDHCPOption(e.Options, dhcp6OptionDNR) {
-			if insts := r.dnrInstances(dnrAddr); len(insts) > 0 {
-				// Kea's Option6Dnr parses one instance per option-data entry and Dhcpv6Srv sends one option per code.
-				options = append(options, map[string]any{"name": "v6-dnr", "data": insts[0]})
-			}
+		if len(dnrInsts) > 0 {
+			// Kea's Option6Dnr parses one instance per option-data entry and Dhcpv6Srv sends one option per code.
+			options = append(options, map[string]any{"name": "v6-dnr", "data": dnrInsts[0]})
 		}
 		domain := ""
 		if d.DNS != nil {

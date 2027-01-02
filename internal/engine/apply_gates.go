@@ -112,11 +112,18 @@ func applyFindings(in gateInput) []render.Finding {
 
 	var dns struct {
 		VirtualAddresses []string `json:"virtualAddresses"`
+		ResolverVIP      *struct {
+			IPv4 any `json:"ipv4"`
+			IPv6 any `json:"ipv6"`
+		} `json:"resolverVip"`
 	}
 	_ = json.Unmarshal(declared.DNS, &dns)
 	if declared.Management.Segment == "" && len(dns.VirtualAddresses) > 0 {
 		// A virtual address is on no segment: only the filter decides who may ask the DNS service there.
 		refuse("APPLY_UNSUPPORTED", "/dns/virtualAddresses", msg.New(applyDnsVirtualAddressesNeedFilter))
+	}
+	if declared.Management.Segment == "" && dns.ResolverVIP != nil && (dns.ResolverVIP.IPv4 != nil || dns.ResolverVIP.IPv6 != nil) {
+		refuse("APPLY_UNSUPPORTED", "/dns/resolverVip", msg.New(applyDnsVirtualAddressesNeedFilter))
 	}
 	for i, v := range declared.VirtualAddresses {
 		if declared.Management.Segment == "" && v.Kind == "proxyArp" {

@@ -411,6 +411,26 @@ type dnsService struct {
 	// VirtualAddresses the DNS service also listens on.
 	VirtualAddresses []string      `json:"virtualAddresses,omitempty"`
 	Encrypted        *encryptedDNS `json:"encrypted,omitempty"`
+	ResolverVIP      *resolverVIP  `json:"resolverVip,omitempty"`
+}
+
+const (
+	resolverVIPModeAuto = "auto"
+	resolverVIPModeVIP  = "vip"
+)
+
+// resolverVIP configures opt-in IPv4 and IPv6 Resolver VIPs for pfB-DNS.
+type resolverVIP struct {
+	IPv4    *resolverVIPFamily `json:"ipv4,omitempty"`
+	IPv6    *resolverVIPFamily `json:"ipv6,omitempty"`
+	VIPOnly bool               `json:"vipOnly,omitempty"`
+}
+
+// resolverVIPFamily selects one IP family's Resolver VIP: an auto-managed address on andaru-vip, or an existing held VIP.
+type resolverVIPFamily struct {
+	Mode             string `json:"mode"`
+	Address          string `json:"address,omitempty"`
+	VirtualAddressID string `json:"virtualAddressId,omitempty"`
 }
 
 // encryptedDNS is DNS over TLS, HTTPS and QUIC, on the addresses that the DNS service has and for the same clients.

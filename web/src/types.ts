@@ -408,6 +408,21 @@ export interface DnsService {
   registerLeases?: boolean;
   virtualAddresses?: string[];
   encrypted?: DnsEncrypted;
+  resolverVip?: DnsResolverVip;
+}
+
+export type ResolverVipMode = 'auto' | 'vip';
+
+export interface DnsResolverVipFamily {
+  mode: ResolverVipMode;
+  address?: string;
+  virtualAddressId?: string;
+}
+
+export interface DnsResolverVip {
+  ipv4?: DnsResolverVipFamily;
+  ipv6?: DnsResolverVipFamily;
+  vipOnly?: boolean;
 }
 
 // How clients may ask the DNS service beside plain DNS.

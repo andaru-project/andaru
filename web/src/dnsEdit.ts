@@ -2,7 +2,7 @@ import { fieldErrors } from './api';
 import { t } from './i18n';
 import { newRowKey, parseDecimalInt, parseIpv6Groups, staticIpv4 } from './dhcpEdit';
 import { isIpv6Uplink, isUplink } from './networkHelpers';
-import type { DnsMode, DnsService, DnsUpstreamProtocol, Segment, Snapshot } from './types';
+import type { DnsMode, DnsResolverVipFamily, DnsService, DnsUpstreamProtocol, ResolverVipMode, Segment, Snapshot } from './types';
 
 export interface DnsUpstreamDraft {
   key: number;
@@ -28,7 +28,16 @@ export interface DnsDraft {
   dohPort: string;
   dnr: boolean;
   dnrDohPort: string;
+  resolverVip4Mode: 'none' | ResolverVipMode;
+  resolverVip4Address: string;
+  resolverVip4Id: string;
+  resolverVip6Mode: 'none' | ResolverVipMode;
+  resolverVip6Address: string;
+  resolverVip6Id: string;
+  resolverVipOnly: boolean;
 }
+
+export const resolverVipOn = (draft: DnsDraft) => draft.resolverVip4Mode !== 'none' || draft.resolverVip6Mode !== 'none';
 
 const defaultDohPort = 4443;
 const firstDohPort = 1024; // pfBlockerNG's Core may open none below it
@@ -125,6 +134,13 @@ export function dnsDraftOf(dns: DnsService | null | undefined, snapshot: Snapsho
     dohPort: String(dns?.encrypted?.dohPort || defaultDohPort),
     dnr: dns?.encrypted?.dnr ?? false,
     dnrDohPort: dns?.encrypted?.dnrDohPort ? String(dns.encrypted.dnrDohPort) : '',
+    resolverVip4Mode: dns?.resolverVip?.ipv4?.mode ?? 'none',
+    resolverVip4Address: dns?.resolverVip?.ipv4?.address ?? '',
+    resolverVip4Id: dns?.resolverVip?.ipv4?.virtualAddressId ?? '',
+    resolverVip6Mode: dns?.resolverVip?.ipv6?.mode ?? 'none',
+    resolverVip6Address: dns?.resolverVip?.ipv6?.address ?? '',
+    resolverVip6Id: dns?.resolverVip?.ipv6?.virtualAddressId ?? '',
+    resolverVipOnly: dns?.resolverVip?.vipOnly ?? false,
   };
 }
 
@@ -183,6 +199,12 @@ export function checkDns(draft: DnsDraft): Map<string, string> {
   if (draft.dnr && draft.doh && draft.dnrDohPort.trim() && dnrDohPort(draft) === null) {
     found.set('encrypted/dnrDohPort', t('dns.validation.dnrDohPort'));
   }
+  if (draft.resolverVip4Mode === 'vip' && !draft.resolverVip4Id) {
+    found.set('resolverVip/ipv4/virtualAddressId', t('dns.validation.resolverVipSelect'));
+  }
+  if (draft.resolverVip6Mode === 'vip' && !draft.resolverVip6Id) {
+    found.set('resolverVip/ipv6/virtualAddressId', t('dns.validation.resolverVipSelect'));
+  }
   return found;
 }
 
@@ -223,6 +245,23 @@ export function dnsPayload(draft: DnsDraft): DnsService {
       ...(advertisedDohPort !== null ? { dnrDohPort: advertisedDohPort } : {}),
     };
   }
+  if (resolverVipOn(draft)) {
+    const familyPayload = (mode: 'none' | ResolverVipMode, address: string, id: string): DnsResolverVipFamily | undefined => {
+      if (mode === 'auto') {
+        const trimmed = address.trim();
+        return trimmed ? { mode: 'auto', address: trimmed } : { mode: 'auto' };
+      }
+      if (mode === 'vip') return { mode: 'vip', virtualAddressId: id };
+      return undefined;
+    };
+    const ipv4 = familyPayload(draft.resolverVip4Mode, draft.resolverVip4Address, draft.resolverVip4Id);
+    const ipv6 = familyPayload(draft.resolverVip6Mode, draft.resolverVip6Address, draft.resolverVip6Id);
+    value.resolverVip = {
+      ...(ipv4 ? { ipv4 } : {}),
+      ...(ipv6 ? { ipv6 } : {}),
+      ...(draft.resolverVipOnly ? { vipOnly: true } : {}),
+    };
+  }
   return value;
 }
 
@@ -237,6 +276,7 @@ export function dnsErrors(error: unknown, protocol?: DnsUpstreamProtocol): Map<s
     if (/^upstreams\/\d+\/tlsName$/.test(clean)) return protocol === 'do53' ? 'upstreams' : clean;
     if (/^upstreams\/\d+\/relay$/.test(clean)) return protocol === 'odoh' ? clean : 'upstreams';
     if (/^encrypted\/(dot|doq|dohPort|name|certificate|dnr|dnrDohPort)$/.test(clean)) return clean;
+    if (/^resolverVip(\/vipOnly|\/(ipv4|ipv6)\/(address|virtualAddressId))?$/.test(clean)) return clean;
     if (clean === 'mode' || clean === 'localDomain' || clean === 'registerLeases') return clean;
     return '';
   });

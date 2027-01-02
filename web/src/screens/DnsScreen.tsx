@@ -1,13 +1,13 @@
-import { Alert, Anchor, Badge, Button, Checkbox, Fieldset, Group, Loader, Paper, SegmentedControl, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Checkbox, Fieldset, Group, Loader, Paper, SegmentedControl, Select, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { engineText, t, type EngineMessage } from '../i18n';
 import { newRowKey, servedIpv4 } from '../dhcpEdit';
 import {
-  checkDns, dnsDraftOf, dnsErrors, dnsListenAddresses, dnsPayload, dohPort, encryptedDnsName, encryptedDnsOn, isDnsEligibleSegment, linkLocalOnly, pruneDnsDraft, servedDnsIpv6, type DnsDraft,
+  checkDns, dnsDraftOf, dnsErrors, dnsListenAddresses, dnsPayload, dohPort, encryptedDnsName, encryptedDnsOn, isDnsEligibleSegment, linkLocalOnly, pruneDnsDraft, resolverVipOn, servedDnsIpv6, type DnsDraft,
 } from '../dnsEdit';
-import type { DnsMode, DnsService, DnsUpstreamProtocol, SavedObject, Session, Snapshot } from '../types';
+import type { DnsMode, DnsService, DnsUpstreamProtocol, ResolverVipMode, SavedObject, Session, Snapshot } from '../types';
 import { useConnected, useResource } from '../useResource';
 import { isSingleVirtualAddress, virtualAddressKind, virtualAddressKindLabel } from '../virtualIps';
 import { zoneColorMap } from '../zones';
@@ -30,6 +30,8 @@ const relayPlaceholder = 'https://relay.example.net/proxy';
 const localDomainPlaceholder = 'home.arpa';
 const searchDomainsPlaceholder = 'home.arpa, lab.example';
 const encryptedNamePlaceholder = 'dns.example.com';
+const autoVip4Placeholder = '10.255.255.53';
+const autoVip6Placeholder = 'fd00:53:53::1';
 
 export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenProps) {
   const connected = useConnected();
@@ -135,7 +137,10 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
   const virtualAddresses = allVirtualAddresses.filter((v) => isSingleVirtualAddress(v) || retainedVipIds.has(v.id));
   const danglingVipIds = Array.from(retainedVipIds).filter((id) => !allVipById.has(id));
   const showVirtualAddresses = virtualAddresses.length > 0 || danglingVipIds.length > 0;
-  const needsManagementForVips = activeDraft.virtualAddresses.length > 0 && !snapshot.value.management?.segment;
+  const singleVips = allVirtualAddresses.filter((v) => virtualAddressKind(v) === 'address' && isSingleVirtualAddress(v));
+  const vip4Options = singleVips.filter((v) => !v.address.includes(':')).map((v) => ({ value: v.id, label: `${v.name} (${v.address})` }));
+  const vip6Options = singleVips.filter((v) => v.address.includes(':')).map((v) => ({ value: v.id, label: `${v.name} (${v.address})` }));
+  const needsManagementForVips = (activeDraft.virtualAddresses.length > 0 || resolverVipOn(activeDraft)) && !snapshot.value.management?.segment;
   const showForm = Boolean(dns) || enabling;
   const encryptedName = encryptedDnsName(activeDraft);
   const odoh = activeDraft.protocol === 'odoh';
@@ -584,6 +589,95 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                         <Anchor component={Link} to="/network/virtual-ips" size="xs">{t('dns.vips.add')}</Anchor>{t('dns.vips.needListener.after')}
                       </Text>
                     ) : null}
+                  </Stack>
+                </Paper>
+
+                <Paper component="section" withBorder p="md" aria-labelledby="dns-resolver-vips">
+                  <Stack gap="sm">
+                    <Title order={3} size="h5" id="dns-resolver-vips">{t('dns.resolverVip.title')}</Title>
+                    <Text size="xs" c="dimmed">{t('dns.resolverVip.help')}</Text>
+                    {errors.get('resolverVip') && <Text size="xs" className="error-text">{errors.get('resolverVip')}</Text>}
+                    <Stack gap={4}>
+                      <Text size="sm" fw={600}>{t('dns.resolverVip.ipv4')}</Text>
+                      <SegmentedControl
+                        size="xs"
+                        aria-label={t('dns.resolverVip.ipv4')}
+                        value={activeDraft.resolverVip4Mode}
+                        onChange={(value) => patchDraft({ resolverVip4Mode: value as 'none' | ResolverVipMode })}
+                        data={[
+                          { value: 'none', label: t('dns.resolverVip.mode.none') },
+                          { value: 'auto', label: t('dns.resolverVip.mode.auto') },
+                          { value: 'vip', label: t('dns.resolverVip.mode.vip') },
+                        ]}
+                      />
+                      {activeDraft.resolverVip4Mode === 'auto' && (
+                        <TextInput
+                          label={t('dns.resolverVip.ipv4Address')}
+                          description={t('dns.resolverVip.autoHelp')}
+                          placeholder={autoVip4Placeholder}
+                          classNames={mono}
+                          styles={{ wrapper: { maxWidth: '18rem' } }}
+                          value={activeDraft.resolverVip4Address}
+                          error={errors.get('resolverVip/ipv4/address')}
+                          onChange={(e) => patchDraft({ resolverVip4Address: e.currentTarget.value })}
+                        />
+                      )}
+                      {activeDraft.resolverVip4Mode === 'vip' && (
+                        <Select
+                          label={t('dns.resolverVip.ipv4Select')}
+                          placeholder={t('dns.resolverVip.selectVipPlaceholder')}
+                          data={vip4Options}
+                          value={activeDraft.resolverVip4Id || null}
+                          error={errors.get('resolverVip/ipv4/virtualAddressId')}
+                          onChange={(val) => patchDraft({ resolverVip4Id: val ?? '' })}
+                        />
+                      )}
+                    </Stack>
+                    <Stack gap={4}>
+                      <Text size="sm" fw={600}>{t('dns.resolverVip.ipv6')}</Text>
+                      <SegmentedControl
+                        size="xs"
+                        aria-label={t('dns.resolverVip.ipv6')}
+                        value={activeDraft.resolverVip6Mode}
+                        onChange={(value) => patchDraft({ resolverVip6Mode: value as 'none' | ResolverVipMode })}
+                        data={[
+                          { value: 'none', label: t('dns.resolverVip.mode.none') },
+                          { value: 'auto', label: t('dns.resolverVip.mode.auto') },
+                          { value: 'vip', label: t('dns.resolverVip.mode.vip') },
+                        ]}
+                      />
+                      {activeDraft.resolverVip6Mode === 'auto' && (
+                        <TextInput
+                          label={t('dns.resolverVip.ipv6Address')}
+                          description={t('dns.resolverVip.autoHelp')}
+                          placeholder={autoVip6Placeholder}
+                          classNames={mono}
+                          styles={{ wrapper: { maxWidth: '18rem' } }}
+                          value={activeDraft.resolverVip6Address}
+                          error={errors.get('resolverVip/ipv6/address')}
+                          onChange={(e) => patchDraft({ resolverVip6Address: e.currentTarget.value })}
+                        />
+                      )}
+                      {activeDraft.resolverVip6Mode === 'vip' && (
+                        <Select
+                          label={t('dns.resolverVip.ipv6Select')}
+                          placeholder={t('dns.resolverVip.selectVipPlaceholder')}
+                          data={vip6Options}
+                          value={activeDraft.resolverVip6Id || null}
+                          error={errors.get('resolverVip/ipv6/virtualAddressId')}
+                          onChange={(val) => patchDraft({ resolverVip6Id: val ?? '' })}
+                        />
+                      )}
+                    </Stack>
+                    {resolverVipOn(activeDraft) && (
+                      <Switch
+                        label={t('dns.resolverVip.vipOnly')}
+                        description={t('dns.resolverVip.vipOnlyHelp')}
+                        checked={activeDraft.resolverVipOnly}
+                        error={errors.get('resolverVip/vipOnly')}
+                        onChange={(e) => patchDraft({ resolverVipOnly: e.currentTarget.checked })}
+                      />
+                    )}
                   </Stack>
                 </Paper>
 

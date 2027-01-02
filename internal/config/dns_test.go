@@ -168,6 +168,40 @@ func TestEncryptedDNSValidation(t *testing.T) {
 			d.Metrics = &metricsService{Enabled: true, Port: pfblockerng.DNSTLSPort, Segments: []string{"seg_lan"}}
 		}, "/dns/encrypted/dot"},
 		"WireGuard on 853": {func(d *declaration) { d.VPN.WireGuard[0].ListenPort = pfblockerng.DNSTLSPort }, "/dns/encrypted/doq"},
+		"valid auto Resolver VIPs": {func(d *declaration) {
+			d.DNS.ResolverVIP = &resolverVIP{
+				IPv4: &resolverVIPFamily{Mode: resolverVIPModeAuto, Address: "10.255.255.53"},
+				IPv6: &resolverVIPFamily{Mode: resolverVIPModeAuto, Address: "fd00:53:53::1"},
+			}
+		}, ""},
+		"auto Resolver VIP wrong family": {func(d *declaration) {
+			d.DNS.ResolverVIP = &resolverVIP{IPv4: &resolverVIPFamily{Mode: resolverVIPModeAuto, Address: "fd00:53:53::1"}}
+		}, "/dns/resolverVip/ipv4/address"},
+		"auto Resolver VIP on segment subnet": {func(d *declaration) {
+			d.DNS.ResolverVIP = &resolverVIP{IPv4: &resolverVIPFamily{Mode: resolverVIPModeAuto, Address: "192.168.1.99"}}
+		}, "/dns/resolverVip/ipv4/address"},
+		"vipOnly without any VIP": {func(d *declaration) {
+			d.DNS.ResolverVIP = &resolverVIP{VIPOnly: true}
+		}, "/dns/resolverVip/vipOnly"},
+		"user VIP missing": {func(d *declaration) {
+			d.DNS.ResolverVIP = &resolverVIP{IPv6: &resolverVIPFamily{Mode: resolverVIPModeVIP, VirtualAddressID: "vip_missing"}}
+		}, "/dns/resolverVip/ipv6/virtualAddressId"},
+		"user VIP valid IPv4": {func(d *declaration) {
+			d.VirtualAddresses = []virtualAddress{{ID: "vip_1", Name: "dns4", Address: "172.16.53.53"}}
+			d.DNS.ResolverVIP = &resolverVIP{IPv4: &resolverVIPFamily{Mode: resolverVIPModeVIP, VirtualAddressID: "vip_1"}, VIPOnly: true}
+		}, ""},
+		"user VIP wrong family": {func(d *declaration) {
+			d.VirtualAddresses = []virtualAddress{{ID: "vip_1", Name: "dns4", Address: "172.16.53.53"}}
+			d.DNS.ResolverVIP = &resolverVIP{IPv6: &resolverVIPFamily{Mode: resolverVIPModeVIP, VirtualAddressID: "vip_1"}}
+		}, "/dns/resolverVip/ipv6/virtualAddressId"},
+		"auto Resolver VIP broadcast rejected": {func(d *declaration) {
+			d.DNS.ResolverVIP = &resolverVIP{IPv4: &resolverVIPFamily{Mode: resolverVIPModeAuto, Address: "255.255.255.255"}}
+		}, "/dns/resolverVip/ipv4/address"},
+		"forwarding self-loop on auto Resolver VIP 443": {func(d *declaration) {
+			d.DNS.ResolverVIP = &resolverVIP{IPv4: &resolverVIPFamily{Mode: resolverVIPModeAuto, Address: "10.255.255.53"}}
+			d.DNS.Mode = render.DNSForward
+			d.DNS.Upstreams = []upstream{{Address: "10.255.255.53", Protocol: "doh", TLSName: "client.example.com"}}
+		}, "/dns/upstreams/0/address"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := withEncryptedDNS(t, leaf)

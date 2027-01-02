@@ -20,6 +20,8 @@ Network > DNS offers Oblivious DNS over HTTPS (ODoH) in forward mode. Enter the 
 
 Network > DNS can now advertise encrypted DNS (DoT, DoH, DoQ) to DHCPv4 and DHCPv6 clients via DNR (RFC 9463), including an optional advertised DoH port (such as 443 when fronted by a reverse proxy). DHCPv6 can announce only one port, so with DoT or DoQ enabled, DoH is announced over DHCPv6 only on port 443. IPv6 Router Advertisement DNR is not yet emitted because the shipped `systemd-networkd` does not yet support `[IPv6SendRA]` DNR options.
 
+Network > DNS now offers opt-in IPv4 and IPv6 Resolver VIPs (auto-managed or user-selected existing virtual IPs, plus optional VIP-only mode). Auto-managed Resolver VIPs serve DoH directly on port 443, participate in DDR and DNR, and are advertised in DHCPv4, DHCPv6, and IPv6 Router Advertisements when no custom DNS servers are configured.
+
 pfBlockerNG can now block other names for some people or devices than for everyone, always or at set times. Add users and user groups under pfBlockerNG > Users, schedules under Firewall > Schedules, and what is blocked under pfBlockerNG > Policies.
 
 In recursive mode, Unbound now uses port 10053 inside the firewall. No change can be applied while SSH, WireGuard, OpenVPN or an add-on is set to that port. Give that service another port.

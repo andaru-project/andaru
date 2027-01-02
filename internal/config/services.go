@@ -84,9 +84,13 @@ const (
 	dnsSegmentInvalid           msg.Key = "config.dns.segmentInvalid"
 	dnsSegmentServersMove       msg.Key = "config.dns.segmentServersMove"
 	dnsTlsNameRequired          msg.Key = "config.dns.tlsNameRequired"
-	dnsEncryptedDnrNoTransport  msg.Key = "config.dns.encryptedDnrNoTransport"
-	dnsEncryptedName            msg.Key = "config.dns.encryptedName"
-	dnsEncryptedNoCertificate   msg.Key = "config.dns.encryptedNoCertificate"
+	dnsEncryptedDnrNoTransport     msg.Key = "config.dns.encryptedDnrNoTransport"
+	dnsEncryptedName               msg.Key = "config.dns.encryptedName"
+	dnsEncryptedNoCertificate      msg.Key = "config.dns.encryptedNoCertificate"
+	dnsResolverVipAddressInvalid   msg.Key = "config.dns.resolverVipAddressInvalid"
+	dnsResolverVipFamilyMismatch   msg.Key = "config.dns.resolverVipFamilyMismatch"
+	dnsResolverVipOnlyNeedsVip     msg.Key = "config.dns.resolverVipOnlyNeedsVip"
+	dnsResolverVipUnexpectedField  msg.Key = "config.dns.resolverVipUnexpectedField"
 	dnsCertificateEnded         msg.Key = "config.dns.certificateEnded"
 	dnsCertificateNotServer     msg.Key = "config.dns.certificateNotServer"
 	dnsCertificateOtherName     msg.Key = "config.dns.certificateOtherName"
@@ -375,8 +379,144 @@ func validateServices(d *declaration) []FieldError {
 			bad(fmt.Sprintf("/dns/searchDomains/%d", j), msg.New(dnsSearchDomainInvalid))
 		}
 	}
+	validateResolverVIP(d, bad)
 	validateEncryptedDNS(d, bad)
 	return out
+}
+
+// normalizeResolverVIP canonicalizes auto-managed Resolver VIP addresses and omits an empty ResolverVIP section.
+func normalizeResolverVIP(d *declaration) {
+	rv := d.DNS.ResolverVIP
+	if rv == nil {
+		return
+	}
+	if rv.IPv4 == nil && rv.IPv6 == nil && !rv.VIPOnly {
+		d.DNS.ResolverVIP = nil
+		return
+	}
+	for _, fam := range []struct {
+		cfg  *resolverVIPFamily
+		isV6 bool
+	}{{rv.IPv4, false}, {rv.IPv6, true}} {
+		if fam.cfg == nil {
+			continue
+		}
+		if fam.cfg.Mode == resolverVIPModeAuto {
+			if fam.cfg.Address == "" {
+				if addr, ok := autoResolverVIPAddr(d, fam.isV6); ok {
+					fam.cfg.Address = addr.String()
+				}
+			} else if a, err := netip.ParseAddr(fam.cfg.Address); err == nil {
+				fam.cfg.Address = a.Unmap().String()
+			}
+		}
+	}
+}
+
+// autoResolverVIPAddr picks the first deterministic non-conflicting private address for an auto-managed Resolver VIP.
+func autoResolverVIPAddr(d *declaration, isV6 bool) (netip.Addr, bool) {
+	var subnets []netip.Prefix
+	for _, s := range d.Segments {
+		subnets = append(subnets, staticPrefixes(s)...)
+	}
+	conflicts := func(a netip.Addr) bool {
+		if slices.ContainsFunc(subnets, func(p netip.Prefix) bool { return p.Contains(a) }) {
+			return true
+		}
+		return holdsVirtual(d, a)
+	}
+	if !isV6 {
+		for _, raw := range []string{"10.255.255.53", "172.31.255.53", "192.168.255.53"} {
+			if a := netip.MustParseAddr(raw); !conflicts(a) {
+				return a, true
+			}
+		}
+		for host := 54; host <= 254; host++ {
+			if a := netip.AddrFrom4([4]byte{10, 255, 255, byte(host)}); !conflicts(a) {
+				return a, true
+			}
+		}
+		return netip.Addr{}, false
+	}
+	for host := uint16(1); host <= 255; host++ {
+		b := [16]byte{0xfd, 0x00, 0x00, 0x53, 0x00, 0x53}
+		b[14], b[15] = byte(host>>8), byte(host)
+		if a := netip.AddrFrom16(b); !conflicts(a) {
+			return a, true
+		}
+	}
+	return netip.Addr{}, false
+}
+
+func validateResolverVIP(d *declaration, bad func(string, *msg.Error)) {
+	rv := d.DNS.ResolverVIP
+	if rv == nil {
+		return
+	}
+	if rv.VIPOnly && rv.IPv4 == nil && rv.IPv6 == nil {
+		bad("/dns/resolverVip/vipOnly", msg.New(dnsResolverVipOnlyNeedsVip))
+	}
+	var subnets []netip.Prefix
+	for _, s := range d.Segments {
+		subnets = append(subnets, staticPrefixes(s)...)
+	}
+	checkFamily := func(path string, f *resolverVIPFamily, isV6 bool) {
+		if f == nil {
+			return
+		}
+		switch f.Mode {
+		case resolverVIPModeAuto:
+			if f.VirtualAddressID != "" {
+				bad(path+"/virtualAddressId", msg.New(dnsResolverVipUnexpectedField))
+			}
+			if f.Address == "" {
+				if _, ok := autoResolverVIPAddr(d, isV6); !ok {
+					bad(path+"/address", msg.New(dnsResolverVipAddressInvalid))
+				}
+				return // normalizeDeclaration allocates a non-conflicting default
+			}
+			a, err := netip.ParseAddr(f.Address)
+			if err != nil || a.Zone() != "" || a.Is4In6() || !validUnicast(a) || a.IsLinkLocalUnicast() {
+				bad(path+"/address", msg.New(dnsResolverVipAddressInvalid))
+				return
+			}
+			if a.Is6() != isV6 {
+				bad(path+"/address", msg.New(dnsResolverVipFamilyMismatch))
+				return
+			}
+			if slices.ContainsFunc(subnets, func(s netip.Prefix) bool { return s.Contains(a) }) {
+				bad(path+"/address", msg.New(virtualAddressOnSubnet))
+			} else if holdsVirtual(d, a) {
+				bad(path+"/address", msg.New(virtualAddressTaken))
+			}
+		case resolverVIPModeVIP:
+			if f.Address != "" {
+				bad(path+"/address", msg.New(dnsResolverVipUnexpectedField))
+			}
+			if f.VirtualAddressID == "" {
+				bad(path+"/virtualAddressId", msg.New(virtualDnsMissing))
+				return
+			}
+			i := slices.IndexFunc(d.VirtualAddresses, func(v virtualAddress) bool { return v.ID == f.VirtualAddressID })
+			switch {
+			case i < 0:
+				bad(path+"/virtualAddressId", msg.New(virtualDnsMissing))
+			case d.VirtualAddresses[i].proxied():
+				bad(path+"/virtualAddressId", msg.New(virtualDnsProxyArp))
+			case !d.VirtualAddresses[i].held():
+				bad(path+"/virtualAddressId", msg.New(virtualDnsProxyNdp))
+			default:
+				x, ok := vipPrefix(d.VirtualAddresses[i])
+				if !ok || !x.IsSingleIP() {
+					bad(path+"/virtualAddressId", msg.New(virtualDnsBlock))
+				} else if x.Addr().Is6() != isV6 {
+					bad(path+"/virtualAddressId", msg.New(dnsResolverVipFamilyMismatch))
+				}
+			}
+		}
+	}
+	checkFamily("/dns/resolverVip/ipv4", rv.IPv4, false)
+	checkFamily("/dns/resolverVip/ipv6", rv.IPv6, true)
 }
 
 // port is the one of DNS over HTTPS.
@@ -446,7 +586,8 @@ func odohRelay(raw string) bool {
 // serves is whether the DNS service answers on port, plain or encrypted.
 func (s *dnsService) serves(port int) bool {
 	e := s.Encrypted
-	return port == pfblockerng.DNSPort || e != nil && ((e.DoT || e.DoQ) && port == pfblockerng.DNSTLSPort || e.DoH && port == e.port())
+	hasAutoVIP := s.ResolverVIP != nil && ((s.ResolverVIP.IPv4 != nil && s.ResolverVIP.IPv4.Mode == resolverVIPModeAuto) || (s.ResolverVIP.IPv6 != nil && s.ResolverVIP.IPv6.Mode == resolverVIPModeAuto))
+	return port == pfblockerng.DNSPort || e != nil && ((e.DoT || e.DoQ) && port == pfblockerng.DNSTLSPort || e.DoH && (port == e.port() || hasAutoVIP && port == pfblockerng.DNSHTTPSPort))
 }
 
 // encryptedListeners are the ports of DNS over TLS, HTTPS and QUIC, on the addresses that the DNS service has.
@@ -454,28 +595,62 @@ func (s *dnsService) encryptedListeners(d *declaration) []hostListener {
 	if s == nil || !s.Encrypted.on() {
 		return nil
 	}
+	vipOnly := s.ResolverVIP != nil && s.ResolverVIP.VIPOnly
 	addrs := []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()} // where pfB-DNS always listens
-	for _, seg := range d.Segments {
-		if slices.Contains(s.Segments, seg.ID) {
-			for _, p := range staticPrefixes(seg) {
+	var autoVIPAddrs []netip.Addr
+	if !vipOnly {
+		for _, seg := range d.Segments {
+			if slices.Contains(s.Segments, seg.ID) {
+				for _, p := range staticPrefixes(seg) {
+					addrs = append(addrs, p.Addr())
+				}
+			}
+		}
+		for _, v := range d.VirtualAddresses {
+			if p, ok := vipPrefix(v); ok && slices.Contains(s.VirtualAddresses, v.ID) {
 				addrs = append(addrs, p.Addr())
 			}
 		}
 	}
-	for _, v := range d.VirtualAddresses {
-		if p, ok := vipPrefix(v); ok && slices.Contains(s.VirtualAddresses, v.ID) {
-			addrs = append(addrs, p.Addr())
+	if rv := s.ResolverVIP; rv != nil {
+		for _, fam := range []struct {
+			cfg  *resolverVIPFamily
+			isV6 bool
+		}{{rv.IPv4, false}, {rv.IPv6, true}} {
+			if fam.cfg == nil {
+				continue
+			}
+			switch fam.cfg.Mode {
+			case resolverVIPModeAuto:
+				if a, err := netip.ParseAddr(fam.cfg.Address); err == nil {
+					autoVIPAddrs = append(autoVIPAddrs, a)
+				} else if fam.cfg.Address == "" {
+					if a, ok := autoResolverVIPAddr(d, fam.isV6); ok {
+						autoVIPAddrs = append(autoVIPAddrs, a)
+					}
+				}
+			case resolverVIPModeVIP:
+				if i := slices.IndexFunc(d.VirtualAddresses, func(v virtualAddress) bool { return v.ID == fam.cfg.VirtualAddressID }); i >= 0 {
+					if p, ok := vipPrefix(d.VirtualAddresses[i]); ok && p.IsSingleIP() {
+						addrs = append(addrs, p.Addr())
+					}
+				}
+			}
 		}
 	}
+	allAddrs := append(slices.Clone(addrs), autoVIPAddrs...)
 	var out []hostListener
 	if s.Encrypted.DoT {
-		out = append(out, hostListener{protocol: "tcp", port: pfblockerng.DNSTLSPort, what: dotListener, addrs: addrs})
+		out = append(out, hostListener{protocol: "tcp", port: pfblockerng.DNSTLSPort, what: dotListener, addrs: allAddrs})
 	}
 	if s.Encrypted.DoH {
 		out = append(out, hostListener{protocol: "tcp", port: s.Encrypted.port(), what: dohListener, addrs: addrs})
+		if len(autoVIPAddrs) > 0 {
+			out = append(out, hostListener{protocol: "tcp", port: pfblockerng.DNSHTTPSPort, what: dohListener, addrs: autoVIPAddrs})
+		}
 	}
 	if s.Encrypted.DoQ {
-		out = append(out, hostListener{protocol: "udp", port: pfblockerng.DNSTLSPort, what: doqListener, addrs: addrs})
+		out = append(out, hostListener{protocol: "udp", port: pfblockerng.DNSTLSPort, what: doqListener, addrs: allAddrs})
 	}
 	return out
 }
@@ -717,11 +892,41 @@ func resolvedListens(a netip.Addr) bool {
 	return a == netip.AddrFrom4([4]byte{127, 0, 0, 53}) || a == netip.AddrFrom4([4]byte{127, 0, 0, 54})
 }
 
-// listensOn says whether the DNS service listens on a, port 53: 127.0.0.1 or ::1 (the only loopback addresses
-// it has), a served segment's address, or a virtual address it names.
+// listensOn says whether the DNS service listens on a: 127.0.0.1 or ::1 (the only loopback addresses
+// it has), a Resolver VIP, or (unless vipOnly) a served segment's address or a virtual address it names.
 func listensOn(d *declaration, a netip.Addr) bool {
 	if a == netip.AddrFrom4([4]byte{127, 0, 0, 1}) || a == netip.IPv6Loopback() || a.IsUnspecified() {
 		return true
+	}
+	if rv := d.DNS.ResolverVIP; rv != nil {
+		for _, fam := range []struct {
+			cfg  *resolverVIPFamily
+			isV6 bool
+		}{{rv.IPv4, false}, {rv.IPv6, true}} {
+			if fam.cfg == nil {
+				continue
+			}
+			switch fam.cfg.Mode {
+			case resolverVIPModeAuto:
+				if addr, err := netip.ParseAddr(fam.cfg.Address); err == nil && addr.Unmap() == a {
+					return true
+				} else if fam.cfg.Address == "" {
+					if addr, ok := autoResolverVIPAddr(d, fam.isV6); ok && addr == a {
+						return true
+					}
+				}
+			case resolverVIPModeVIP:
+				if slices.ContainsFunc(d.VirtualAddresses, func(v virtualAddress) bool {
+					x, ok := vipPrefix(v)
+					return v.ID == fam.cfg.VirtualAddressID && ok && x.IsSingleIP() && x.Addr() == a
+				}) {
+					return true
+				}
+			}
+		}
+		if rv.VIPOnly {
+			return false
+		}
 	}
 	for _, id := range d.DNS.Segments {
 		for _, served := range []func(*declaration, string) (netip.Prefix, bool){servedPrefix, servedV6} {
